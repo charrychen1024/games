@@ -39,8 +39,10 @@ export function friendly(s: GameState, a: FactionId, b: FactionId): boolean {
 export const mineSide = (s: GameState, f: FactionId) => f === s.player || topOf(s, f) === s.player;
 export function setStance(s: GameState, a: FactionId, b: FactionId, st: Stance, until?: number) {
   const prev = s.relations[relKey(a, b)];
-  // 有期限的停战：原本不在交战（中立、通好）者，期满回到原来的关系，而不是凭空开战
-  const after = st === 'truce' && until !== undefined && prev ? (prev.stance === 'truce' ? prev.after : prev.stance === 'war' ? undefined : prev.stance) : undefined;
+  // 有期限的停战：原本不在交战（中立、通好）者，期满回到原来的关系，而不是凭空开战。
+  // 原关系未显式记下（如承自宗主的中立）时，按此刻实际关系定（2026-11-28 第三轮审查：郑氏纳饷后，承自弘光的中立期满变成交战）
+  const cur = prev ? prev.stance : stance(s, a, b);
+  const after = st === 'truce' && until !== undefined ? (prev?.stance === 'truce' ? prev.after : cur === 'war' || cur === 'truce' ? undefined : cur === 'neutral' || cur === 'alliance' ? cur : undefined) : undefined;
   s.relations[relKey(a, b)] = until === undefined ? { stance: st } : after ? { stance: st, until, after } : { stance: st, until };
 }
 

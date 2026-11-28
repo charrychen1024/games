@@ -20,7 +20,6 @@ export interface MonthSummary {
 const KIND_LABEL: Record<CauseSrc['kind'], string> = { income: '赋税田粮', upkeep: '粮饷开支', order: '政令', policy: '方针', event: '事件', battle: '战事', siege: '围城', remit: '起运', disaster: '灾异', diplomacy: '交涉' };
 
 export function monthSummary(before: GameState, after: GameState, f = after.player): MonthSummary {
-  const me = topOf(after, f);
   const own = (s: GameState) => Object.values(s.cities).filter(c => c.controller === f);
   const sum = (s: GameState, k: 'silver' | 'grain' | 'pop') => own(s).reduce((n, c) => n + c[k], 0);
   const troops = (s: GameState) => own(s).reduce((n, c) => n + c.garrison, 0) + Object.values(s.armies).filter(a => a.faction === f).reduce((n, a) => n + a.troops, 0);
@@ -55,7 +54,9 @@ export function monthSummary(before: GameState, after: GameState, f = after.play
   let battlesWon = 0, battlesLost = 0, battlesDrawn = 0, vassalWon = 0, vassalLost = 0, vassalDrawn = 0;
   for (const r of after.battles) {
     if (r.turn !== t) continue;
-    const side = topOf(after, r.attacker) === me ? 'attacker' : topOf(after, r.defender) === me ? 'defender' : null;
+    // 本部：本家出战；诸镇：奉本家号令者出战（本家奉他人号令时，宗主的仗不算本家的诸镇；2026-11-28 第三轮审查）
+    const mineOrUnder = (x: string) => x === f || topOf(after, x) === f;
+    const side = mineOrUnder(r.attacker) ? 'attacker' : mineOrUnder(r.defender) ? 'defender' : null;
     if (!side) continue;
     const direct = (side === 'attacker' ? r.attacker : r.defender) === f;
     if (direct) { if (r.draw) battlesDrawn++; else if (r.winner === side) battlesWon++; else battlesLost++; }

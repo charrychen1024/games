@@ -81,9 +81,13 @@ export function createSiege(b: BattleState): SiegeSim {
   // 攻方：炮营（火器多才有）、火器营、骑营、步营二至三
   const mix = b.att.mix;
   const parts: { kind: UKind; name: string; share: number }[] = [];
-  if (mix.gun >= 0.12) parts.push({ kind: 'art', name: '炮营', share: mix.gun * 0.45 }, { kind: 'gun', name: '火器营', share: mix.gun * 0.55 });
-  else if (mix.gun > 0.03) parts.push({ kind: 'gun', name: '弓铳营', share: mix.gun });
-  if (mix.cav > 0.05) parts.push({ kind: 'cav', name: '骑营', share: mix.cav });
+  // 炮营之比随火器之比连续增长（火器六分以上起设，十四分以上为火器之四成五），不在某一比例上一下分出（2026-11-28 第三轮审查：联军多一人跨过炮营门槛，胜场 91→65）
+  const artShare = mix.gun * 0.45 * Math.max(0, Math.min(1, (mix.gun - 0.06) / 0.08));
+  if (artShare * totA >= 50) parts.push({ kind: 'art', name: '炮营', share: artShare });
+  const gunShare = mix.gun - (artShare * totA >= 50 ? artShare : 0);
+  if (gunShare * totA >= 50) parts.push({ kind: 'gun', name: mix.gun >= 0.12 ? '火器营' : '弓铳营', share: gunShare });
+  // 骑营按人数设（百人以上）
+  if (mix.cav * totA >= 100) parts.push({ kind: 'cav', name: '骑营', share: mix.cav });
   const infShare = 1 - parts.reduce((n, p) => n + p.share, 0);
   // 步营：二百人以上分两营、六百人以上即分三营（撞门、两路攀城）——除极小之仗外营数一样，免得多一人便多一路攻势（2026-11-28 审查、复核）
   const nInf = totA * infShare > 600 ? 3 : totA * infShare > 200 ? 2 : 1;

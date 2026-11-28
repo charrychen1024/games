@@ -196,7 +196,7 @@ export function applyOffer(s: GameState, o: Offer, idx: number): string {
   const cap = treasuryOf(s, P);
   /** 银两由 from 府库转入 to 府库：实付多少，对方就收多少 */
   const transfer = (from: string, to: string, v: number, outText: string, inText: string, ref: string) => {
-    if (!from || !s.cities[from]) return 0;   // 付款一方已无府库
+    if (!from || !s.cities[from] || !to || !s.cities[to]) return 0;   // 付款或收款一方已无府库：不付（2026-11-28 第三轮审查：银两凭空消失）
     const paid = -bump(s, from, 'silver', -v, outText, { kind: 'diplomacy', ref });
     if (paid > 0 && to && s.cities[to]) bump(s, to, 'silver', paid, inText, { kind: 'diplomacy', ref });
     return paid;

@@ -317,6 +317,16 @@ export function runEconomy(s: GameState) {
   for (const c of cities) {
     // 记下应发与实发之差：断粮与否按此判，不看月底仓里还剩没剩（2026-11-28 复核：足额发粮仍判逃散）
     const g1 = Math.round(c.garrison * GRAIN_PER_SOLDIER * garrisonGrainMul(c)), g2 = s.sieges[c.id] ? Math.round(c.garrison * GRAIN_PER_SOLDIER * 0.5) : 0;
+    // 发粮之前：仓里不够而府库有银、未被围，按市价加一成五当场急籴（占本月市面）——不至有钱而饿散（2026-11-28 第三轮审查）
+    if (!s.sieges[c.id] && c.grain < g1 + g2 && c.silver > 0) {
+      const unit = grainPrice(s, c) * 1.15, used = c.tradeTurn === s.turn ? c.tradeN ?? 0 : 0;
+      const buy = Math.min(g1 + g2 - c.grain, Math.floor(c.silver / unit), Math.max(0, marketCap(s, c) - used));
+      if (buy > 0) {
+        bump(s, c.id, 'silver', -Math.round(buy * unit), `急籴军粮 ${buy} 石（每石 ${unit.toFixed(2)} 两）`, { kind: 'upkeep', ref: 'market' });
+        bump(s, c.id, 'grain', buy, '急籴军粮', { kind: 'upkeep', ref: 'market' });
+        if (c.tradeTurn !== s.turn) { c.tradeTurn = s.turn; c.tradeN = 0; } c.tradeN = (c.tradeN ?? 0) + buy;
+      }
+    }
     const got1 = -bump(s, c.id, 'grain', -g1, `驻军 ${troopsText(c.garrison)} 人口粮${garrisonGrainMul(c) < 1 ? '（沃野军屯）' : ''}`, { kind: 'upkeep', ref: 'garrison' });
     const sNeed = Math.round(c.garrison * SILVER_PER_SOLDIER);
     const sGot = -bump(s, c.id, 'silver', -sNeed, `驻军 ${troopsText(c.garrison)} 人月饷`, { kind: 'upkeep', ref: 'garrison' });
@@ -444,6 +454,8 @@ export function runEconomy(s: GameState) {
       const lost = Math.round(c.garrison * 0.1 * Math.min(1, shortRatio * 1.5));
       bump(s, c.id, 'garrison', -lost, '断粮，士卒逃散', { kind: 'upkeep', ref: 'garrison' });
       bump(s, c.id, 'minxin', -6, '城中断粮', { kind: 'upkeep', ref: 'garrison' });
+      // 断粮损兵必有急报（审查：72 个断粮城月里 60 个无急报）
+      if (mineSide(s, c.controller) && lost > 0) report(s, { cat: '急报', urgent: c.controller === s.player, node: c.id, text: `${nodeName(c.id)}守军口粮只发得 ${Math.round((1 - shortRatio) * 100)}%，士卒逃散 ${lost} 人。${s.sieges[c.id] ? '城被围，粮运不进，' : '府库也买不起粮，'}宜调粮、减兵或解围。`, src: { kind: 'upkeep', ref: 'garrison' } });
     }
     // 驻军欠饷：按缺饷比例逃散（至多半成）、吏治下降（2026-11-28 复核：实发零两与足饷结果相同）
     const unpaid = garrisonPay.get(c.id) ?? 0;
@@ -480,13 +492,20 @@ function plunder(s: GameState, a: import('./types').Army) {
   const loot = Math.round(Math.min(Math.max(0, c.silver) * 0.25, a.troops * 0.4));
   if (loot > 0) bump(s, c.id, 'silver', -loot, `${a.name}抄掠四乡`, src);
   const sup = s.cities[a.supply];
-  if (loot > 0 && sup && topOf(s, sup.controller) === topOf(s, a.faction)) bump(s, sup.id, 'silver', loot, `${a.name}掳获解回`, src);
+  // 掳获沿粮道解回粮台：路远者在途，路不通（被围、隔断）则散于军中、解不回去（2026-11-28 第三轮审查：掳银直入被围之城）
+  let lootNote = '';
+  if (loot > 0 && sup && topOf(s, sup.controller) === topOf(s, a.faction)) {
+    const leg = supplyRoute(s, a.faction, c.id, sup.id);
+    if (leg.reason) lootNote = '，无路解回，散于军中';
+    else if (leg.days > 30) { (s.convoys ??= []).push({ id: `loot_${a.id}_${s.turn}`, faction: a.faction, from: c.id, to: sup.id, grain: 0, silver: loot, sent: s.turn, arrive: s.turn + Math.ceil(leg.days / 30) - 1, days: leg.days, path: leg.path }); lootNote = `，解往${nodeName(sup.id)}在途`; }
+    else bump(s, sup.id, 'silver', loot, `${a.name}掳获解回`, src);
+  }
   bump(s, c.id, 'pop', -Math.round(c.pop * 0.015 * 100) / 100, `${a.name}抄掠，百姓逃散`, src);
   bump(s, c.id, 'minxin', -8, `${a.name}抄掠四乡`, src);
   a.morale = Math.min(90, a.morale + 4);
   s.flags['plunder_' + topOf(s, a.faction)] = s.turn;
   if (mineSide(s, a.faction) || c.controller === s.player)
-    report(s, { cat: '军报', urgent: c.controller === s.player, node: c.id, text: `${a.name}纵兵抄掠${nodeName(c.id)}四乡：军中粮饷全取于敌${loot ? `，掳银 ${loot} 两` : ''}；${nodeName(c.id)}户口逃散、民心大坏。${mineSide(s, a.faction) ? '纵掠之名传开，一年之内各城更不肯降。' : ''}`, src });
+    report(s, { cat: '军报', urgent: c.controller === s.player, node: c.id, text: `${a.name}纵兵抄掠${nodeName(c.id)}四乡：军中粮饷全取于敌${loot ? `，掳银 ${loot} 两${lootNote}` : ''}；${nodeName(c.id)}户口逃散、民心大坏。${mineSide(s, a.faction) ? '纵掠之名传开，一年之内各城更不肯降。' : ''}`, src });
 }
 
 /** 自动粜籴：按此刻的仓粮、府库判断本月会不会自动买粮或卖粮（月结与预估共用；与手动粜籴共用本月市面额度）。

@@ -3,8 +3,7 @@
 import type { GameState } from './types';
 import { nodeName, factionName, charName, friendly, topOf } from './state';
 import { describeOrder } from './orders';
-import { pathDays } from '../data/geography';
-import { paceOf } from './military';
+import { daysLeft } from './military';
 import { shortDate, TOTAL_TURNS } from './calendar';
 
 export interface TransitItem {
@@ -48,7 +47,7 @@ export function transitOf(s: GameState, f = s.player): TransitItem[] {
   }
   for (const a of Object.values(s.armies)) {
     if (a.faction !== f || !a.path.length) continue;
-    const left = Math.max(1, Math.ceil((pathDays(a.location, a.path) - a.progress) / paceOf(a)));
+    const left = Math.max(1, daysLeft(a));
     const dest = a.path[a.path.length - 1];
     out.push({ kind: 'march', id: a.id, title: `${a.name} → ${nodeName(dest)}`, detail: `现在${nodeName(a.location)}${a.progress > 0 ? `往${nodeName(a.path[0])}途中` : ''} · 余 ${left} 日${a.pace === 'forced' ? ' · 急行' : a.pace === 'steady' ? ' · 稳进' : ''}`,
       eta: s.turn + Math.ceil(left / 30) - 1, progress: null, node: dest });

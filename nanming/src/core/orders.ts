@@ -211,6 +211,8 @@ export function validateOrder(s: GameState, f: string, o: Order): string | null 
       if (!a || a.faction !== o.vassal) return '军队不属该部';
       const cap = s.cities[treasuryOf(s, f)];
       if (o.silver > (cap?.silver ?? 0)) return '府库不足';
+      // 去处须走得到（与本方军令同一判法）：免得收银“照办”却寸步难行（2026-11-28 第三轮审查）
+      if (o.order.kind !== 'hold') { const st = a.progress > 0 && a.path.length ? a.path[0] : a.location; if (armyRoute(s, a.faction, st, o.order.target, a.mix.navy >= 0.3) === null) return noRouteReason(s, a.faction, st, o.order.target, a.mix.navy >= 0.3); }
       return null;
     }
     case 'raise': {
@@ -621,7 +623,10 @@ export function answerCounter(s: GameState, c: Counter, pay: boolean): string {
   const cap = s.cities[treasuryOf(s, c.faction)];
   const aimText = AIM_NAME[c.aim];
   let text: string, ok = false;
-  if (pay && cap && cap.silver >= c.silver) {
+  // 付银之时再核：关系已变（如已开战）则议不成；对方须有府库可收（2026-11-28 第三轮审查）
+  const changed = aimError(s, c.faction, c.target, c.aim), tgt = treasuryOf(s, c.target);
+  if (pay && (changed || !tgt)) text = `${changed ?? `${factionName(s, c.target)}已无治所`}，${aimText}之议作罢，银未付出。`;
+  else if (pay && cap && cap.silver >= c.silver) {
     bump(s, cap.id, 'silver', -c.silver, `${aimText}${factionName(s, c.target)}所索之银`, { kind: 'diplomacy', ref: 'counter:' + c.target });
     bump(s, treasuryOf(s, c.target), 'silver', c.silver, `${factionName(s, c.faction)}${aimText}所付之银`, { kind: 'diplomacy', ref: 'counter:' + c.target });
     if (c.aim === 'alliance') setStanceExplicit(s, c.faction, c.target, 'alliance');
@@ -680,6 +685,9 @@ export function envoyScore(s: GameState, f: string, o: Extract<Order, { kind: 'e
 function resolveEnvoy(s: GameState, f: string, o: Extract<Order, { kind: 'envoy' }>): Counter | null {
   const t = s.factions[o.target];
   if (!t || t.defunct) return null;
+  // 使者到时再核现状：派出后已开战、已立约等，此行所求作罢（2026-11-28 第三轮审查：宣战当月仍报互市议成）
+  const changed = aimError(s, f, o.target, o.aim);
+  if (changed) { if (f === s.player || o.target === s.player) report(s, { cat: '交涉', ok: false, node: t.capital, origin: s.factions[f]?.capital, text: `${charName(s, o.char)}至${t.name}，时势已变（${changed}），${AIM_NAME[o.aim]}之议作罢。`, src: { kind: 'diplomacy', ref: o.id, turn: s.turn } }); return null; }
   const { score, factors } = envoyScore(s, f, o);
   const rng = rngFor(s.seed, 'envoy', s.turn, o.id);
   const r = rng.int(-10, 10);

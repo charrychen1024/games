@@ -1,9 +1,9 @@
 /* 军事：行军（逐日推进）、遭遇、野战与攻城的战局构造、战后处置、易主。
  * 规则：野战失利只让城市失去屏障，只有陷城、献城、正式归附才改变控制权。 */
 import { isRuler } from './regime';
-import { armyRoute, ferryOk, closedTo } from './route';
+import { armyRoute, ferryOk, closedTo, supplyRoute } from './route';
 import type { Army, ArmyOrder, GameState, NodeId } from './types';
-import { NODE, routeBetween, shortestPath, neighbors } from '../data/geography';
+import { NODE, routeBetween, neighbors, marchPlan } from '../data/geography';
 import { armiesAt, friendly, hostile, report, nodeName, factionName, charName, troopsText, bump, newId, topOf, adjustAtt, sideAndCommander, mineSide } from './state';
 import { createBattle, makeSide, sideTroops, type BattleSide, type BattleState, type Weather, type Terrain, outcomeText, lossesOf } from './battle';
 import { hasTrait } from './people';
@@ -26,6 +26,8 @@ export function setArmyOrder(s: GameState, a: Army, order: ArmyOrder): boolean {
 export interface Contact { node: NodeId; arrivals: Record<string, number> }
 
 /** 每日行程：稳进 0.75、常行 1、急行 1.5；就粮、抄掠分兵征敛，再打八五折 */
+/** 还要走几日（逐段计，与逐日推进一致） */
+export const daysLeft = (a: Army) => marchPlan(a.location, a.path, a.progress, paceOf(a)).pop()?.day ?? 0;
 export const paceOf = (a: Army) => (a.pace === 'forced' ? 1.5 : a.pace === 'steady' ? 0.75 : 1) * (a.forage ? 0.85 : 1);
 /** 急行：每走一日士气 −0.6、掉队千分之一点五；稳进：每走一日士气 +0.3（至多 80） */
 export function marchToll(s: GameState, a: Army, days: number) {
@@ -83,7 +85,9 @@ export function moveArmies(s: GameState): Contact[] {
       // 同一条路上相向而行的敌军：两军走到一处即在路上相遇。就近落在离相遇处较近的一端交战，不会互相穿过
       const facing = armies.find(b => b.id !== a.id && s.armies[b.id] && !stopped.has(b.id) && b.progress > 0 && b.location === next && b.path[0] === a.location && hostile(s, a.faction, b.faction) && a.progress + b.progress >= r.days);
       if (facing) {
-        const at = a.progress >= facing.progress ? next : a.location;
+        let at = a.progress >= facing.progress ? next : a.location;
+        // 相遇之处若对任一方闭关（停战一方之城），改落在路段另一端（2026-11-28 第三轮审查：接战而落入封关之城）
+        if (closedTo(s, a.faction, at) || closedTo(s, facing.faction, at)) at = at === next ? a.location : next;
         for (const x of [a, facing]) {
           if (x.location !== at) { x.location = at; x.path.shift(); }
           x.path = []; x.progress = 0; stopped.add(x.id); arrivedDay[x.id] = day;
@@ -245,14 +249,17 @@ export function buildSiegeBattle(s: GameState, node: string): BattleState | null
   // 分兵：只带下令攻城的军队；围困之军留在城外维持包围（都没下攻城令时，在场者全上）
   const storm = present.filter(a => a.order.kind === 'siege' && a.order.assault);
   const attArmies = storm.length ? storm : present;
-  if (!attArmies.length || city.garrison <= 0) return null;
+  // 城中本方之军与驻军一同守城（2026-11-28 第三轮审查：驻军为零时，城里两万野战军不守城、城被直接判陷）
+  const inside = cityDefenders(s, node);
+  if (!attArmies.length || (city.garrison <= 0 && !inside.length)) return null;
   const att = combineSide(s, attArmies, { foeFaction: city.controller });
   // 城破归谁：出战诸军中出兵最多的一家（不是统军最高者、也不是城下驻扎最多者）
   const byF = new Map<string, number>();
   for (const a of attArmies) byF.set(a.faction, (byF.get(a.faction) ?? 0) + a.troops);
   const owner = [...byF.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0];
   if (owner && owner !== att.faction) { att.faction = owner; att.name = factionName(s, owner); }
-  const def = combineSide(s, [], { garrison: { node, troops: city.garrison }, foeFaction: siege.attacker });
+  const def = combineSide(s, inside, { garrison: city.garrison > 0 ? { node, troops: city.garrison } : undefined, foeFaction: siege.attacker });
+  def.garrison = true;   // 据城而守（城墙、城段照算）
   // 威慑：城外大军（围者也算）越压倒，守军开战时士气越低
   const hit = siegeAwe(s, node).morale;
   for (const l of def.lanes) l.morale = Math.max(10, l.morale - hit);
@@ -260,6 +267,13 @@ export function buildSiegeBattle(s: GameState, node: string): BattleState | null
   def.surrender = Math.min(100, (s.chars[def.commander]?.att.surrender ?? 45) + Math.max(0, 50 - city.minxin) / 2);
   return createBattle({ id: newId(s, 'bt'), kind: 'siege', node, nodeName: nodeName(node), terrain: 'city', weather: weatherFor(s, node),
     att, def, wall: city.wall, segs: siege.segs, gate: siege.gate, seed: rngFor(s.seed, 'siege', s.turn, node).int(1, 2 ** 30) });
+}
+
+/** 城中守城之军：驻在城内（未在行军）、与城主同阵营的军队 */
+export function cityDefenders(s: GameState, node: string): Army[] {
+  const c = s.cities[node];
+  if (!c) return [];
+  return Object.values(s.armies).filter(a => a.location === node && a.progress === 0 && a.troops > 0 && !a.sortie && (a.faction === c.controller || topOf(s, a.faction) === topOf(s, c.controller)));
 }
 
 /** 把战斗结果写回局势 */
@@ -485,10 +499,16 @@ export function disband(s: GameState, a: Army) {
 }
 
 /** 弃城时守军可退往的本方之城（陆路最近者），无则为 undefined */
-export function retreatCity(s: GameState, node: string): string | undefined {
+/** 弃城、突围的去处：沿实际可通的粮道（本城之围不算阻断），最近的本方之城；无路可退返回 undefined。与“撤离”同一规矩（2026-11-28 第三轮审查） */
+export function retreatLeg(s: GameState, node: string): { to: string; days: number; path: string[] } | undefined {
   const own = s.cities[node]?.controller;
-  return Object.values(s.cities).filter(x => x.id !== node && x.controller === own).map(x => ({ x, p: shortestPath(node, x.id, false) })).filter(o => o.p).sort((a, b) => a.p!.length - b.p!.length)[0]?.x.id;
+  if (!own) return undefined;
+  const view = { ...s, sieges: Object.fromEntries(Object.entries(s.sieges).filter(([k]) => k !== node)) } as GameState;
+  return Object.values(s.cities).filter(x => x.id !== node && x.controller === own && !s.sieges[x.id])
+    .map(x => ({ x, leg: supplyRoute(view, own, node, x.id) })).filter(o => !o.leg.reason).sort((a, b) => a.leg.days - b.leg.days)
+    .map(o => ({ to: o.x.id, days: o.leg.days, path: o.leg.path }))[0];
 }
+export function retreatCity(s: GameState, node: string): string | undefined { return retreatLeg(s, node)?.to; }
 
 /** 易主：陷城 / 献城 / 归附 */
 export function capture(s: GameState, node: string, newCtrl: string, how: '陷城' | '献城' | '归附' | '弃城', by?: string) {
@@ -498,16 +518,18 @@ export function capture(s: GameState, node: string, newCtrl: string, how: '陷�
   // 弃城：守军带走八成兵马与半数府库，退往最近的本方之城；主官随军而走
   let fled = '';
   if (how === '弃城') {
-    const dest = Object.values(s.cities).filter(x => x.id !== node && x.controller === old).map(x => ({ x, p: shortestPath(node, x.id, false) })).filter(o => o.p).sort((a, b) => a.p!.length - b.p!.length)[0]?.x;
-    if (dest) {
+    const leg = retreatLeg(s, node);
+    const dest = leg ? s.cities[leg.to] : undefined;
+    if (leg && dest) {
       const src0 = { kind: 'battle' as const, ref: `弃城:${node}` };
       const g = Math.round(c.garrison * 0.8), sv = Math.round(c.silver * 0.5);
-      bump(s, dest.id, 'garrison', g, `${nodeName(node)}守军弃城来投`, src0);
-      bump(s, dest.id, 'silver', sv, `${nodeName(node)}弃城时运出`, src0);
       bump(s, node, 'garrison', -c.garrison, '弃城而走', src0);
       bump(s, node, 'silver', -sv, '弃城时运走', src0);
+      const months = Math.max(1, Math.ceil(leg.days / 30));
+      if (months > 1) (s.convoys ??= []).push({ id: `flee_${node}_${s.turn}`, faction: old, from: node, to: dest.id, grain: 0, silver: sv, troops: g, sent: s.turn, arrive: s.turn + months - 1, days: leg.days, path: leg.path });
+      else { bump(s, dest.id, 'garrison', g, `${nodeName(node)}守军弃城来投`, src0); bump(s, dest.id, 'silver', sv, `${nodeName(node)}弃城时运出`, src0); }
       if (c.governor && s.chars[c.governor]?.faction === old) { s.chars[c.governor].location = dest.id; delete c.governor; }
-      fled = `守军 ${troopsText(g)} 携银 ${troopsText(sv)} 两退往${nodeName(dest.id)}`;
+      fled = `守军 ${troopsText(g)} 携银 ${troopsText(sv)} 两退往${nodeName(dest.id)}${months > 1 ? `（路程 ${leg.days} 日，约 ${months} 月后到）` : ''}`;
     } else {
       // 无城可退：守军就地溃散，府库来不及运走
       const src0 = { kind: 'battle' as const, ref: `弃城:${node}` };
@@ -743,7 +765,7 @@ export function updateSieges(s: GameState): string[] {
       }
       continue;
     }
-    if (city.garrison <= 0) { capture(s, node, here[0].faction, '陷城', here[0].commander); continue; }
+    if (city.garrison <= 0 && !cityDefenders(s, node).length) { capture(s, node, here[0].faction, '陷城', here[0].commander); continue; }
     if (!existing) {
       s.sieges[node] = { node, attacker: here[0].faction, armies: here.map(a => a.id), startTurn: s.turn, months: 0 };
       s.flags['sieged_' + node] = s.turn;

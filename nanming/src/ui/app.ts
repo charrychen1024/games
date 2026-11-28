@@ -21,7 +21,7 @@ import { dateLabel, eraYear, monthName, lunarOf, shortDate, TOTAL_TURNS, ganzhi 
 import { POLITIES } from '../data/factions';
 import { isReduced, setReducedMotion, reducedSystem } from './motion';
 import { planNews, groupNews, type NewsPlan, type NewsGroup } from './newsFx';
-import { NODE, VICTORY_AREAS, shortestPath, pathDays, marchPlan, neighbors, routeBetween } from '../data/geography';
+import { NODE, VICTORY_AREAS, shortestPath, marchPlan, neighbors, routeBetween } from '../data/geography';
 import { friendly, hostile, stance, troopsText, roughTroops, nodeName, charName, citiesOf, topOf, treasuryOf } from '../core/state';
 import { transitOf, etaText, type TransitItem } from '../core/transit';
 import { evacPlan } from '../core/evacuate';
@@ -34,7 +34,7 @@ import { browserKV, saveTo, loadFrom, serialize, deserialize, SLOTS, type Slot }
 import { yangzhouSiegeState } from '../data/presets';
 import { createGame } from '../data/scenario1644';
 import { polityOf } from '../core/regime';
-import { canSea, siegeAwe, paceOf } from '../core/military';
+import { canSea, siegeAwe, paceOf, daysLeft } from '../core/military';
 import { armyRoute, routeNotes, noRouteReason, supplyRoute } from '../core/route';
 import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type Tone, type StoreTier } from '../render/lens';
 import type { PendingChoice } from '../core/events';
@@ -897,7 +897,7 @@ export class App {
     const vas = Object.values(s.armies).filter(a => s.factions[a.faction]?.overlord === s.player);
     const chip = (a: typeof mine[number]) => {
       const pend = this.orders.find(o => (o.kind === 'army' || o.kind === 'command') && o.army === a.id);
-      const st = pend ? '已下令' : a.path.length ? `行军 · 余 ${Math.max(1, Math.ceil((pathDays(a.location, a.path) - a.progress) / paceOf(a)))} 日` : a.order.kind === 'siege' ? (a.order.assault ? '攻城' : '围城') : '驻扎';
+      const st = pend ? '已下令' : a.path.length ? `行军 · 余 ${Math.max(1, daysLeft(a))} 日` : a.order.kind === 'siege' ? (a.order.assault ? '攻城' : '围城') : '驻扎';
       return h('button', { class: 'achip' + (this.map.view.selectedArmy === a.id ? ' on' : '') + (pend ? ' pend' : '') + (a.faction !== s.player ? ' vas' : ''), 'data-army': a.id, 'data-tip': `${a.name} · ${nodeName(a.location)}`,
         onclick: () => { click(); this.selectArmy(a.id); this.map.flyTo(a.location, Math.max(this.map.cam.z, 2)); } },
       face(s, a.commander, 34), h('div', { class: 'ac-t' }, h('b', null, a.name.replace(/本部$|部$/, '')), h('small', null, st)), h('span', { class: 'ac-n' }, wan(a.troops)));
@@ -1304,7 +1304,7 @@ export class App {
     sec.append(h('div', { class: 'rows', style: { marginTop: '6px' } },
       h('div', { class: 'row' }, ic('target'), h('span', { class: 't' }, visible && a.progress > 0 && a.path.length ? `${nodeName(a.location)} → ${nodeName(a.path[0])}` : nodeName(a.location)), h('b', null, '所在')),
       // 敌军的军令与日程不得而知
-      h('div', { class: 'row' }, ic('move'), h('span', { class: 't' }, visible ? armyOrderText(a.order) : a.progress > 0 ? '行军中，去向不明' : '驻扎'), h('b', null, visible && a.path.length ? `${Math.ceil((pathDays(a.location, a.path) - a.progress) / paceOf(a))} 日` : '')),
+      h('div', { class: 'row' }, ic('move'), h('span', { class: 't' }, visible ? armyOrderText(a.order) : a.progress > 0 ? '行军中，去向不明' : '驻扎'), h('b', null, visible && a.path.length ? `${daysLeft(a)} 日` : '')),
       // 粮道：粮台不在军中时，写转运天数与途耗；断了直说断在哪里
       visible && a.location !== a.supply && s.cities[a.supply] ? (() => {
         const leg = supplyRoute(s, a.faction, a.supply, a.location);
@@ -1619,7 +1619,7 @@ export class App {
     const input = h('input', { type: 'range', min: 100, max, step: 100, value: Math.min(max, Math.max(100, Math.min(1000, room || 1000))), id: 'recruit-n' }) as HTMLInputElement;
     const big = h('div', { class: 'big-num' });
     const costs = h('div', { class: 'costs' });
-    const mark = h('div', { class: 'rq-mark' }, h('i'), h('small', null, `长期可养 ${fmt(room)}`));
+    const mark = h('div', { class: 'rq-mark' }, h('i'), h('small', null, `${ol0.months >= 12 ? '长期可养' : `余 ${ol0.months} 月可养`} ${fmt(room)}`));
     const proj = h('div', { class: 'rq-proj', id: 'recruit-proj' });
     const sg = (v: number) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
     const line = (icon: string, k: string, net0: number, net1: number, short: number | null, low: number, unit: string) =>
@@ -1645,7 +1645,7 @@ export class App {
     const pctMark = Math.max(0, Math.min(100, (room - 100) / Math.max(1, max - 100) * 100));
     mark.style.left = pctMark + '%';
     mark.classList.toggle('hidden', room < 100 || room >= max);
-    this.modal('recruit', '募兵', `${nodeName(node)} · 本月还可募 ${fmt(left)}（上限 ${fmt(maxRecruit(s.cities[node], s))}）· 长期可养约 ${fmt(room)}`, [big, h('div', { class: 'field rq-field' }, input, mark), costs, proj],
+    this.modal('recruit', '募兵', `${nodeName(node)} · 本月还可募 ${fmt(left)}（上限 ${fmt(maxRecruit(s.cities[node], s))}）· ${ol0.months >= 12 ? '长期可养约' : `剧本余 ${ol0.months} 月可养约`} ${fmt(room)}`, [big, h('div', { class: 'field rq-field' }, input, mark), costs, proj],
       [this.cancelBtn(), { label: '募兵', icon: 'ok', primary: true, id: 'recruit-ok', onclick: () => { this.addOrder({ id: this.newOrderId(), kind: 'recruit', node, troops: +input.value }); } }]);
   }
 

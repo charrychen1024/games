@@ -1090,12 +1090,13 @@ export function momentF(sim: FieldSim, side: 'att' | 'def'): Moment | null {
   }
   // 七、半渡而击：隔河之战，敌营正在涉渡
   const wading = sim.terrain === 'river' ? foes.filter(u => u.y > RIVER.y0 - 10 && u.y < RIVER.y1 + 10) : [];
-  if (room && wading.length && once('ford')) {
+  const strikers = mine.filter(u => u.kind !== 'art');
+  if (room && wading.length && strikers.length && once('ford')) {
     const pF = pct(0.55 + (sum(mine) / Math.max(1, sum(foes)) - 1) * 0.2);
     return fire('ford', { title: '敌军半渡', icon: 'navy', text: `${sim[foe].name}${wading[0].name}正在涉渡，阵形未整。`, options: [
       { label: '半渡而击', icon: 'charge', odds: pF, desc: '击其半渡，涉水之营大挫', apply: s => {
-        for (const u of mine.filter(x => x.kind !== 'art')) commandF(s, { unit: u.id, side, order: { t: 'attack', target: wading[0].id } });
-        if (roll(s, 'ford', pF)) { for (const u of wading) u.morale = Math.max(0, u.morale - 22); return { ok: true, text: '击其半渡，敌军溺毙者众' }; }
+        for (const u of strikers) commandF(s, { unit: u.id, side, order: { t: 'attack', target: wading[0].id } });
+        if (roll(s, 'ford', pF)) { for (const u of wading) { u.morale = Math.max(0, u.morale - 22); hurt(u, u.troops * 0.05, 1.2); } return { ok: true, text: '击其半渡，涉水之敌大乱' }; }
         all(side, u => { u.stamina = Math.max(0, u.stamina - 12); }); return { ok: false, text: '敌已登岸，扑了个空' }; } },
       { label: '列阵岸边以待', icon: 'hold', odds: 1, desc: '据岸而守，二十秒内受伤 −15%', apply: s => { s.buff[side].brace = 20; return { ok: true, text: '列阵以待' }; } },
     ] });

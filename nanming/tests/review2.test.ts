@@ -30,7 +30,8 @@ describe('02 长局四个存档槽可同时保存', () => {
   it('清方种子 7 第 24、72 月：自动档与三个手动档共存，读回可续玩', () => {
     let s: GameState = createGame('qing', 7);
     for (const T of [24, 72]) {
-      while (s.turn < T) s = runMonthAuto(s, []);
+      // 本局已终（无令之清可能覆亡）即在终局处存档；循环不可无限等回合前进
+      while (s.turn < T && !s.ended) s = runMonthAuto(s, []);
       const kv = quotaKV();
       for (const slot of SLOTS) expect(saveTo(kv, slot, s, '第' + T + '月 ' + slot)).toBe(true);
       for (const slot of SLOTS) {
@@ -43,7 +44,8 @@ describe('02 长局四个存档槽可同时保存', () => {
         expect(f.state.reports.length).toBe(s.reports.length);
       }
       const next = runMonthAuto(loadFrom(kv, '2')!.state, []);
-      expect(next.turn).toBe(s.turn + 1);
+      expect(next.turn).toBe(s.ended ? s.turn : s.turn + 1);
+      if (s.ended) break;
     }
   }, 300000);
 });

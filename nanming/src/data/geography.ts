@@ -355,8 +355,9 @@ export function shortestPath(from: string, to: string, canSea: boolean): string[
 /** speed：每日行程（稳进 0.75、急行 1.5 等） */
 export function marchPlan(from: string, path: string[], progress = 0, speed = 1): { node: string; day: number; month: number }[] {
   const out: { node: string; day: number; month: number }[] = [];
-  let d = -progress, c = from;
-  for (const p of path) { const r = routeBetween(c, p); if (!r) break; d += r.days; const day = Math.ceil(d / speed); out.push({ node: p, day, month: Math.max(1, Math.ceil(day / 30)) }); c = p; }
+  // 逐段计：每段各需 ceil(余程 / 日程) 日（到站当日余下的脚程不带到下一段），与 moveArmies 逐日推进一致（2026-11-28 第三轮审查）
+  let day = 0, c = from, first = true;
+  for (const p of path) { const r = routeBetween(c, p); if (!r) break; day += Math.ceil(Math.max(0, r.days - (first ? progress : 0)) / speed - 1e-9); first = false; out.push({ node: p, day, month: Math.max(1, Math.ceil(day / 30)) }); c = p; }
   return out;
 }
 
