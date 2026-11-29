@@ -1,3 +1,4 @@
+import { cityForecasts } from '../core/economy';
 /* 地图绘制：明末舆图的设色与山水笔意，全部由代码生成。
  * 底图（纸、海波、山形、长城）预先绘入离屏画布；势力色、河流、城池、军队每帧矢量绘制。
  * 远看以河流、疆域、城名为主；放大后才出现城防、港口、驻军与路线。 */
@@ -393,10 +394,11 @@ export class MapRenderer {
   stores(s0: GameState, id: string): Stores {
     const s = this.econSource?.() ?? s0;
     const mm = this.storesMemo;
-    if (mm.s !== s || this.lastTime - mm.t > 500) { mm.s = s; mm.t = this.lastTime; mm.m = new Map(); }
-    let v = mm.m.get(id);
-    if (!v) { v = cityStores(s, id); mm.m.set(id, v); }
-    return v;
+    if (mm.s !== s || this.lastTime - mm.t > 500) {
+      mm.s = s; mm.t = this.lastTime; mm.m.clear();
+      for (const [node, fc] of cityForecasts(s)) mm.m.set(node, cityStores(s, node, fc));
+    }
+    return mm.m.get(id)!;
   }
   /** 本图层下某城疆域的底色与浓淡 */
   tint(s: GameState, id: string): [string, number] {

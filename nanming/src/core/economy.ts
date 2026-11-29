@@ -2,9 +2,9 @@
  * 收入：赋税（人口 × 商业 × 吏治）、田粮（人口 × 农业 × 民心，秋收加成）、海贸。
  * 支出：驻军粮饷、以本城为粮台的军队粮饷、方针开销、起运上缴。 */
 import { supplyRoute } from './route';
-import type { City, GameState, LedgerEntry, Policy } from './types';
+import type { City, Convoy, GameState, LedgerEntry, Policy } from './types';
 import { bump, report, nodeName, topOf, troopsText, charName, hostile, friendly, mineSide } from './state';
-import { neighbors, NODE, shortestPath, pathDays } from '../data/geography';
+import { neighbors, NODE, shortestPath, pathDays, routeBetween } from '../data/geography';
 import { lunarOf } from './calendar';
 import { shortDate, TOTAL_TURNS } from './calendar';
 import { govEffects } from './people';
@@ -102,114 +102,104 @@ export function upkeepOf(s: GameState, c: City): { grain: number; silver: number
   return { grain: Math.round(grain), silver: Math.round(silver) };
 }
 
-/* ---------------- 每月钱粮预估 ----------------
- * 按月结的同一套算法逐项估本城本月的收支：收入（赋税、田粮、海贸、各城起运）、支出（驻军、守城加给、
- * 以本城为粮台的各军、补发旧欠、方针开销、起运治所）。视情况才发生的自动市籴、市粜不计。 */
-export interface ForecastItem { label: string; v: number; kind: 'income' | 'garrison' | 'army' | 'policy' | 'remit' | 'siege' }
-export interface CityForecast { grain: { items: ForecastItem[]; net: number }; silver: { items: ForecastItem[]; net: number }; /** 按此刻局面月末会自动粜籴（不计入 net，另列） */ auto?: { grain: number; silver: number } }
-const POLICY_COST: Partial<Record<Policy, (p: number) => { silver?: number; grain?: number }>> = {
-  agri: p => ({ silver: Math.round(p * 20) }), commerce: p => ({ silver: Math.round(p * 15) }), fortify: p => ({ silver: Math.round(p * 40 + 2000) }),
-  relief: p => ({ grain: reliefGrain(p) }), edu: p => ({ silver: Math.round(p * 25) }),
-};
-/** 本城本月起运或解饷出去多少银（按本月赋税海贸收入） */
-function remitOut(s: GameState, c: City, silverIncome: number): { to: string; amt: number; label: string } | null {
-  const f = s.factions[c.controller];
-  if (!f || silverIncome <= 0) return null;
-  const cap = s.cities[f.capital];
-  const amt = remitAmount(c, silverIncome);
-  if (amt > 0 && c.id !== f.capital && cap && cap.controller === f.id && !supplyBlock(s, f.id, c.id, f.capital)) return { to: f.capital, amt, label: `起运${nodeName(f.capital)}（收入三成）` };
-  return null;
+/* 钱粮预估在独立副本上执行当月运输与经济结算，沿用实际的采购顺序、支出上限及调拨路径。 */
+export interface ForecastItem { label: string; v: number; kind: 'income' | 'garrison' | 'army' | 'policy' | 'remit' | 'siege' | 'convoy' }
+interface ForecastBalance { items: ForecastItem[]; net: number; total: number; unmet: number }
+interface MarketChange { grain: number; silver: number }
+export interface CityForecast {
+  grain: ForecastBalance; silver: ForecastBalance;
+  /** net 为常规收支；total 含急籴与月底交易。 */
+  auto?: MarketChange;
+  emergency?: MarketChange;
+  market?: MarketChange;
 }
-function provRemit(s: GameState, c: City, silverIncome: number): { to: string; amt: number; label: string } | null {
-  const f = s.factions[c.controller];
-  if (!f || !f.overlord || f.id !== 'mingprov' || silverIncome <= 0) return null;
-  const lord = s.factions[f.overlord]; const lcap = lord && s.cities[lord.capital];
-  if (lcap && lcap.controller === lord.id && !supplyBlock(s, f.id, c.id, lord.capital)) return { to: lord.capital, amt: Math.round(silverIncome * 0.08), label: `解饷${nodeName(lord.capital)}（收入八分）` };
-  return null;
+
+// 展望中疆界、驻军位置与交涉关系固定，逐月变化的通行条件只有借道与闭关期限。
+const forecastRoutes = new WeakMap<GameState, Map<string, ReturnType<typeof supplyRoute>>>();
+function economicRoute(s: GameState, faction: string, from: string, to: string) {
+  const cache = forecastRoutes.get(s);
+  if (!cache) return supplyRoute(s, faction, from, to);
+  const key = [faction, from, to].join('|');
+  let leg = cache.get(key);
+  if (!leg) { leg = supplyRoute(s, faction, from, to); cache.set(key, leg); }
+  return leg;
 }
-export function cityForecast(s: GameState, c: City): CityForecast {
-  const G: ForecastItem[] = [], S: ForecastItem[] = [];
-  const inc = monthlyIncome(s, c);
-  const sieged = !!s.sieges[c.id];
-  if (inc.silver) S.push({ label: sieged ? '赋税（被围，几近断绝）' : c.policy === 'levy' ? `赋税（加派实增 ${levyGain(c)}%）` : '赋税', v: inc.silver, kind: 'income' });
-  if (inc.grain) G.push({ label: sieged ? '田粮（被围，难入城）' : '田粮', v: inc.grain, kind: 'income' });
-  if (inc.trade) S.push({ label: '海贸', v: inc.trade, kind: 'income' });
-  const pc = POLICY_COST[c.policy]?.(c.pop);
-  if (pc?.silver) S.push({ label: `方针“${POLICY_NAME[c.policy]}”开销`, v: -pc.silver, kind: 'policy' });
-  if (pc?.grain) G.push({ label: `方针“${POLICY_NAME[c.policy]}”放粮`, v: -pc.grain, kind: 'policy' });
-  if (c.garrison) {
-    G.push({ label: `驻军 ${troopsText(c.garrison)} 人口粮${garrisonGrainMul(c) < 1 ? '（沃野军屯，省二成）' : ''}`, v: -Math.round(c.garrison * GRAIN_PER_SOLDIER * garrisonGrainMul(c)), kind: 'garrison' });
-    S.push({ label: `驻军 ${troopsText(c.garrison)} 人月饷`, v: -Math.round(c.garrison * SILVER_PER_SOLDIER), kind: 'garrison' });
-    if (sieged) G.push({ label: '守城加给', v: -Math.round(c.garrison * GRAIN_PER_SOLDIER * 0.5), kind: 'siege' });
-  }
-  for (const a of Object.values(s.armies).sort((x, y) => x.id.localeCompare(y.id))) {
-    if (a.supply !== c.id) continue;
-    const mine = c.controller === a.faction || topOf(s, c.controller) === topOf(s, a.faction);
-    if (!mine || (a.location !== c.id && supplyBlock(s, a.faction, c.id, a.location))) continue;
-    const fs = armyForage(s, a);
-    const leg = supplyLegOf(s, a);
-    const g = Math.round(a.troops * GRAIN_PER_SOLDIER * (1 - fs) / (leg.keep || 1)), sv = Math.round(a.troops * SILVER_PER_FIELD_SOLDIER * (1 - fs));
-    const note = fs >= 0.5 ? `（${Math.round(fs * 100)}% 就粮于地方）` : '';
-    const haul = leg.days ? `（转运 ${leg.days} 日，途耗 ${Math.round((1 - leg.keep) * 100)}%）` : '';
-    if (g) G.push({ label: `${a.name} ${troopsText(a.troops)} 人支粮${note}${haul}`, v: -g, kind: 'army' });
-    if (sv) S.push({ label: `${a.name}关饷${note}`, v: -sv, kind: 'army' });
-    if (a.arrears) S.push({ label: `补发${a.name}旧欠（府库一半为限）`, v: -Math.min(a.arrears, Math.floor(Math.max(0, c.silver) * 0.5)), kind: 'army' });
-  }
-  const silverIncome = inc.silver + inc.trade;
-  // 起运本势力治所、各省官府另解饷宗主治所，两笔都要列
-  for (const out of [remitOut(s, c, silverIncome), provRemit(s, c, silverIncome)]) if (out) S.push({ label: out.label, v: -out.amt, kind: 'remit' });
-  // 治所：各城起运、各省解饷进来
-  let inRemit = 0;
-  for (const o of Object.values(s.cities)) {
-    if (o.id === c.id) continue;
-    const oi = monthlyIncome(s, o); const si = oi.silver + oi.trade;
-    const r = remitOut(s, o, si); if (r && r.to === c.id) inRemit += r.amt;
-    const pr = provRemit(s, o, si); if (pr && pr.to === c.id) inRemit += pr.amt;
-  }
-  if (inRemit) S.push({ label: '各城起运、解饷', v: inRemit, kind: 'remit' });
-  // 霉变按本月收支之后的存粮算
-  const sp = spoilage(s, { ...c, grain: Math.max(0, c.grain + G.reduce((n, i) => n + i.v, 0)) });
-  if (sp) G.push({ label: '陈粮霉变鼠耗（超出六月用度之存粮百分之一）', v: -sp, kind: 'policy' });
-  const sum = (l: ForecastItem[]) => l.reduce((n, i) => n + i.v, 0);
-  const gN = sum(G), sN = sum(S);
-  // 按月末（常规收支之后）的仓粮府库，看会不会触发自动粜籴（审查：预估增粮而当月自动卖掉两万多石）
-  // 月结里自动粜籴在起运、解饷之前：按起运前的库存判断（2026-11-28 复核：预告卖两万多石而实际未卖）；下属之城只自动买、不自动卖，由 autoMarket 内部区分
-  const pre = (items: ForecastItem[]) => items.filter(i => i.kind !== 'remit' && !/霉变/.test(i.label)).reduce((n, i) => n + i.v, 0);
-  const m = autoMarket(s, c, c.grain + pre(G), c.silver + pre(S));
-  return { grain: { items: G, net: gN }, silver: { items: S, net: sN }, ...(m ? { auto: { grain: m.grain, silver: m.silver } } : {}) };
+
+function economyCopy(s: GameState, override?: City): GameState {
+  const cities = override ? { ...s.cities, [override.id]: override } : s.cities;
+  const sim = { ...s, cities: structuredClone(cities), armies: structuredClone(s.armies), flags: { ...s.flags },
+    convoys: structuredClone(s.convoys ?? []), reports: [], ledger: [] };
+  forecastRoutes.set(sim, new Map());
+  return sim;
 }
-/** 一年展望：按当前城权、驻军、方针不变，逐月滚动（田粮随季节变），看一年内粮、银最低到多少、哪个月起见底，
- *  以及再养多少驻军能保一年内粮银都不断（feed）。围城、战事、命令之外的变故都不计。 */
-/** feed：动用现存粮银、一年之内不断还能多养几人；sustain：按全年平均结余可长期多养几人（不动存量） */
-export interface Outlook { months: number; minGrain: number; minSilver: number; shortGrain: number | null; shortSilver: number | null; feed: number; sustain: number; netGrain: number; netSilver: number }
-export function yearOutlook(s: GameState, c: City, months = 12): Outlook {
-  // 最后一年只看到剧本终了（2026-11-28 审查：末十一月展望越过历法末端而报错）
-  months = Math.max(1, Math.min(months, TOTAL_TURNS - s.turn));
-  let grain = c.grain, silver = c.silver;
-  let minGrain = grain, minSilver = silver, shortGrain: number | null = null, shortSilver: number | null = null;
-  let feedG = Infinity, feedS = Infinity, cumG = 0, cumS = 0;
-  // 以本城为粮台的各军旧欠：补发了就销账，不在以后各月重复扣
-  let armies = s.armies;
-  for (let k = 1; k <= months; k++) {
-    const t: GameState = { ...s, turn: s.turn + k - 1, armies, cities: { ...s.cities, [c.id]: { ...c, grain, silver } } };
-    const f = cityForecast(t, t.cities[c.id]);
-    const owing = Object.values(armies).filter(a => a.supply === c.id && a.arrears);
-    if (owing.length) {
-      armies = { ...armies };
-      for (const a of owing) armies[a.id] = { ...a, arrears: Math.max(0, a.arrears! - Math.min(a.arrears!, Math.floor(Math.max(0, silver) * 0.5))) };
+
+function forecastEntries(entries: LedgerEntry[], unmet?: MarketChange): CityForecast {
+  const result: CityForecast = { grain: { items: [], net: 0, total: 0, unmet: unmet?.grain ?? 0 }, silver: { items: [], net: 0, total: 0, unmet: unmet?.silver ?? 0 } };
+  let incomingRemit = 0;
+  for (const e of entries) {
+    if (e.field !== 'grain' && e.field !== 'silver') continue;
+    const f = result[e.field];
+    f.total += e.delta;
+    if (e.src.ref === 'market') {
+      const phase = e.text.includes('急籴') ? 'emergency' : 'market';
+      (result[phase] ??= { grain: 0, silver: 0 })[e.field] += e.delta;
+      (result.auto ??= { grain: 0, silver: 0 })[e.field] += e.delta;
+      continue;
     }
-    cumG += f.grain.net; cumS += f.silver.net;
-    grain = Math.max(0, grain + f.grain.net); silver = Math.max(0, silver + f.silver.net);
-    minGrain = Math.min(minGrain, grain); minSilver = Math.min(minSilver, silver);
-    if (shortGrain === null && c.grain + cumG < 0) shortGrain = k;
-    if (shortSilver === null && c.silver + cumS < 0) shortSilver = k;
-    // 多养 n 人，第 k 月累计多耗 n×每人月费×k，存量不得为负
-    feedG = Math.min(feedG, (c.grain + cumG) / (GRAIN_PER_SOLDIER * k));
-    feedS = Math.min(feedS, (c.silver + cumS) / (SILVER_PER_SOLDIER * k));
+    let kind: ForecastItem['kind'];
+    switch (e.src.kind) {
+      case 'order': kind = 'convoy'; break;
+      case 'income': case 'remit': case 'policy': case 'siege': kind = e.src.kind; break;
+      default: kind = e.src.ref === 'garrison' ? 'garrison' : e.src.ref === 'spoil' ? 'policy' : 'army';
+    }
+    f.net += e.delta;
+    if (kind === 'remit' && e.field === 'silver' && e.delta > 0) incomingRemit += e.delta;
+    else f.items.push({ label: e.text, v: e.delta, kind });
   }
-  const feed = Math.max(0, Math.floor(Math.min(feedG, feedS) / 100) * 100);
-  const sustain = Math.max(0, Math.floor(Math.min(cumG / months / GRAIN_PER_SOLDIER, cumS / months / SILVER_PER_SOLDIER) / 100) * 100);
-  return { months, minGrain, minSilver, shortGrain, shortSilver, feed, sustain, netGrain: Math.round(cumG / months), netSilver: Math.round(cumS / months) };
+  if (incomingRemit) result.silver.items.push({ label: '各城起运、解饷', v: incomingRemit, kind: 'remit' });
+  return result;
+}
+
+/** 地图一次取各城的同一份预估，避免每绘一城重复结算全图。 */
+export function cityForecasts(s: GameState, override?: City): Map<string, CityForecast> {
+  const sim = economyCopy(s, override);
+  arriveConvoys(sim);
+  const shortfalls = runEconomy(sim);
+  const rows = new Map<string, LedgerEntry[]>();
+  for (const e of sim.ledger) {
+    const entries = rows.get(e.node);
+    if (entries) entries.push(e); else rows.set(e.node, [e]);
+  }
+  return new Map(Object.keys(sim.cities).map(id => [id, forecastEntries(rows.get(id) ?? [], shortfalls.get(id))]));
+}
+
+export function cityForecast(s: GameState, c: City): CityForecast {
+  return cityForecasts(s, c).get(c.id)!;
+}
+
+export interface Outlook { months: number; minGrain: number; minSilver: number; shortGrain: number | null; shortSilver: number | null; feed: number; sustain: number; netGrain: number; netSilver: number }
+/** 保持疆界、部队部署与方针，按季节逐月结算。缺口记录实际未发足的首月，含已发车的运输。 */
+export function yearOutlook(s: GameState, c: City, months = 12): Outlook {
+  months = Math.max(1, Math.min(months, TOTAL_TURNS - s.turn));
+  const sim = economyCopy(s, c), city = sim.cities[c.id];
+  const passageExpiries = new Set(Object.entries(s.flags).filter(([id]) => /^(passto_|pass_|deny_)/.test(id)).map(([, turn]) => Number(turn)));
+  let minGrain = c.grain, minSilver = c.silver, shortGrain: number | null = null, shortSilver: number | null = null;
+  let feed = Infinity;
+  for (let k = 1; k <= months; k++, sim.turn++) {
+    if (passageExpiries.has(sim.turn)) forecastRoutes.get(sim)!.clear();
+    sim.ledger = []; sim.reports = [];
+    arriveConvoys(sim);
+    const unmet = runEconomy(sim).get(c.id);
+    if (unmet?.grain && shortGrain === null) shortGrain = k;
+    if (unmet?.silver && shortSilver === null) shortSilver = k;
+    minGrain = Math.min(minGrain, city.grain); minSilver = Math.min(minSilver, city.silver);
+    feed = Math.min(feed, city.grain / (GRAIN_PER_SOLDIER * k), city.silver / (SILVER_PER_SOLDIER * k));
+  }
+  const netGrain = Math.round((city.grain - c.grain) / months), netSilver = Math.round((city.silver - c.silver) / months);
+  const byHundreds = (n: number) => Math.max(0, Math.floor(n / 100) * 100);
+  const short = shortGrain !== null || shortSilver !== null;
+  return { months, minGrain, minSilver, shortGrain, shortSilver, feed: short ? 0 : byHundreds(feed),
+    sustain: short ? 0 : byHundreds(Math.min(netGrain / GRAIN_PER_SOLDIER, netSilver / SILVER_PER_SOLDIER)), netGrain, netSilver };
 }
 /** 本城能长期多养多少驻军：按全年平均结余，粮、银取其紧者（不动存量，按百人取整） */
 export function feedable(s: GameState, c: City): number {
@@ -253,11 +243,11 @@ export function loanAmount(s: GameState, c: City): number {
 export const LOAN_COOLDOWN = 6;
 
 /* ---------- 欠饷 ----------
- * 本月饷银发不足一成以上，记入积欠、连续欠饷月数加一。欠一两月只压低士气上限（每月 −3）；
+ * 所有实欠都入账。欠发超过全军本月应领饷银的一成，重欠月数加一。欠一两月只压低士气上限（每月 −3）；
  * 连欠满四月起就所驻本方城池索饷（民心 −3、吏治 −1）；索不到而本方本可发饷（有可设为粮台的城存银够三个月，却不改粮台、不调银），每月逃散 1%，逐月加重，至多 4%，按所欠比例折算。粮台有余银即补发旧欠，补清则军心回升。 */
 export const arrearsPenalty = (a: { unpaid?: number }) => Math.min(24, (a.unpaid ?? 0) * 3);
 export function payArrears(s: GameState, a: import('./types').Army, owed: number, from?: string) {
-  const need = Math.round(a.troops * SILVER_PER_FIELD_SOLDIER * (1 - armyForage(s, a)));
+  const need = Math.round(a.troops * SILVER_PER_FIELD_SOLDIER);
   const ours = mineSide(s, a.faction);
   if (owed > need * 0.1) {
     a.unpaid = (a.unpaid ?? 0) + 1;
@@ -281,11 +271,12 @@ export function payArrears(s: GameState, a: import('./types').Army, owed: number
       if (lost > 0) {
         a.troops -= lost;
         a.morale = Math.max(0, a.morale - 2);
-        if (ours) report(s, { cat: '急报', urgent: a.faction === s.player, node: a.location, text: `${a.name}连欠饷 ${a.unpaid} 月、积欠 ${troopsText(a.arrears)} 两，士卒怨望，逃散 ${lost} 人。`, src: { kind: 'upkeep', ref: a.id } });
+        if (ours) report(s, { cat: '急报', urgent: a.faction === s.player, node: a.location, text: `${a.name}连欠饷 ${a.unpaid} 月，本月应发 ${need} 两、尚欠 ${left} 两，历月合计积欠 ${a.arrears} 两，士卒怨望，逃散 ${lost} 人。`, src: { kind: 'upkeep', ref: a.id } });
       }
     } else a.arrears = Math.round((a.arrears ?? 0) + left);
     return;
   }
+  if (owed > 0) a.arrears = (a.arrears ?? 0) + owed;
   if (!a.arrears || !from) return;
   const sup = s.cities[from];
   const back = Math.min(a.arrears, Math.floor(Math.max(0, sup.silver) * 0.5));
@@ -295,19 +286,27 @@ export function payArrears(s: GameState, a: import('./types').Army, owed: number
   if (a.arrears <= 0) {
     const months = a.unpaid ?? 0;
     a.arrears = 0; a.unpaid = 0;
-    const lift = Math.min(10, 3 + months);
+    const lift = months ? Math.min(10, 3 + months) : 0;
     a.morale = Math.min(100, a.morale + lift);
-    if (ours) report(s, { cat: '内政', node: a.location, text: `${a.name}旧欠饷银补发清楚（${back} 两），军心回升（士气 +${lift}）。`, src: { kind: 'upkeep', ref: a.id } });
+    if (ours && months) report(s, { cat: '内政', node: a.location, text: `${a.name}旧欠饷银补发清楚（${back} 两），军心回升（士气 +${lift}）。`, src: { kind: 'upkeep', ref: a.id } });
   }
 }
 
 /** 一个月的内政与钱粮结算 */
 export function runEconomy(s: GameState) {
   const cities = Object.values(s.cities).sort((a, b) => a.id.localeCompare(b.id));
-  const garrisonFed = new Map<string, { need: number; got: number }>(), garrisonPay = new Map<string, number>();
+  const shortfalls = new Map<string, { grain: number; silver: number }>();
+  const noteShort = (node: string, grain: number, silver: number) => {
+    if (grain <= 0 && silver <= 0) return;
+    const prior = shortfalls.get(node) ?? { grain: 0, silver: 0 };
+    shortfalls.set(node, { grain: prior.grain + Math.max(0, grain), silver: prior.silver + Math.max(0, silver) });
+  };
+  const garrisonFed = new Map<string, { need: number; got: number; cause: string }>(), garrisonPay = new Map<string, number>();
+  const taxIncome = new Map<string, number>();
   // 1. 收入与方针
   for (const c of cities) {
     const inc = monthlyIncome(s, c);
+    taxIncome.set(c.id, inc.silver + inc.trade);
     bump(s, c.id, 'silver', inc.silver, s.sieges[c.id] ? '被围，赋税几近断绝' : c.policy === 'levy' ? `赋税（加派实增 ${levyGain(c)}%）` : '赋税', { kind: 'income' });
     bump(s, c.id, 'grain', inc.grain, s.sieges[c.id] ? '被围，田粮难入城' : '田粮', { kind: 'income' });
     if (inc.trade) bump(s, c.id, 'silver', inc.trade, '海贸', { kind: 'income' });
@@ -332,7 +331,13 @@ export function runEconomy(s: GameState) {
     const sGot = -bump(s, c.id, 'silver', -sNeed, `驻军 ${troopsText(c.garrison)} 人月饷`, { kind: 'upkeep', ref: 'garrison' });
     if (sNeed > 0 && sGot < sNeed) garrisonPay.set(c.id, (sNeed - sGot) / sNeed);
     const got2 = g2 ? -bump(s, c.id, 'grain', -g2, '守城加给', { kind: 'siege', ref: c.id }) : 0;
-    if (g1 + g2 > 0) garrisonFed.set(c.id, { need: g1 + g2, got: got1 + got2 });
+    const miss = g1 + g2 - got1 - got2;
+    if (miss > 0) {
+      const room = marketCap(s, c) - (c.tradeTurn === s.turn ? c.tradeN ?? 0 : 0);
+      const cause = s.sieges[c.id] ? '城被围，无法采买' : room <= 0 ? '本月市面已无余粮可买' : '发粮时府库余银不足';
+      garrisonFed.set(c.id, { need: g1 + g2, got: got1 + got2, cause });
+    }
+    noteShort(c.id, miss, sNeed - sGot);
   }
   fixForeignSupply(s);
   // 当地每月可征之粮有限：四乡按户口（每万口六百石），抄掠者另可搜刮城中存粮；同城各军分食（2026-11-28 审查：空城抄掠全军不饥）
@@ -388,6 +393,7 @@ export function runEconomy(s: GameState) {
       bump(s, here.id, 'grain', -take, `${a.name}就地征粮`, { kind: 'upkeep', ref: a.id });
       bump(s, here.id, 'minxin', -2, `${a.name}就地征粮`, { kind: 'upkeep', ref: a.id });
     }
+    if (sup && mine(a.supply) && !cut) noteShort(sup.id, needG - got, needS - paid);
     if (got + localGot < (needG + localNeed) * 0.6) {
       a.hunger++;
       a.morale = Math.max(0, a.morale - 10);
@@ -422,7 +428,7 @@ export function runEconomy(s: GameState) {
     const f = s.factions[c.controller];
     if (!f) continue;
     const cap = s.cities[f.capital];
-    const income = s.ledger.filter(e => e.turn === s.turn && e.node === c.id && e.field === 'silver' && e.src.kind === 'income').reduce((n, e) => n + e.delta, 0);
+    const income = taxIncome.get(c.id) ?? 0;
     if (c.id !== f.capital && cap && cap.controller === f.id && income > 0 && !supplyBlock(s, f.id, c.id, f.capital)) {
       const amt = Math.min(c.silver, remitAmount(c, income));
       if (amt > 0) {
@@ -450,12 +456,12 @@ export function runEconomy(s: GameState) {
     else if (c.minxin < 55 && c.policy !== 'levy') bump(s, c.id, 'minxin', 0.5, '休养', { kind: 'income' });
     const fed = garrisonFed.get(c.id);
     const shortRatio = fed && fed.need > 0 ? Math.max(0, fed.need - fed.got) / fed.need : 0;
-    if (shortRatio > 0.001 && c.garrison > 0) {
+    if (fed && c.garrison > 0) {
       const lost = Math.round(c.garrison * 0.1 * Math.min(1, shortRatio * 1.5));
       bump(s, c.id, 'garrison', -lost, '断粮，士卒逃散', { kind: 'upkeep', ref: 'garrison' });
-      bump(s, c.id, 'minxin', -6, '城中断粮', { kind: 'upkeep', ref: 'garrison' });
+      bump(s, c.id, 'minxin', -Math.round(60 * shortRatio) / 10, '城中断粮', { kind: 'upkeep', ref: 'garrison' });
       // 断粮损兵必有急报（审查：72 个断粮城月里 60 个无急报）
-      if (mineSide(s, c.controller) && lost > 0) report(s, { cat: '急报', urgent: c.controller === s.player, node: c.id, text: `${nodeName(c.id)}守军口粮只发得 ${Math.round((1 - shortRatio) * 100)}%，士卒逃散 ${lost} 人。${s.sieges[c.id] ? '城被围，粮运不进，' : '府库也买不起粮，'}宜调粮、减兵或解围。`, src: { kind: 'upkeep', ref: 'garrison' } });
+      if (mineSide(s, c.controller) && lost > 0) report(s, { cat: '急报', urgent: c.controller === s.player, node: c.id, text: `${nodeName(c.id)}守军缺粮。口粮应发 ${fed.need} 石，实发 ${fed.got} 石，缺 ${fed.need - fed.got} 石。${fed.cause}，士卒逃散 ${lost} 人。`, src: { kind: 'upkeep', ref: 'garrison' } });
     }
     // 驻军欠饷：按缺饷比例逃散（至多半成）、吏治下降（2026-11-28 复核：实发零两与足饷结果相同）
     const unpaid = garrisonPay.get(c.id) ?? 0;
@@ -468,17 +474,18 @@ export function runEconomy(s: GameState) {
     popGrowth(s, c);
     checkShortage(s, c);
   }
+  return shortfalls;
 }
 
 function applyPolicy(s: GameState, c: City) {
   const src = { kind: 'policy' as const, ref: c.policy };
   const p = c.pop;
   switch (c.policy) {
-    case 'agri': if (c.silver > p * 20) { bump(s, c.id, 'silver', -Math.round(p * 20), '劝农开销', src); const b = c.agri; bump(s, c.id, 'agri', Math.min(100 - c.agri, devStep(c.agri)), '劝农', src); noteMilestone(s, c, 'agri', b); } break;
-    case 'commerce': if (c.silver > p * 15) { bump(s, c.id, 'silver', -Math.round(p * 15), '通商开销', src); const b = c.commerce; bump(s, c.id, 'commerce', Math.min(100 - c.commerce, devStep(c.commerce)), '通商', src); noteMilestone(s, c, 'commerce', b); } break;
-    case 'fortify': if (c.silver > p * 40 + 2000) { bump(s, c.id, 'silver', -Math.round(p * 40 + 2000), '修城开销', src); bump(s, c.id, 'wall', 3, '整军修城', src); } break;
-    case 'relief': if (c.grain > reliefGrain(p)) { bump(s, c.id, 'grain', -reliefGrain(p), '开仓赈济', src); bump(s, c.id, 'minxin', 3, '赈济', src); } break;
-    case 'edu': if (c.silver > p * 25) { bump(s, c.id, 'silver', -Math.round(p * 25), '兴学开销', src); const b = c.edu; bump(s, c.id, 'edu', Math.min(100 - c.edu, devStep(c.edu)), '兴学', src); noteMilestone(s, c, 'edu', b); } break;
+    case 'agri': if (c.silver >= Math.round(p * 20)) { bump(s, c.id, 'silver', -Math.round(p * 20), '劝农开销', src); const b = c.agri; bump(s, c.id, 'agri', Math.min(100 - c.agri, devStep(c.agri)), '劝农', src); noteMilestone(s, c, 'agri', b); } break;
+    case 'commerce': if (c.silver >= Math.round(p * 15)) { bump(s, c.id, 'silver', -Math.round(p * 15), '通商开销', src); const b = c.commerce; bump(s, c.id, 'commerce', Math.min(100 - c.commerce, devStep(c.commerce)), '通商', src); noteMilestone(s, c, 'commerce', b); } break;
+    case 'fortify': if (c.silver >= Math.round(p * 40 + 2000)) { bump(s, c.id, 'silver', -Math.round(p * 40 + 2000), '修城开销', src); bump(s, c.id, 'wall', 3, '整军修城', src); } break;
+    case 'relief': if (c.grain >= reliefGrain(p)) { bump(s, c.id, 'grain', -reliefGrain(p), '赈济放粮', src); bump(s, c.id, 'minxin', 3, '赈济', src); } break;
+    case 'edu': if (c.silver >= Math.round(p * 25)) { bump(s, c.id, 'silver', -Math.round(p * 25), '兴学开销', src); const b = c.edu; bump(s, c.id, 'edu', Math.min(100 - c.edu, devStep(c.edu)), '兴学', src); noteMilestone(s, c, 'edu', b); } break;
     case 'levy': bump(s, c.id, 'minxin', -3, '加派', src); bump(s, c.id, 'order', -1, '加派', src); break;
     default: break;
   }
@@ -495,9 +502,9 @@ function plunder(s: GameState, a: import('./types').Army) {
   // 掳获沿粮道解回粮台：路远者在途，路不通（被围、隔断）则散于军中、解不回去（2026-11-28 第三轮审查：掳银直入被围之城）
   let lootNote = '';
   if (loot > 0 && sup && topOf(s, sup.controller) === topOf(s, a.faction)) {
-    const leg = supplyRoute(s, a.faction, c.id, sup.id);
+    const leg = economicRoute(s, a.faction, c.id, sup.id);
     if (leg.reason) lootNote = '，无路解回，散于军中';
-    else if (leg.days > 30) { (s.convoys ??= []).push({ id: `loot_${a.id}_${s.turn}`, faction: a.faction, from: c.id, to: sup.id, grain: 0, silver: loot, sent: s.turn, arrive: s.turn + Math.ceil(leg.days / 30) - 1, days: leg.days, path: leg.path }); lootNote = `，解往${nodeName(sup.id)}在途`; }
+    else if (leg.days > 30) { dispatchConvoy(s, { id: `loot_${a.id}_${s.turn}`, faction: a.faction, from: c.id, to: sup.id, grain: 0, silver: loot, sent: s.turn, arrive: s.turn + Math.ceil(leg.days / 30) - 1, days: leg.days, path: leg.path }); lootNote = `，解往${nodeName(sup.id)}在途`; }
     else bump(s, sup.id, 'silver', loot, `${a.name}掳获解回`, src);
   }
   bump(s, c.id, 'pop', -Math.round(c.pop * 0.015 * 100) / 100, `${a.name}抄掠，百姓逃散`, src);
@@ -543,8 +550,7 @@ export function netChange(s: GameState, node: string, field: LedgerEntry['field'
 function checkShortage(s: GameState, c: City) {
   const up = upkeepOf(s, c);
   if (up.grain <= 0) return;
-  const net = netChange(s, c.id, 'grain');
-  if (c.grain >= up.grain * 2 || net >= 0) return;
+  if (c.grain >= up.grain * 2 || netChange(s, c.id, 'grain') >= 0) return;
   const cause = shortageCause(s, c.id);
   const months = up.grain > 0 ? Math.max(0, c.grain / up.grain) : 99;
   const visible = c.controller === s.player || (topOf(s, c.controller) === s.player && months < 1);
@@ -582,13 +588,13 @@ export function governorText(s: GameState, c: City): string { return charName(s,
 
 /** 粮道：手动调拨、粮台支给、起运解饷共用。被围之城运不进也运不出，敌城阻隔。返回不通的原因，通则 null。 */
 export function supplyBlock(s: GameState, f: string, from: string, to: string): string | null {
-  return supplyRoute(s, f, from, to).reason ?? null;
+  return economicRoute(s, f, from, to).reason ?? null;
 }
 
 /** 粮台到军中的转运：到达比例（扣途耗）与天数。驻在粮台则无耗；粮道断了 keep 为 0 */
 export function supplyLegOf(s: GameState, a: { faction: string; location: string; supply: string }): { keep: number; days: number } {
   if (a.location === a.supply) return { keep: 1, days: 0 };
-  const leg = supplyRoute(s, a.faction, a.supply, a.location);
+  const leg = economicRoute(s, a.faction, a.supply, a.location);
   return leg.reason ? { keep: 0, days: 0 } : { keep: leg.keep, days: leg.days };
 }
 
@@ -636,40 +642,87 @@ export function storeOf(s: GameState, f: string): { silver: number; grain: numbe
   return { silver, grain, cities };
 }
 
-/** 在途钱粮到期送达。目的地已非本阵营或被围：折回起运之城（起运之城也失了，则散失） */
+/** 记下出发点，以后遇到封锁只核对尚未走过的路。 */
+export function dispatchConvoy(s: GameState, v: Convoy) {
+  v.cursor = { node: v.from, progress: 0, turn: v.sent - 1 };
+  (s.convoys ??= []).push(v);
+}
+
+/** 沿实有的道路走完指定天数，返回最后通过的节点及尚在行进的路段。 */
+function moveConvoy(from: string, path: string[], days: number) {
+  let node = from, index = 0;
+  for (; index < path.length; index++) {
+    const edge = routeBetween(node, path[index]);
+    if (!edge || days < edge.days) break;
+    days -= edge.days;
+    node = path[index];
+  }
+  return { node, path: path.slice(index), progress: index < path.length ? days : 0 };
+}
+
+function convoyCargo(v: Convoy) {
+  return [v.troops ? `兵 ${v.troops} 人` : '', v.grain ? `粮 ${v.grain} 石` : '', v.silver ? `银 ${v.silver} 两` : '', v.pop ? `百姓约 ${v.pop} 万口` : ''].filter(Boolean).join('、');
+}
+
+export function convoyPosition(s: GameState, v: Convoy) {
+  return v.cursor ? { node: v.cursor.node, progress: v.cursor.progress, path: v.path }
+    : moveConvoy(v.from, v.path, Math.max(0, s.turn - v.sent) * 30);
+}
+
+/** 从上月实际停留点复查原定余程，转投路程按实际日数修改到期月。目的城失守先求折回，途中断道就近转投七成。 */
 export function arriveConvoys(s: GameState) {
   if (!s.convoys?.length) return;
-  const keep: NonNullable<GameState['convoys']> = [];
+  const keep: Convoy[] = [];
   for (const v of s.convoys) {
-    if (v.arrive > s.turn) { keep.push(v); continue; }
-    const to = s.cities[v.to], from = s.cities[v.from];
-    const src = { kind: 'order' as const, ref: v.id, turn: v.sent };
-    const what = [v.troops ? `兵 ${v.troops} 人` : '', v.grain ? `粮 ${v.grain} 石` : '', v.silver ? `银 ${v.silver} 两` : '', v.pop ? `百姓约 ${v.pop} 万口` : ''].filter(Boolean).join('、');
-    const ok = to && friendly(s, v.faction, to.controller) && !(s.sieges[v.to] && !friendly(s, v.faction, s.sieges[v.to].attacker));
-    const mine = topOf(s, v.faction) === s.player;
-    if (ok) {
-      if (v.grain) bump(s, v.to, 'grain', v.grain, `自${nodeName(v.from)}运到粮（在途 ${v.days} 日）`, src);
-      if (v.silver) bump(s, v.to, 'silver', v.silver, `自${nodeName(v.from)}运到银`, src);
-      if (v.troops) bump(s, v.to, 'garrison', v.troops, `${nodeName(v.from)}撤来之兵入城`, src);
-      if (v.pop) { bump(s, v.to, 'pop', v.pop, `${nodeName(v.from)}百姓迁来落籍`, src); bump(s, v.to, 'minxin', -3, '安置迁民', src); }
-      if (mine) report(s, { cat: '内政', node: v.to, text: `自${nodeName(v.from)}起运的${what}，在途 ${v.days} 日，运到${nodeName(v.to)}。`, src });
-    } else if (from && from.controller === v.faction) {
-      if (v.grain) bump(s, v.from, 'grain', v.grain, `运往${nodeName(v.to)}之粮折回`, src);
-      if (v.silver) bump(s, v.from, 'silver', v.silver, `运往${nodeName(v.to)}之银折回`, src);
-      if (v.troops) bump(s, v.from, 'garrison', v.troops, `往${nodeName(v.to)}之兵折回`, src);
-      if (v.pop) bump(s, v.from, 'pop', v.pop, `往${nodeName(v.to)}之民折回`, src);
-      if (mine) report(s, { cat: '急报', node: v.from, text: `运往${nodeName(v.to)}的${what}，因${nodeName(v.to)}${to && friendly(s, v.faction, to.controller) ? '被围' : '已失'}，折回${nodeName(v.from)}。`, src });
-    } else {
-      // 前后两城俱失：就近投本方另一城（撤离之兵民不至于凭空散尽），无城可投才散失
-      const alt = Object.values(s.cities).filter(x => x.controller === v.faction && !s.sieges[x.id]).map(x => ({ x, p: shortestPath(v.to, x.id, false) })).filter(o => o.p).sort((a, b) => a.p!.length - b.p!.length)[0]?.x;
-      if (alt) {
-        if (v.grain) bump(s, alt.id, 'grain', Math.round(v.grain * 0.7), `${nodeName(v.to)}之粮转投（散失三成）`, src);
-        if (v.silver) bump(s, alt.id, 'silver', Math.round(v.silver * 0.7), `${nodeName(v.to)}之银转投（散失三成）`, src);
-        if (v.troops) bump(s, alt.id, 'garrison', Math.round(v.troops * 0.7), `${nodeName(v.to)}之兵转投（逃散三成）`, src);
-        if (v.pop) bump(s, alt.id, 'pop', Math.round(v.pop * 0.7 * 100) / 100, `流民转投`, src);
-        if (mine) report(s, { cat: '急报', node: alt.id, text: `${what}在途，前后两城俱失，辗转投往${nodeName(alt.id)}，途中散失三成。`, src });
-      } else if (mine) report(s, { cat: '急报', node: v.to, text: `运往${nodeName(v.to)}的${what}，前后两城俱失，在途散失。`, src });
+    if (v.cursor?.turn === s.turn) { keep.push(v); continue; }
+    const prev = convoyPosition(s, v);
+    const dest = s.cities[v.to], source = s.cities[v.from];
+    const mine = mineSide(s, v.faction), src = { kind: 'order' as const, ref: v.id, turn: v.sent };
+    const original = v.to;
+    const lost = !dest || !friendly(s, v.faction, dest.controller);
+    const besieged = s.sieges[v.to] && !friendly(s, v.faction, s.sieges[v.to].attacker);
+    let leg = supplyRoute(s, v.faction, prev.node, v.to, prev.path, prev.progress > 0);
+    if (lost || besieged || leg.reason) {
+      const cause = lost ? `${nodeName(v.to)}已失` : besieged ? `${nodeName(v.to)}被围` : leg.reason;
+      const back = (lost || besieged) && source?.controller === v.faction && !s.sieges[v.from] && v.from !== v.to
+        ? supplyRoute(s, v.faction, prev.node, v.from) : null;
+      if (back && !back.reason) {
+        v.to = v.from;
+        leg = back;
+        if (mine) report(s, { cat: '急报', node: v.from, text: `运往${nodeName(original)}的${convoyCargo(v)}，因${cause}，折回${nodeName(v.from)}。`, src });
+      } else {
+        const alt = Object.values(s.cities).filter(c => c.controller === v.faction && !s.sieges[c.id] && c.id !== v.to)
+          .map(c => ({ c, leg: supplyRoute(s, v.faction, prev.node, c.id) })).filter(x => !x.leg.reason)
+          .sort((a, b) => a.leg.days - b.leg.days || a.c.id.localeCompare(b.c.id))[0];
+        if (mine) report(s, { cat: '急报', urgent: true, node: alt?.c.id ?? prev.node, text: `运往${nodeName(original)}的${convoyCargo(v)}行至${nodeName(prev.node)}一带，前路受阻（${cause}），${alt ? `转投${nodeName(alt.c.id)}，途中散失三成` : '无处可投，在途散失'}。`, src });
+        if (!alt) continue;
+        v.to = alt.c.id;
+        leg = alt.leg;
+        v.grain = Math.round(v.grain * 0.7); v.silver = Math.round(v.silver * 0.7);
+        if (v.troops) v.troops = Math.round(v.troops * 0.7);
+        if (v.pop) v.pop = Math.round(v.pop * 0.7 * 10000) / 10000;
+      }
     }
+    const progress = leg.path[0] === prev.path[0] ? prev.progress : 0;
+    const remaining = Math.max(0, leg.days - progress);
+    // 旧档没有停留点；若已过原定到期月，计入其后尚未处理的月份。
+    const months = Math.max(1, v.cursor ? s.turn - v.cursor.turn : s.turn - v.arrive + 1);
+    const daysAvailable = months * 30;
+    const next = moveConvoy(prev.node, leg.path, daysAvailable + progress);
+    if (next.path.length) {
+      v.arrive = s.turn + Math.ceil((remaining - daysAvailable) / 30);
+      v.days = (s.turn - v.sent + 1) * 30 + remaining - daysAvailable;
+      v.path = next.path;
+      v.cursor = { node: next.node, progress: next.progress, turn: s.turn };
+      keep.push(v);
+      continue;
+    }
+    const label = v.to === v.from ? `折返${nodeName(v.from)}运到` : `自${nodeName(v.from)}运到`;
+    if (v.grain) bump(s, v.to, 'grain', v.grain, label + '粮', src);
+    if (v.silver) bump(s, v.to, 'silver', v.silver, label + '银', src);
+    if (v.troops) bump(s, v.to, 'garrison', v.troops, `${nodeName(v.from)}撤来之兵入城`, src);
+    if (v.pop) { bump(s, v.to, 'pop', v.pop, `${nodeName(v.from)}百姓迁来落籍`, src); bump(s, v.to, 'minxin', -3, '安置迁民', src); }
+    if (mine) report(s, { cat: '内政', node: v.to, text: v.to === v.from ? `${convoyCargo(v)}已折回${nodeName(v.from)}并入库。` : `自${nodeName(v.from)}起运的${convoyCargo(v)}，运到${nodeName(v.to)}。`, src });
   }
   s.convoys = keep;
 }

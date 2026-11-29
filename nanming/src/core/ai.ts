@@ -2,10 +2,10 @@
 import type { Army, ArmyOrder, GameState, Order } from './types';
 import { armiesOf, armyPower, cityDefense, hostile, friendly, topOf, report, nodeName, adjustAtt, citiesOf, stance, setStance, mineSide } from './state';
 import { shortestPath, pathDays, neighbors, distancesFrom, NODE } from '../data/geography';
-import { canSea } from './military';
+import { canSea, defendingTroops } from './military';
 import { maxRecruit } from './orders';
 import { defectFaction, disband } from './military';
-import { RECRUIT_SILVER, SILVER_PER_SOLDIER, supplyChoiceError, GRAIN_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER } from './economy';
+import { dispatchConvoy, RECRUIT_SILVER, SILVER_PER_SOLDIER, supplyChoiceError, GRAIN_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER } from './economy';
 import { rngFor } from './rng';
 import { genLocal } from './people';
 import { applyOrder, validateOrder, persuadeChance, envoyScore } from './orders';
@@ -49,8 +49,7 @@ function areaWeight(s: GameState, f: string, area: string): number {
 /** 守城之力：城中驻军连同屯在城里的本方野战军，一并凭城而守（城防加成同样算上） */
 function holdStrength(s: GameState, node: string): number {
   const c = s.cities[node];
-  const inside = Object.values(s.armies).filter(x => x.location === node && x.progress === 0 && sameTop(s, x.faction, c.controller)).reduce((m, x) => m + x.troops, 0);
-  return (c.garrison + inside) * (1 + c.wall / 60);
+  return defendingTroops(s, node) * (1 + c.wall / 60);
 }
 
 function canTake(s: GameState, a: Army, node: string): boolean {
@@ -367,7 +366,7 @@ export function aiPayArmies(s: GameState) {
     donor.silver -= amt;
     s.ledger.push({ turn: s.turn, node: donor.id, field: 'silver', delta: -amt, text: `调银往${nodeName(sup.id)}发${a.name}饷`, src: { kind: 'order', ref: 'aipay:' + a.id } });
     const months = Math.max(1, Math.ceil(pick.leg.days / 30));
-    if (months > 1) { (s.convoys ??= []).push({ id: `aipay_${a.id}_${s.turn}`, faction: a.faction, from: donor.id, to: sup.id, grain: 0, silver: amt, sent: s.turn, arrive: s.turn + months - 1, days: pick.leg.days, path: pick.leg.path }); continue; }
+    if (months > 1) { dispatchConvoy(s, { id: `aipay_${a.id}_${s.turn}`, faction: a.faction, from: donor.id, to: sup.id, grain: 0, silver: amt, sent: s.turn, arrive: s.turn + months - 1, days: pick.leg.days, path: pick.leg.path }); continue; }
     sup.silver += amt;
     s.ledger.push({ turn: s.turn, node: sup.id, field: 'silver', delta: amt, text: `自${nodeName(donor.id)}调来饷银`, src: { kind: 'order', ref: 'aipay:' + a.id } });
   }

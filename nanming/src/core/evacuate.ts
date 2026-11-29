@@ -5,6 +5,7 @@
  * 被围：只能突围——守军七成、府库一半，粮与百姓都带不走。
  * 焦土：带不走的仓粮府库付之一炬、城防拆毁三成，敌得空城；本城民心 −20、户口 −5%。
  * 撤后城中无兵，仍归本方，敌至即入（弃城）。 */
+import { dispatchConvoy } from './economy';
 import type { GameState } from './types';
 import { bump, report, nodeName, troopsText } from './state';
 import { supplyRoute } from './route';
@@ -61,7 +62,7 @@ export function applyEvacuate(s: GameState, f: string, o: { id: string; node: st
   if (p.besieged) delete s.sieges[o.node];
   // 主官随军而走
   if (c.governor && s.chars[c.governor]?.faction === f) { s.chars[c.governor].location = o.to; delete c.governor; }
-  (s.convoys ??= []).push({ id: o.id, faction: f, from: o.node, to: o.to, grain: p.grain, silver: p.silver, troops: p.troops, pop: p.pop, sent: s.turn, arrive: s.turn + p.months - 1, days: p.days, path: p.path });
+  dispatchConvoy(s, { id: o.id, faction: f, from: o.node, to: o.to, grain: p.grain, silver: p.silver, troops: p.troops, pop: p.pop, sent: s.turn, arrive: s.turn + p.months - 1, days: p.days, path: p.path });
   if (isPlayer) {
     const what = [p.troops ? `兵 ${troopsText(p.troops)}` : '', p.silver ? `银 ${troopsText(p.silver)} 两` : '', p.grain ? `粮 ${troopsText(p.grain)} 石` : '', p.pop ? `百姓约 ${p.pop} 万口` : ''].filter(Boolean).join('、');
     const left = p.burnt ? '带不走的仓粮府库付之一炬，城防拆毁，留给敌人一座空城' : [p.leftGrain >= 1000 ? `仓粮 ${troopsText(p.leftGrain)} 石` : '', p.leftSilver >= 1000 ? `府库 ${troopsText(p.leftSilver)} 两` : ''].filter(Boolean).join('、') + (p.leftGrain >= 1000 || p.leftSilver >= 1000 ? '留在城中，敌至即得' : '城中所余无几');

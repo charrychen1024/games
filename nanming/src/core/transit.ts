@@ -4,6 +4,8 @@ import type { GameState } from './types';
 import { nodeName, factionName, charName, friendly, topOf } from './state';
 import { describeOrder } from './orders';
 import { daysLeft } from './military';
+import { convoyPosition } from './economy';
+import { supplyRoute } from './route';
 import { shortDate, TOTAL_TURNS } from './calendar';
 
 export interface TransitItem {
@@ -25,15 +27,17 @@ export interface TransitItem {
 export function transitOf(s: GameState, f = s.player): TransitItem[] {
   const out: TransitItem[] = [];
   for (const v of s.convoys ?? []) {
-    if (topOf(s, v.faction) !== topOf(s, f)) continue;
-    const total = v.arrive - v.sent + 1, done = s.turn - v.sent;
+    if (v.faction !== f && topOf(s, v.faction) !== f) continue;
+    const pos = convoyPosition(s, v);
+    const ahead = supplyRoute(s, v.faction, pos.node, v.to, pos.path, pos.progress > 0);
+    const total = Math.max(1, v.days), done = v.cursor ? (v.cursor.turn - v.sent + 1) * 30 : (s.turn - v.sent) * 30;
     const to = s.cities[v.to];
     const lost = !to || !friendly(s, v.faction, to.controller);
     const besieged = !!s.sieges[v.to] && !friendly(s, v.faction, s.sieges[v.to].attacker);
     const what = [v.troops ? `兵 ${v.troops} 人` : '', v.grain ? `粮 ${v.grain} 石` : '', v.silver ? `银 ${v.silver} 两` : '', v.pop ? `百姓 ${v.pop} 万口` : ''].filter(Boolean).join('、');
-    out.push({ kind: 'convoy', id: v.id, title: `${nodeName(v.from)} → ${nodeName(v.to)}`, detail: `${what} · 路程 ${v.days} 日`, sent: v.sent, eta: v.arrive,
+    out.push({ kind: 'convoy', id: v.id, title: v.from === v.to ? `折回${nodeName(v.to)}` : `${nodeName(v.from)} → ${nodeName(v.to)}`, detail: `${what} · 路程 ${v.days} 日 · ${nodeName(pos.node)}一带`, sent: v.sent, eta: v.arrive,
       progress: Math.max(0, Math.min(1, done / total)), node: v.to,
-      warn: lost ? `${nodeName(v.to)}已失，到时折回${nodeName(v.from)}` : besieged ? `${nodeName(v.to)}被围，若到时未解围将折回` : undefined });
+      warn: lost ? `${nodeName(v.to)}已失，能通起点则折回，否则就近转投` : besieged ? `${nodeName(v.to)}被围，将重查折返与转投路线` : ahead.reason });
   }
   for (const m of s.missions) {
     if (m.faction !== f) continue;

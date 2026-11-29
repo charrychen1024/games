@@ -1,7 +1,7 @@
 /* 野战、水战（即时模拟）：见 Docs/战斗重做方案-2026-11-24.md */
 import { describe, it, expect } from 'vitest';
 import { createBattle, makeSide, autoResolve, type BattleState } from '../src/core/battle';
-import { createField, stepField, aiField, runField, toFieldResult, commandF, strengthF, DUSK, CONTACT, type FieldSim } from '../src/core/field';
+import { createField, stepField, aiField, momentF, runField, toFieldResult, commandF, strengthF, DUSK, CONTACT, type FieldSim } from '../src/core/field';
 
 function side(name: string, troops: number, o: Partial<{ gun: number; cav: number; navy: number; tong: number; morale: number }> = {}) {
   const gun = o.gun ?? 0.15, cav = o.cav ?? 0.2, navy = o.navy ?? 0;
@@ -177,5 +177,47 @@ describe('写回战役', () => {
     const auto = autoResolve(b);
     expect(auto.outcome).toBe(r.outcome);
     expect(auto.winner).toBe(r.winner);
+  });
+});
+
+describe('河战与海战的战机', () => {
+  function riverEncounter(x: number, y: number, guardY: number, moving: boolean) {
+    const sim = createField(fieldB(30000, 30000, 7, {}, {}, 'river'));
+    sim.t = 10;
+    sim.features = [];
+    const wader = sim.units.find(u => u.side === 'def' && u.kind === 'inf')!;
+    const guard = sim.units.find(u => u.side === 'att' && u.kind === 'inf')!;
+    wader.x = x; wader.y = y;
+    wader.order = moving ? { t: 'move', x, y: 800 } : { t: 'hold' };
+    guard.x = x; guard.y = guardY; guard.order = { t: 'hold' };
+    stepField(sim, 0.5);
+    return { sim, wader, guard, card: momentF(sim, 'att') };
+  }
+
+  it('截住真正在河中行进的部队；远岸、浅滩、干地与原地待命均无半渡战机', () => {
+    const { sim, wader, guard, card } = riverEncounter(300, 499, 562, true);
+    expect(card?.id).toBe('ford');
+    const others = sim.units.filter(u => u !== wader && u !== guard);
+    const before = others.map(u => [u.order, u.troops, u.morale, u.stamina]);
+    card!.options[0].apply(sim);
+    expect(guard.order).toEqual({ t: 'attack', target: wader.id });
+    expect(others.map(u => [u.order, u.troops, u.morale, u.stamina])).toEqual(before);
+    expect(riverEncounter(300, 499, 900, true).card?.id).not.toBe('ford');
+    expect(riverEncounter(500, 499, 562, true).card?.id).not.toBe('ford');
+    expect(riverEncounter(300, 450, 513, true).card?.id).not.toBe('ford');
+    expect(riverEncounter(300, 499, 550, false).card?.id).not.toBe('ford');
+  });
+
+  it('快船抄侧后的菜单和施行结果使用水战称谓', () => {
+    for (const pick of [0, 1, 2]) {
+      const sim = createField(navalB(30000, 30000));
+      sim.t = 10;
+      sim.units.find(u => u.side === 'def' && u.kind === 'cav')!.y = 950;
+      const card = momentF(sim, 'att');
+      expect(card?.id).toBe('flank');
+      expect(card!.options[1].label).toContain('快船');
+      const result = card!.options[pick].apply(sim);
+      expect([card!.title, ...card!.options.map(o => o.desc), result?.text].join()).not.toMatch(/来骑|敌骑|人马/);
+    }
   });
 });

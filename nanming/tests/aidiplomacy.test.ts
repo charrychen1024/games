@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { createGame } from '../src/data/scenario1644';
 import { proposalsFor, applyOffer, aiCommerceAndGifts, passageNeed } from '../src/core/diplomacy';
 import { aiDiscord } from '../src/core/ai';
-import { pactOn } from '../src/core/orders';
+import { pactOn, passOn } from '../src/core/orders';
 import { setStance } from '../src/core/state';
 
 describe('来使：献礼与通好互市', () => {
@@ -35,7 +35,8 @@ describe('借道', () => {
     const need = passageNeed(s, 'shun', 'hongguang');
     if (need) expect(s.cities[need].controller).not.toBe('hongguang');
     applyOffer(s, { kind: 'passage_ask', from: 'shun', silver: 5000, city: need ?? 'nanjing', title: 't', text: '', options: [] }, 0);
-    expect(pactOn(s, 'pass', 'hongguang', 'shun')).toBe(true);
+    expect(passOn(s, 'hongguang', 'shun')).toBe(true);   // 弘光许大顺借道
+    expect(passOn(s, 'shun', 'hongguang')).toBe(false);  // 单向：弘光不因此得借大顺之道
   });
 });
 

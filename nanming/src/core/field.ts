@@ -32,6 +32,8 @@ export interface FUnit {
   bx?: number; by?: number;
   /** 连续行进的时间（冲势）、接敌后冲锋余时 */
   run: number; charge: number;
+  /** 最近一次在深水河段向岸边行进的战场时刻。 */
+  lastRiverAdvance?: number;
   /** 伏兵：藏于林中（或用“伏兵”计）不为敌所见，初次接敌加倍杀伤；lurk 为在林中静候的时长 */
   hidden?: boolean; lurk?: number;
   /** 排队的后续命令（按住 Shift 下令）：当前之令完成即接着做 */
@@ -301,6 +303,8 @@ function speedOf(sim: FieldSim, u: FUnit, dy: number) {
 function goTo(sim: FieldSim, u: FUnit, x: number, y: number, dt: number, stopAt = 0): boolean {
   const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
   if (d <= stopAt + 0.5) return true;
+  if (sim.terrain === 'river' && (y <= RIVER.y0 || y >= RIVER.y1) && inRiver(sim, u.x, u.y))
+    u.lastRiverAdvance = sim.t;
   const sp = speedOf(sim, u, dy) * dt;
   if (d - stopAt <= sp) { u.x += dx / d * (d - stopAt); u.y += dy / d * (d - stopAt); return true; }
   u.x += dx / d * sp; u.y += dy / d * sp;
@@ -1003,16 +1007,16 @@ export function momentF(sim: FieldSim, side: 'att' | 'def'): Moment | null {
     const guns = mine.filter(u => u.kind === 'gun' || u.kind === 'art');
     const pG = guard ? pct(0.25 + sum([guard]) / Math.max(1, sum([raider])) * 0.35 + (guard.kind === 'cav' ? 0.1 : 0)) : 0.1;
     const pF = guns.length ? pct((0.35 + sum(guns) / Math.max(1, sum([raider])) * 0.2) * (rain ? 0.35 : 1)) : 0.05;
-    const naval = sim.mode === 'naval';
+    const naval = sim.mode === 'naval', incoming = naval ? '快船' : '来骑';
     return fire('flank', { title: naval ? '敌快船抄我侧后' : '敌骑抄我侧后', icon: naval ? 'navy' : 'cav', text: `${sim[foe].name}${raider.name}绕出侧翼，直扑我军${guns.length ? (naval ? '炮船' : '火器、炮营') : '阵后'}！`, options: ([
-      { label: guard ? `遣${guard.name}迎击` : '分兵迎击', icon: 'charge', odds: pG, desc: '截住则来骑大挫；截不住则迎击之营受冲', apply: s => {
+      { label: guard ? `遣${guard.name}迎击` : '分兵迎击', icon: naval ? 'navy' : 'charge', odds: pG, desc: `截住则${incoming}受挫；失手则迎击部队受冲`, apply: s => {
         if (guard) commandF(s, { unit: guard.id, side, order: { t: 'attack', target: raider.id } });
-        if (guard && roll(s, 'flankG', pG)) { raider.morale = Math.max(0, raider.morale - 22); raider.stamina = Math.max(0, raider.stamina - 20); return { ok: true, text: `${guard.name}截住来骑，敌骑锐气大挫` }; }
+        if (guard && roll(s, 'flankG', pG)) { raider.morale = Math.max(0, raider.morale - 22); raider.stamina = Math.max(0, raider.stamina - 20); return { ok: true, text: `${guard.name}截住${incoming}，敌军锐气大挫` }; }
         if (guard) guard.morale = Math.max(0, guard.morale - 12);
-        return { ok: false, text: '迎击不及，来骑冲乱我阵' }; } },
-      { label: '火器转射来骑', icon: 'gun', odds: pF, desc: rain ? '雨天火药受潮，难以发火' : '齐射得中则来骑折损；失则火器营自乱', apply: s => {
+        return { ok: false, text: `迎击不及，${incoming}冲乱我阵` }; } },
+      { label: `火器转射${incoming}`, icon: 'gun', odds: pF, desc: rain ? '雨天火药受潮，难以发火' : `齐射得中则${incoming}折损；失则我方火器失序`, apply: s => {
         for (const u of guns) commandF(s, { unit: u.id, side, order: { t: 'fire', target: raider.id } });
-        if (roll(s, 'flankF', pF)) { hurt(raider, raider.troops * 0.14, 1.4); return { ok: true, text: '铳炮齐发，来骑人马翻倒' }; }
+        if (roll(s, 'flankF', pF)) { hurt(raider, raider.troops * 0.14, 1.4); return { ok: true, text: naval ? '铳炮齐发，敌快船受创' : '铳炮齐发，来骑人马翻倒' }; }
         for (const u of guns) u.morale = Math.max(0, u.morale - 10);
         return { ok: false, text: rain ? '火药受潮，铳多哑火' : '仓促转射，未能得中' }; } },
       { label: '不予理会，专攻正面', icon: 'attack', odds: 1, desc: guns.length ? '正面擂鼓猛攻；侧后火器必受冲击' : '正面擂鼓猛攻；阵后受冲', apply: s => { drumF(s, side); for (const u of guns) u.morale = Math.max(0, u.morale - 10); return { ok: true, text: '正面鼓声大作，侧后受冲' }; } },
@@ -1039,7 +1043,7 @@ export function momentF(sim: FieldSim, side: 'att' | 'def'): Moment | null {
       { label: '全军压上', icon: 'charge', odds: pA, desc: '成则敌阵崩溃在即；不成则我军疲惫', apply: s => {
         aiField(s, side, { eager: true }); drumF(s, side);
         if (roll(s, 'chanceA', pA)) { s.resolve[foe] = Math.max(0, s.resolve[foe] - 12); return { ok: true, text: '全军压上，敌阵大乱' }; }
-        all(side, u => { u.stamina = Math.max(0, u.stamina - 20); }); return { ok: false, text: '冲得太急，阵形散乱、人困马乏' }; } },
+        all(side, u => { u.stamina = Math.max(0, u.stamina - 20); }); return { ok: false, text: sim.mode === 'naval' ? '抢进太急，船阵散乱、水手疲惫' : '冲得太急，阵形散乱、人困马乏' }; } },
       { label: sim.mode === 'naval' ? '快船直捣最弱一队' : '骑兵直捣最弱一营', icon: sim.mode === 'naval' ? 'navy' : 'cav', odds: pC, desc: sim.mode === 'naval' ? '快船冲乱敌之最弱一队' : '一举冲垮敌之最弱一营', apply: s => {
         if (!weak) return { ok: false, text: '无隙可乘' };
         for (const u of cav) commandF(s, { unit: u.id, side, order: { t: 'attack', target: weak.id } });
@@ -1089,15 +1093,28 @@ export function momentF(sim: FieldSim, side: 'att' | 'def'): Moment | null {
     ] });
   }
   // 七、半渡而击：隔河之战，敌营正在涉渡
-  const wading = sim.terrain === 'river' ? foes.filter(u => u.y > RIVER.y0 - 10 && u.y < RIVER.y1 + 10) : [];
-  const strikers = mine.filter(u => u.kind !== 'art');
-  if (room && wading.length && strikers.length && once('ford')) {
-    const pF = pct(0.55 + (sum(mine) / Math.max(1, sum(foes)) - 1) * 0.2);
-    return fire('ford', { title: '敌军半渡', icon: 'navy', text: `${sim[foe].name}${wading[0].name}正在涉渡，阵形未整。`, options: [
-      { label: '半渡而击', icon: 'charge', odds: pF, desc: '击其半渡，涉水之营大挫', apply: s => {
-        for (const u of strikers) commandF(s, { unit: u.id, side, order: { t: 'attack', target: wading[0].id } });
-        if (roll(s, 'ford', pF)) { for (const u of wading) { u.morale = Math.max(0, u.morale - 22); hurt(u, u.troops * 0.05, 1.2); } return { ok: true, text: '击其半渡，涉水之敌大乱' }; }
-        all(side, u => { u.stamina = Math.max(0, u.stamina - 12); }); return { ok: false, text: '敌已登岸，扑了个空' }; } },
+  const intercepts = (u: FUnit, enemy: FUnit) => (u.kind === 'inf' || u.kind === 'cav') && active(u) && u.order.t !== 'retreat' && dist(u, enemy) < CONTACT;
+  const crossing = (s: FieldSim, enemy: FUnit) => active(enemy) && !enemy.hidden && enemy.order.t !== 'hold'
+    && (enemy.state === 'move' || enemy.state === 'melee') && inRiver(s, enemy.x, enemy.y)
+    && enemy.lastRiverAdvance !== undefined && s.t - enemy.lastRiverAdvance <= 0.5;
+  const wader = room && once('ford') && sim.terrain === 'river' && foes.find(enemy => crossing(sim, enemy) && mine.some(u => intercepts(u, enemy)));
+  if (wader) {
+    const strikers = mine.filter(u => intercepts(u, wader));
+    const ratio = sum(strikers) / Math.max(1, sum([wader]));
+    const pF = pct(0.55 + (ratio - 1) * 0.2);
+    return fire('ford', { title: '敌军半渡', icon: 'navy', text: `${sim[foe].name}${wader.name}正在涉渡，已进入我军步骑接战范围。`, options: [
+      { label: '半渡而击', icon: 'charge', odds: pF, desc: `就近截击${wader.name}，成则敌军伤亡、士气受挫`, apply: s => {
+        const near = strikers.filter(u => intercepts(u, wader));
+        if (!near.length || !crossing(s, wader)) return { ok: false, text: '敌已脱离接战范围' };
+        for (const u of near) commandF(s, { unit: u.id, side, order: { t: 'attack', target: wader.id } });
+        if (roll(s, 'ford', pF)) {
+          const fraction = Math.min(1, sum(near) / Math.max(1, sum([wader])));
+          wader.morale = Math.max(0, wader.morale - 22 * fraction);
+          hurt(wader, wader.troops * 0.05 * fraction, 1.2);
+          return { ok: true, text: '击其半渡，涉水之敌受挫' };
+        }
+        for (const u of near) u.stamina = Math.max(0, u.stamina - 12);
+        return { ok: false, text: '敌军稳住阵脚，截击受挫' }; } },
       { label: '列阵岸边以待', icon: 'hold', odds: 1, desc: '据岸而守，二十秒内受伤 −15%', apply: s => { s.buff[side].brace = 20; return { ok: true, text: '列阵以待' }; } },
     ] });
   }

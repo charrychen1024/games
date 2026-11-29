@@ -29,13 +29,13 @@ import { monthSummary, type Delta } from '../core/summary';
 import { cardShow, type ShowCard } from './cards';
 import { popTip, devTip, devStep, reached, MILESTONE_NAME, policyOutlook, advisePolicy, recruitSilverOf, type DevKey } from '../core/develop';
 import { POLICY_NAME, POLICY_HINT, upkeepOf, monthlyIncome, cityForecast, levyGain, yearOutlook, reliefGrain, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER, forageShare, supplyChoiceError, supplyLegOf, RECRUIT_SILVER, DISBAND_SILVER, storeOf, grainPrice, marketCap, tradeQuote, loanAmount } from '../core/economy';
-import { projectOrders, validateQueued, giftBonus, pactOn, aimError, AIM_NAME, cascadeInvalid, envoyMonths, orderBudget, orderCost, ordersUsed, describeOrder, maxRecruit, recruitLeft, obedience, persuadeChance, envoyScore, armyOrderText } from '../core/orders';
+import { projectOrders, validateQueued, giftBonus, pactOn, passOn, aimError, AIM_NAME, cascadeInvalid, envoyMonths, orderBudget, orderCost, ordersUsed, describeOrder, maxRecruit, recruitLeft, obedience, persuadeChance, envoyScore, armyOrderText } from '../core/orders';
 import { browserKV, saveTo, loadFrom, serialize, deserialize, SLOTS, type Slot } from '../core/save';
 import { yangzhouSiegeState } from '../data/presets';
 import { createGame } from '../data/scenario1644';
 import { polityOf } from '../core/regime';
-import { canSea, siegeAwe, paceOf, daysLeft } from '../core/military';
-import { armyRoute, routeNotes, noRouteReason, supplyRoute } from '../core/route';
+import { marchRoute, siegeAwe, siegeRatioText, paceOf, daysLeft } from '../core/military';
+import { routeNotes, supplyRoute } from '../core/route';
 import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type Tone, type StoreTier } from '../render/lens';
 import type { PendingChoice } from '../core/events';
 
@@ -354,9 +354,7 @@ export class App {
       this.map.view.hover = p?.kind === 'node' ? p.id : null;
       if (this.map.view.targeting && p?.kind === 'node') {
         const a = this.s.armies[this.map.view.targeting.army];
-        const start = a.progress > 0 && a.path.length ? a.path[0] : a.location;
-        const path = armyRoute(this.s, a.faction, start, p.id, canSea(a));
-        this.map.view.targeting.path = path ? (a.progress > 0 && a.path.length ? [a.path[0], ...path] : path) : null;
+        this.map.view.targeting.path = marchRoute(this.s, a, p.id).path;
       }
       this.showTip(p, e.clientX, e.clientY);
     });
@@ -539,12 +537,10 @@ export class App {
   /** 行军估算：天数、本月走到哪、途经敌城、与目标的关系 */
   marchInfo(armyId: string, node: string): { path: string[] | null; days: number; reach: string | null; blocked: string[]; via: string[]; why?: string; rel: 'war' | 'friend' | 'neutral'; land?: string | null } {
     const s = this.s!, a = s.armies[armyId];
-    const start = a.progress > 0 && a.path.length ? a.path[0] : a.location;
-    const p0 = armyRoute(s, a.faction, start, node, canSea(a));
-    const path = p0 ? (a.progress > 0 && a.path.length ? [a.path[0], ...p0] : p0) : null;
+    const { path, error } = marchRoute(s, a, node);
     const ctrl = s.cities[node].controller;
     const rel = hostile(s, a.faction, ctrl) ? 'war' : friendly(s, a.faction, ctrl) ? 'friend' : 'neutral';
-    if (!path) return { path, days: 0, reach: null, blocked: [], via: [], rel, why: noRouteReason(s, a.faction, start, node, canSea(a)) };
+    if (!path) return { path, days: 0, reach: null, blocked: [], via: [], rel, why: error };
     const plan = marchPlan(a.location, path, a.progress, paceOf(a));
     const reach = [...plan].reverse().find(x => x.day <= 30)?.node ?? null;
     // 途经敌城：到城下即停（与月结同一规矩）；中立之城借道
@@ -561,7 +557,9 @@ export class App {
     const vassal = a.faction !== s.player;
     const mi = this.marchInfo(armyId, node);
     if (!mi.path) { this.toast(mi.why ?? '无路可达', 'close'); return; }
-    if (node === a.location && mi.rel !== 'war') { this.addOrder({ id: this.newOrderId(), kind: 'army', army: armyId, order: { kind: 'hold' } }); return; }
+    if (node === a.location && a.progress === 0 && mi.rel !== 'war') {
+      if (vassal) { this.formCommand(armyId, { kind: 'hold' }); return; }
+      this.addOrder({ id: this.newOrderId(), kind: 'army', army: armyId, order: { kind: 'hold' } }); return; }
     const send = (attack: boolean) => {
       const order = node === a.location && attack ? { kind: 'siege' as const, target: node, assault: true } : { kind: 'move' as const, target: node, attack };
       if (vassal) this.formCommand(armyId, order); else this.addOrder({ id: this.newOrderId(), kind: 'army', army: armyId, order });
@@ -863,9 +861,8 @@ export class App {
       const id = o.kind === 'army' || o.kind === 'command' ? o.army : null;
       if (!ord || !id || ord.kind === 'hold') continue;
       const a = s.armies[id];
-      const st = a.progress > 0 && a.path.length ? a.path[0] : a.location;
-      const p = armyRoute(s, a.faction, st, ord.target, canSea(a));
-      if (p) planned.push({ army: id, path: a.progress > 0 && a.path.length ? [a.path[0], ...p] : p });
+      const { path } = marchRoute(s, a, ord.target);
+      if (path) planned.push({ army: id, path });
     }
     this.map.view.planned = planned;
   }
@@ -980,7 +977,7 @@ export class App {
     if (aw.early) chip('persuade', `未战先降之机 ${Math.round(aw.early * 100)}%/月`);
     return h('div', { class: 'awe', id: 'siege-awe' },
       // 敌军围我：敌兵只知约数，比值也只写约数
-      h('b', null, known ? (this.isMineOrVassal(this.s!.sieges[node]?.attacker ?? '') ? `兵力 ${aw.ratio} 比 1` : `兵力约 ${Math.max(1, Math.round(aw.ratio))} 比 1`) : '兵力之比不详'),
+      h('b', null, known ? `城外对城内兵力约 ${siegeRatioText(aw.ratio, !this.isMineOrVassal(this.s!.sieges[node]?.attacker ?? ''))}` : '兵力之比不详'),
       known ? (aw.ratio >= 1.5 || aw.persuade ? h('span', { class: 'aw-chips' }, ...chips) : h('small', null, '城外兵力不足以震慑守军（多过守军一倍半起渐显）')) : null);
   }
   tile(icon: string, k: string, v: string, opts: { id?: string; d?: number; meter?: number; unit?: string; raw?: number; key?: string; fmt?: (n: number) => string } = {}): HTMLElement {
@@ -1074,7 +1071,7 @@ export class App {
       const ps = this.proj(), pc = ps.cities[id];
       const fc = known ? cityForecast(ps, pc) : null;
       const fc0 = known && this.orders.length ? cityForecast(s, c) : null;
-      const gNet = fc ? fc.grain.net : 0, sNet = fc ? fc.silver.net : 0;
+      const gNet = fc ? fc.grain.total : 0, sNet = fc ? fc.silver.total : 0;
       // 所奉朝廷或盟友之城：写明为什么不能下政令
       if (!mine && !vassal && friendly(s, s.player, c.controller)) {
         const lord = s.factions[s.player].overlord === c.controller || topOf(s, s.player) === topOf(s, c.controller);
@@ -1088,20 +1085,23 @@ export class App {
         this.resCounter('silver', '府库', known ? wan(c.silver - this.pendingSpend(id, 'silver')) : '不详', sNet, '每月', { id: 'city-silver', ...(known ? { raw: c.silver - this.pendingSpend(id, 'silver'), key: id + ':silver', open: () => { this.cityFc = this.cityFc === 'silver' ? null : 'silver'; this.renderCity(id); }, on: this.cityFc === 'silver' } : {}) })));
       if (fc && this.cityFc) {
         const which = this.cityFc, f = fc[which], stock = which === 'grain' ? pc.grain : pc.silver, unit = which === 'grain' ? '石' : '两';
-        const months = f.net < 0 ? Math.floor(stock / -f.net) : null;
-        const base = fc0 ? fc0[which].net : f.net;
+
+        const base = fc0 ? fc0[which].total : f.total;
         const ol = yearOutlook(ps, pc);
         const short = which === 'grain' ? ol.shortGrain : ol.shortSilver, low = which === 'grain' ? ol.minGrain : ol.minSilver;
         const KIND_IC: Record<string, string> = { income: which === 'grain' ? 'agri' : 'commerce', garrison: 'troops', army: 'army', policy: 'policy', remit: 'transfer', siege: 'siege' };
         sec.append(h('div', { class: 'cfc', id: 'city-forecast' },
-          h('div', { class: 'cfc-h' }, ic(which), h('b', null, `本月预计 · ${which === 'grain' ? '仓粮' : '府库'}`), h('span', { class: f.net >= 0 ? 'up' : 'down' }, `${f.net >= 0 ? '+' : '−'}${fmt(Math.abs(f.net))} ${unit}`)),
-          fc.auto ? h('div', { class: 'cfc-q', id: 'city-auto-market' }, ic('grain'), (() => { const ag = fc.auto!.grain, as = fc.auto!.silver, d = which === 'grain' ? ag : as; return `另：月末将自动${ag > 0 ? '籴' : '粜'}粮 ${fmt(Math.abs(ag))} 石（${as >= 0 ? '得' : '费'}银 ${fmt(Math.abs(as))}），${which === 'grain' ? '仓粮' : '府库'}月末约余 ${fmt(Math.max(0, stock + f.net + d))} ${unit}`; })()) : null,
-          base !== f.net ? h('div', { class: 'cfc-q' }, ic('appoint'), `按已排命令：本月由 ${base >= 0 ? '+' : '−'}${fmt(Math.abs(base))} 变为 ${f.net >= 0 ? '+' : '−'}${fmt(Math.abs(f.net))}，月末约余 ${fmt(Math.max(0, stock + f.net))} ${unit}`) : null,
+          h('div', { class: 'cfc-h' }, ic(which), h('b', null, `本月预计 · ${which === 'grain' ? '仓粮' : '府库'}`), h('span', { class: f.total >= 0 ? 'up' : 'down' }, `${f.total >= 0 ? '+' : '−'}${fmt(Math.abs(f.total))} ${unit}`)),
+          f.unmet > 0 ? h('div', { class: 'cfc-q' }, ic('urgent'), `到发放时预计缺${which === 'grain' ? '粮' : '饷'} ${fmt(f.unmet)} ${unit}`) : null,
+          fc.auto ? h('div', { class: 'cfc-q', id: 'city-auto-market' }, ic('grain'),
+            [fc.emergency && `发粮前急籴 ${fmt(fc.emergency.grain)} 石，费银 ${fmt(-fc.emergency.silver)} 两`,
+             fc.market && `月底${fc.market.grain > 0 ? '市籴' : '市粜'} ${fmt(Math.abs(fc.market.grain))} 石，${fc.market.silver >= 0 ? '得银' : '费银'} ${fmt(Math.abs(fc.market.silver))} 两`].filter(Boolean).join('。')) : null,
+          base !== f.total ? h('div', { class: 'cfc-q' }, ic('appoint'), `按已排命令：本月由 ${base >= 0 ? '+' : '−'}${fmt(Math.abs(base))} 变为 ${f.total >= 0 ? '+' : '−'}${fmt(Math.abs(f.total))}`) : null,
           ...[...f.items].sort((a, b) => b.v - a.v).map(i => h('div', { class: 'cfc-r ' + (i.v >= 0 ? 'up' : 'down') }, ic(KIND_IC[i.kind] ?? 'info'), h('span', null, i.label), h('b', null, `${i.v >= 0 ? '+' : '−'}${wan(Math.abs(i.v))}`))),
           h('div', { class: 'cfc-f' },
-            months !== null ? h('span', { class: months < 3 ? 'warn' : '' }, ic('hourglass'), `按本月收支不变：每月亏 ${fmt(-f.net)}，现存 ${fmt(stock)} 约撑 ${months} 月`) : h('span', null, ic('ok'), f.net === 0 ? '按本月收支不变：收支持平' : '按本月收支不变：每月有余'),
-            h('span', { class: short ? 'warn' : '' }, ic('calendar'), short ? `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：第 ${short} 个月起见底，须外援或减兵` : `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：最低约 ${fmt(low)} ${unit}，不致见底`),
-            h('small', null, '按当前城权、驻军、方针推算；围城、战事与自动市籴、就地征粮等视情况才发生的不计'))));
+            h('span', null, ic('calendar'), `本月结算后预计余 ${fmt(stock + f.total)} ${unit}`),
+            h('span', { class: short ? 'warn' : '' }, ic('calendar'), short ? `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：第 ${short} 个月供给不足，须外援或减兵` : `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：最低约 ${fmt(low)} ${unit}，预计能按时支给`),
+            h('small', null, '按现有部署、城权和方针逐月推算，含在途运输及市面粜籴。后续军令、战事和事件会改变收支。'))));
       }
       sec.append(h('div', { class: 'crings' },
         this.ring('wall', '城防', c.wall, String(Math.round(c.wall))),
@@ -1132,7 +1132,7 @@ export class App {
               h('span', { class: 'cost good' }, ic('silver'), `每月赋税约 ${wan(r(inc.silver + inc.trade, 500))} 两`),
               h('span', { class: 'cost good' }, ic('grain'), `每月田粮约 ${wan(r(inc.grain, 500))} 石`),
               h('span', { class: 'cost' }, ic('silver'), '府库仓粮所存，入城即得')),
-            h('div', { class: 'note' }, '攻破：守军覆没、残卒按“降卒”军略收编，民心 −15、城防 −10；守将献城：守军随城归附，民心只降 5；敌弃城而走：守军与半数府库被带走（敌若焦土则只得空城）。')));
+            h('div', { class: 'note' }, '攻破后，得城一方参战余兵最多的一军分兵驻守，按该军的“降卒”军略处置残卒。城中民心 −15、城防 −10。守将献城则守军随城归附，民心 −5。敌若弃城，会带走守军与半数府库；若已焦土，则只得空城。')));
         }
       }
       if (here.length) {
@@ -1313,7 +1313,7 @@ export class App {
           h('b', { class: leg.reason ? 'down' : '' }, leg.reason ? '断' : `途耗 ${Math.round((1 - leg.keep) * 100)}%`));
       })() : null,
       a.hunger ? h('div', { class: 'row mine' }, ic('grain'), h('span', { class: 't' }, '断粮'), h('b', { class: 'down' }, `${a.hunger} 月`)) : null,
-      visible && a.unpaid ? h('div', { class: 'row mine', id: 'army-arrears' }, ic('silver'), h('span', { class: 't' }, `欠饷 ${a.unpaid} 月 · 积欠 ${wan(a.arrears ?? 0)} 两${a.unpaid >= 4 ? ' · 士卒逃散' : ''}`), h('b', { class: 'down' }, `士气上限 −${Math.min(24, a.unpaid * 3)}`)) : null));
+      visible && (a.unpaid || a.arrears) ? h('div', { class: 'row mine', id: 'army-arrears' }, ic('silver'), h('span', { class: 't' }, `积欠 ${fmt(a.arrears ?? 0)} 两 · 欠饷逾一成 ${a.unpaid ?? 0} 月${(a.unpaid ?? 0) >= 4 ? ' · 本月再重欠有逃散之险' : ''}`), h('b', { class: 'down' }, `士气上限 −${Math.min(24, (a.unpaid ?? 0) * 3)}`)) : null));
     for (const pend of this.orders.filter(o => (o.kind === 'army' || o.kind === 'command' || o.kind === 'supply' || o.kind === 'conduct') && o.army === id))
       sec.append(h('div', { class: 'row mine', style: { marginTop: '6px' } }, ic(pend.kind === 'supply' ? 'grain' : 'appoint'), h('span', { class: 't' }, describeOrder(s, pend)), h('b', null, '已下令')));
     const A = (aid: string, icon: string, label: string, onclick: () => void, primary = false) => h('button', { class: 'act' + (primary ? ' primary' : ''), id: aid, onclick }, ic(icon), label);
@@ -1522,7 +1522,7 @@ export class App {
     const net = (k: Policy) => cityForecast({ ...ps, cities: { ...ps.cities, [node]: { ...pc, policy: k } } }, { ...pc, policy: k });
     const sg = (v: number) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
     const adv = advisePolicy(s, c);
-    const cards: GameCard[] = (Object.keys(POLICY_NAME) as Policy[]).map((k, i) => { const f = net(k); return { id: k, title: POLICY_NAME[k], art: cardArt(POLICY_ICON[k], COL[k], i), chips: [...CH[k], { icon: 'grain', text: `本月结余 ${sg(f.grain.net)}`, tone: f.grain.net >= 0 ? 'good' : 'bad' }, { icon: 'silver', text: `本月结余 ${sg(f.silver.net)}`, tone: f.silver.net >= 0 ? 'good' : 'bad' }], note: (policyOutlook(s, c, k) ? policyOutlook(s, c, k) + '。' : '') + POLICY_HINT[k], on: k === cur, color: COL[k], badge: k === adv.policy ? '幕僚荐' : undefined }; });
+    const cards: GameCard[] = (Object.keys(POLICY_NAME) as Policy[]).map((k, i) => { const f = net(k); return { id: k, title: POLICY_NAME[k], art: cardArt(POLICY_ICON[k], COL[k], i), chips: [...CH[k], { icon: 'grain', text: `本月结余 ${sg(f.grain.total)}`, tone: f.grain.total >= 0 ? 'good' : 'bad' }, { icon: 'silver', text: `本月结余 ${sg(f.silver.total)}`, tone: f.silver.total >= 0 ? 'good' : 'bad' }], note: (policyOutlook(s, c, k) ? policyOutlook(s, c, k) + '。' : '') + POLICY_HINT[k], on: k === cur, color: COL[k], badge: k === adv.policy ? '幕僚荐' : undefined }; });
     this.modal('policy', '方针', `${nodeName(node)} · 选一张，此后每月持续执行`, [h('div', { class: 'cnote', id: 'policy-advice' }, ic('appoint'), h('span', null, `幕僚建议“${POLICY_NAME[adv.policy]}”：${adv.why}。可不从。`)), cardHand(cards, k => { this.closeModal(); this.addOrder({ id: this.newOrderId(), kind: 'policy', node, policy: k as Policy }); }, { stampText: '令' })], [this.cancelBtn()], 'wide');
   }
 
@@ -1624,7 +1624,7 @@ export class App {
     const sg = (v: number) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
     const line = (icon: string, k: string, net0: number, net1: number, short: number | null, low: number, unit: string) =>
       h('div', { class: 'rq-row' + (net1 < 0 ? ' neg' : '') }, ic(icon), h('span', null, k),
-        h('b', null, `${sg(net0)} → ${sg(net1)}`), h('small', { class: short ? 'warn' : '' }, short ? `${ol0.months >= 12 ? '一年内' : `剧本余 ${ol0.months} 月内`}第 ${short} 月起见底` : `${ol0.months >= 12 ? '一年内' : `剧本余 ${ol0.months} 月内`}最低约 ${wan(low)}`), h('em', null, unit));
+        h('b', null, `${sg(net0)} → ${sg(net1)}`), h('small', { class: short ? 'warn' : '' }, short ? `${ol0.months >= 12 ? '一年内' : `剧本余 ${ol0.months} 月内`}第 ${short} 月起供给不足` : `${ol0.months >= 12 ? '一年内' : `剧本余 ${ol0.months} 月内`}最低约 ${wan(low)}`), h('em', null, unit));
     const upd = () => {
       const n = +input.value;
       const over = n > room;
@@ -1637,8 +1637,8 @@ export class App {
         h('span', { class: 'cost bad' }, ic('minxin'), `民心 −${(n / 1500).toFixed(1)}`),
         h('span', { class: 'cost good' }, ic('troops'), `驻军 +${fmt(n)}`));
       clear(proj).append(h('div', { class: 'rq-h' }, `募后本城本月结余（已含其他已排命令；之后每人每月口粮 ${GRAIN_PER_SOLDIER} 石、饷银 ${SILVER_PER_SOLDIER} 两）`),
-        line('grain', '粮', fc.grain.net, f1.grain.net, ol.shortGrain, ol.minGrain, '石'),
-        line('silver', '银', fc.silver.net, f1.silver.net, ol.shortSilver, ol.minSilver, '两'),
+        line('grain', '粮', fc.grain.total, f1.grain.total, ol.shortGrain, ol.minGrain, '石'),
+        line('silver', '银', fc.silver.total, f1.silver.total, ol.shortSilver, ol.minSilver, '两'),
         ...(over ? [h('div', { class: 'rq-warn' }, ic('urgent'), room > 0 ? `超出本城${ol0.months >= 12 ? '全年' : `剧本余下 ${ol0.months} 月`}结余可供养之数 ${fmt(n - room)} 人：要靠存粮存银、别城调拨，或编军出征后改由别城作粮台` : `本城${ol0.months >= 12 ? '全年' : `剧本余下 ${ol0.months} 月`}已无结余：所募之兵要靠存粮存银、别城调拨，或出征后由别城供养`)] : []));
     };
     input.oninput = upd; upd();
@@ -1670,7 +1670,7 @@ export class App {
       const leg = supplyRoute(s, s.player, fromSel.value, toSel.value);
       const months = Math.max(1, Math.ceil(leg.days / 30));
       const g = grain.value, lost = g - Math.round(g * leg.keep);
-      const when = months > 1 ? `约 ${months} 个月后运到` : '本月送到';
+      const when = months > 1 ? `约 ${months} 个月后运到（每月重查前路；断道转投就近本城，散失三成，无城可投则散失）` : '本月送到';
       clear(status).append(ic(leg.reason ? 'close' : 'ok'), leg.reason ?? `路程 ${leg.days} 日，${when}${lost > 0 ? `；途耗粮约 ${fmt(lost)} 石（实到 ${fmt(g - lost)} 石），银不耗` : ''}`);
       status.className = 'route-status ' + (leg.reason ? 'bad' : 'good');
     };
@@ -1785,7 +1785,8 @@ export class App {
       const lead = s.chars[f.leader];
       const cities = Object.values(s.cities).filter(c => c.controller === f.id).length;
       const pacts: Chip[] = [];
-      if (pactOn(s, 'pass', s.player, f.id)) pacts.push({ icon: 'move', text: '借道', tone: 'good' });
+      if (passOn(s, f.id, s.player)) pacts.push({ icon: 'move', text: '可借其道', tone: 'good' });
+      if (passOn(s, s.player, f.id)) pacts.push({ icon: 'move', text: '许其借道' });
       if (pactOn(s, 'trade', s.player, f.id) && st !== 'war') pacts.push({ icon: 'commerce', text: '互市', tone: 'good' });
       if (pactOn(s, 'goodwill', s.player, f.id)) pacts.push({ icon: 'reward', text: '结好', tone: 'good' });
       return { id: f.id, title: f.name.length <= 5 ? f.name : f.short, sub: lead?.name ?? '', art: lead ? portrait(lead, f.color, f.polity) : cardArt('factions', f.color, cities), portrait: !!lead, color: f.color, badge: `${cities} 城`,
@@ -1819,7 +1820,7 @@ export class App {
       if (st === 'alliance') cards.push({ id: 'break', title: '绝盟', art: cardArt('close', '#7d1a12', 8), color: '#7d1a12', chips: [{ icon: 'war', text: '对方切齿', tone: 'bad' }] });
       if (st !== 'war') cards.push({ id: 'war', title: '宣战', art: cardArt('war', '#7d1a12', 9), color: '#7d1a12', chips: [{ icon: 'war', text: '即刻交兵', tone: 'bad' }] });
       this.sceneNext = { kind: 'parley', opts: { a: this.party(s.player), b: this.party(target), seed: s.turn } };
-      this.modal('envoy', `外交 · ${tf.short}`, `${STANCE_NAME[st] ?? st}${pactOn(s, 'pass', s.player, target) ? ' · 借道中' : ''}${pactOn(s, 'trade', s.player, target) ? ' · 互市中' : ''}`, [cardHand(cards, k => {
+      this.modal('envoy', `外交 · ${tf.short}`, `${STANCE_NAME[st] ?? st}${passOn(s, target, s.player) ? ' · 可借其道' : ''}${passOn(s, s.player, target) ? ' · 许其借道' : ''}${st !== 'war' && pactOn(s, 'trade', s.player, target) ? ' · 互市中' : ''}`, [cardHand(cards, k => {
         this.closeModal();
         if (k === 'gift') return void setTimeout(() => this.formGift(target), 0);
         if (k === 'break') return void this.addOrder({ id: this.newOrderId(), kind: 'breakAlly', target });
@@ -1840,7 +1841,7 @@ export class App {
   formCommand(army: string, order: ArmyOrder) {
     const s = this.s!;
     const a = s.armies[army], f = s.factions[a.faction];
-    const silver = h('input', { type: 'range', min: 0, max: Math.min(60000, s.cities[s.factions[s.player].capital].silver), step: 2000, value: 0, id: 'cmd-silver' }) as HTMLInputElement;
+    const silver = h('input', { type: 'range', min: 0, max: Math.min(60000, s.cities[treasuryOf(s, s.player)]?.silver ?? 0), step: 2000, value: 0, id: 'cmd-silver' }) as HTMLInputElement;
     const big = h('div', { class: 'big-num', style: { fontSize: '22px' } });
     const est = h('div', { id: 'cmd-est' });
     const upd = () => {
@@ -2640,7 +2641,7 @@ export class App {
         if (it.type === 'battle') {
           await this.approach(before, it.battle, approached);
           if (!live()) return;
-          const res = await playBattle(before, it.battle, it.side, this.autoBattle);
+          const res = await playBattle(it.state, it.battle, it.side, this.autoBattle);
           ans = { type: 'battle', result: res.result, manual: res.manual };
         } else ans = { type: 'choice', index: await this.choose(it.choice) };
         if (!live()) return;

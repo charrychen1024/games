@@ -5,13 +5,13 @@
 import type { GameState } from '../core/types';
 import type { BattleState } from '../core/battle';
 import { cardArt } from './cards';
-import { createSiege, stepSiege, aiCommands, command, drum, defDecision, attWithdraw, toBattleResult, runSiege, legal, segName, persuade, persuadeOdds, momentS, autoMomentS, SEGMENTS, GATE_SEG, WALL_Y, type SUnit, type SOrder } from '../core/siege';
+import { createSiege, stepSiege, aiCommands, command, drum, defDecision, attWithdraw, toBattleResult, runSiege, endSiegeAtLimit, legal, segName, persuade, persuadeOdds, momentS, autoMomentS, autoPickS, SEGMENTS, GATE_SEG, WALL_Y, type SUnit, type SOrder } from '../core/siege';
 import { createField, stepField, aiField, commandF, drumF, legalF, toFieldResult, runField, KIND_NAME, DUSK, momentF, autoMomentF, autoPick, useSkill, skillBlock, setFormation, SKILLS, FORMATIONS, type FUnit, type FOrder, type Formation } from '../core/field';
 import { SiegeView } from './siegeView';
 import { FieldView } from './fieldView';
 import { lookOf } from './battle';
-import { retreatCity } from '../core/military';
-import { nodeName as nodeNameOf } from '../core/state';
+import { retreatCity, siegeRatioText } from '../core/military';
+import { commandsArmy, nodeName as nodeNameOf } from '../core/state';
 import { portrait } from './portrait';
 import { h, $, clear, wan } from './dom';
 import { iconSvg } from './icons';
@@ -51,6 +51,10 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   const ssim = siege ? createSiege(b0) : null;
   const fsim = siege ? null : createField(b0);
   const sim = (ssim ?? fsim)!;
+  const cityOwner = s.cities[b0.node]?.controller ?? b0.def.faction;
+  const relief = siege && side === 'def' && cityOwner !== s.player;
+  const controls = (u: AnyUnit) => u.side === side && (!relief || ('army' in u && !!u.army && commandsArmy(s, u.army)));
+  if (ssim && relief) ssim.flags.noDispose = 1;
   const sview = ssim ? new SiegeView(stage, ssim, { me: side, look }) : null;
   const fview = fsim ? new FieldView(stage, fsim, { me: side, look }) : null;
   const view = (sview ?? fview)!;
@@ -75,14 +79,14 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     let next = 0;
     // 与快算同一规矩：攻方先下令，每拍之后双方部将自择战机
     while (!sim.over && sim.t < 3600) { if (sim.t >= next) { ai('att'); ai('def'); next = sim.t + 2; } step(0.1); for (const sd of ['att', 'def'] as const) if (!sim.over) { if (ssim) autoMomentS(ssim, sd); else autoMomentF(fsim!, sd); } }
-    if (!sim.over && ssim) defDecision(ssim, 'abandon');
+    if (!sim.over && ssim) endSiegeAtLimit(ssim);
   };
   let phase: 'deploy' | 'fight' | 'end' = 'deploy';
   let paused = true, speed = 1, autoMe = false, manual = false;
   let raf = 0, last = performance.now(), acc = 0, aiNext = 0, lastEv = 0, sfxNext = 0;
   const colorOf = (f: string) => s.factions[f]?.color ?? '#777';
-  const myUnits = () => units().filter(u => u.side === side && u.troops >= 1 && (u.state !== 'gone' || phase === 'end'));
-  const selUnit = () => units().find(u => u.id === view.selected && u.side === side && u.state !== 'gone');
+  const myUnits = () => units().filter(u => controls(u) && u.troops >= 1 && (u.state !== 'gone' || phase === 'end'));
+  const selUnit = () => units().find(u => u.id === view.selected && controls(u) && u.state !== 'gone');
 
   /* ---------- 头部：两军主将、军心条、战况 ---------- */
   const hud = h('div', { class: 'shud' });
@@ -106,11 +110,11 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
           resolveBar(sd))));
   };
   // 谁在指挥：随“交部将指挥 / 部将代打 / 收回指挥”而变
-  const whoText = () => b0[side].faction === s.player ? (autoMe ? '部将代你指挥' : '你亲自指挥') : `${b0[side].name}奉你号令出战${autoMe ? ' · 部将代打' : ''}`;
+  const whoText = () => relief ? `${autoMe ? '部将率' : '你率'}援军助守 · ${b0.def.name}主守` : b0[side].faction === s.player ? (autoMe ? '部将代你指挥' : '你亲自指挥') : `${b0[side].name}奉你号令出战${autoMe ? ' · 部将代打' : ''}`;
   const kindName = siege ? (side === 'att' ? '攻城' : '守城') : naval ? '水战' : '野战';
   const terrainTag = siege ? '' : naval ? '' : b0.terrain === 'hills' ? '丘陵 · 守方据高地' : b0.terrain === 'river' ? '隔河 · 中有浅滩' : '平原';
   hud.append(
-    plaque(side, 'mine', '我军'),
+    plaque(side, 'mine', relief ? '守方联军' : '我军'),
     h('div', { class: 'sh-mid' }, h('div', { class: 'bh-kind', id: 'battle-where' }, `${b0.nodeName} · ${kindName}`),
       h('div', { class: 'bh-who' }, `${b0.att.name}${siege ? '攻' : '击'}${b0.def.name} · `, h('em', { id: 'battle-who' }, whoText())),
       h('div', { class: 'sh-info' }, h('span', { 'data-clock': '1' }), h('span', { 'data-i1': '1' }), h('span', { 'data-i2': '1' })),
@@ -182,7 +186,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     const u = selUnit();
     if (!u || phase === 'end') {
       tray.classList.add('hidden');
-      hint.textContent = phase === 'deploy' || phase === 'end' ? '' : '点我军一营选中，再点目标下令 · 右键或 Esc 取消 · 空格暂停';
+      hint.textContent = phase === 'fight' ? (relief ? '点本部营伍或下方援军营牌，再点目标下令' : '点我军一营选中，再点目标下令') + ' · 右键或 Esc 取消 · 空格暂停' : '';
       hint.classList.toggle('hidden', !hint.textContent);
       return;
     }
@@ -202,14 +206,14 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     ui.className = 'rt-ui';
     if (phase === 'deploy' && siege && side === 'def') {
       // 守城大计：坚守、开城投降、弃城突围
-      const ratio = Math.round(ssim!.att.start / Math.max(1, ssim!.def.start) * 10) / 10;
+      const ratio = siegeRatioText(ssim!.att.start / Math.max(1, ssim!.def.start));
       const fallback = retreatCity(s, b0.node);
       const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
       ui.append(h('div', { class: 'dchoices' },
-        h('div', { class: 'dc-head' }, h('b', null, '守城大计'), h('small', null, `敌众 ${wan(ssim!.att.start)}，我守 ${wan(ssim!.def.start)}（约 ${ratio} 比 1），城防 ${Math.round(ssim!.segs[0].hp)}`)),
-        C('def-hold', 'wall', '坚守城池', '据城而战：分守各段，可修城、出击、调预备；战中仍可改弃城或投降', () => { start(); }, true),
-        C('def-abandon', 'withdraw', '弃城突围', fallback ? `城归敌手但不遭屠戮；守军约八成、府库半数退往${nodeNameOf(fallback)}` : '无城可退：城归敌手，守军就地溃散，府库尽失', () => { defDecision(ssim!, 'abandon'); manual = true; ending(); }),
-        C('def-surrender', 'persuade', '开城投降', '免于兵燹；城与守军、主官一并归敌', () => { defDecision(ssim!, 'surrender'); manual = true; ending(); }),
+        h('div', { class: 'dc-head' }, h('b', null, relief ? '援军助守' : '守城大计'), h('small', null, `敌众 ${wan(ssim!.att.start)}，守城共 ${wan(ssim!.def.start)}（约 ${ratio}），城防 ${Math.round(ssim!.segs[0].hp)}${relief ? ` · 你指挥援军 ${wan(myUnits().reduce((n, u) => n + u.troops, 0))}，开城与弃守由${b0.def.name}决定` : ''}`)),
+        C('def-hold', 'wall', relief ? '率援军守城' : '坚守城池', relief ? '分守城段、修城或出击，城主另行指挥本城守军' : '分守各段，可修城、出击、调预备；战中仍可改弃城或投降', () => { start(); }, true),
+        ...(!relief ? [C('def-abandon', 'withdraw', '弃城突围', fallback ? `城归敌手但不遭屠戮；驻军约八成、府库半数退往${nodeNameOf(fallback)}` : '无城可退：城归敌手，驻军就地溃散，府库尽失', () => { defDecision(ssim!, 'abandon'); manual = true; ending(); }),
+        C('def-surrender', 'persuade', '开城投降', '免于兵燹；城与守军、主官一并归敌', () => { defDecision(ssim!, 'surrender'); manual = true; ending(); })] : []),
         C('battle-auto', 'auto', '交部将坚守', '由部将按常法守城，你只看战况', () => { autoMe = true; start(); })));
       renderTray();
       return;
@@ -217,7 +221,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     if (phase === 'deploy' && siege && side === 'att') {
       // 攻城方略：开战前写明兵力比与城防，给出建议；可强攻、交部将、或围而不攻
       const wall = Math.round(ssim!.segs.reduce((n, g) => n + Math.max(0, g.hp), 0) / SEGMENTS);
-      const ratio = Math.round(ssim!.att.start / Math.max(1, ssim!.def.start) * 10) / 10;
+      const ratio = siegeRatioText(ssim!.att.start / Math.max(1, ssim!.def.start));
       const need = 1.6 + wall / 40;   // 约需几比一（墙六十约三比一）
       // 代价：按本场兵力、士气、编成、城防由部将快算五局，写明胜几局、平均折多少；建议与推荐按钮都以此为准（2026-11-28 第三轮审查：写“足以强攻”而快算 0/5）
       const trials = [1, 2, 3, 4, 5].map(k => autoResolve({ ...b0, seed: (b0.seed * 31 + k * 7919) >>> 0 }));
@@ -227,7 +231,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       void need;
       const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
       ui.append(h('div', { class: 'dchoices' },
-        h('div', { class: 'dc-head' }, h('b', null, '攻城方略'), h('small', null, `我攻 ${wan(ssim!.att.start)}，敌守 ${wan(ssim!.def.start)}（约 ${ratio} 比 1），城防 ${wall} · ${advice} · ${cost}${b0.att.faction !== s.player ? ` · 城破归${b0.att.name}` : ''}`)),
+        h('div', { class: 'dc-head' }, h('b', null, '攻城方略'), h('small', null, `我攻 ${wan(ssim!.att.start)}，敌守 ${wan(ssim!.def.start)}（约 ${ratio}），城防 ${wall} · ${advice} · ${cost}${b0.att.faction !== s.player ? ` · 城破归${b0.att.name}` : ''}`)),
         C('att-assault', 'battle', '亲自攻城', '你来指挥：选营撞门、登城、炮击、劝降', () => { start(); }, tWin >= 2),
         C('battle-auto', 'auto', '交部将攻城', '由部将按常法攻城，你只看战况', () => { autoMe = true; start(); }),
         C('att-blockade', 'wall', '围而不攻', '本月不攻，围城断粮；城中粮尽、军心渐衰，下月再定', () => { attWithdraw(ssim!); manual = true; ending(); }, tWin <= 1)));
@@ -251,7 +255,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     const cards = h('div', { class: 'ucards' });
     for (const u of myUnits()) {
       const pct = Math.max(0, u.troops / u.start);
-      cards.append(h('div', { class: 'ucard' + (u.id === view.selected ? ' on' : '') + (u.state === 'rout' ? ' rout' : ''), 'data-unit': u.id },
+      const selectRelief = relief ? { type: 'button', 'aria-pressed': String(u.id === view.selected), disabled: phase !== 'fight' || u.state === 'gone',
+        onclick: () => { selectUnit(u.id); ui.querySelector<HTMLButtonElement>('button.ucard.on')?.focus({ preventScroll: true }); } } : {};
+      cards.append(h(relief ? 'button' : 'div', { ...selectRelief, class: 'ucard' + (u.id === view.selected ? ' on' : '') + (u.state === 'rout' ? ' rout' : ''), 'data-unit': u.id },
         h('div', { class: 'uc-h' }, h('span', { class: 'uc-ic k-' + u.kind }, ic(KIND_ICON[u.kind] ?? 'inf')), h('b', null, u.name), h('em', null, wan(u.troops))),
         h('div', { class: 'uc-bars' }, h('i', { class: 'tr', style: { width: pct * 100 + '%' } }), h('i', { class: 'mo', style: { width: Math.max(0, u.morale) + '%' } })),
         h('small', { class: 'uc-st s-' + u.state }, `${orderText(u.order)} · ${STATE_TEXT[u.state] ?? ''}`)));
@@ -264,7 +270,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const S = (id: string, label: string, on: boolean, fn: () => void, tip: string) => h('button', { class: 'spd' + (on ? ' on' : ''), id, title: tip, onclick: () => { click(); fn(); } }, label);
       const cd = sim.drum[side === 'att' ? 'cdAtt' : 'cdDef'];
       const allOrder = siege
-        ? (side === 'att' ? A('all-assault', '全军进攻', 'storm', () => allCmd('attack'), false, '炮营轰最弱一段，火器压制，步营登城、撞门，骑营待缺口') : A('all-hold', '全军死守', 'hold', () => allCmd('hold'), false, '各段守军就位，预备补最危一段'))
+        ? (side === 'att' ? A('all-assault', '全军进攻', 'storm', () => allCmd('attack'), false, '炮营轰最弱一段，火器压制，步营登城、撞门，骑营待缺口') : A('all-hold', relief ? '援军固守' : '全军死守', 'hold', () => allCmd('hold'), false, '各营守住城段，预备增援最危一段'))
         : A('all-assault', '全军进击', 'attack', () => allCmd('attack'), false, '步营压向当面之敌，骑兵寻敌火器与侧背，火器推进射击');
       all.append(
         h('div', { class: 'speed' },
@@ -285,12 +291,12 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
             if (ok) battleSfx.persuade(); else battleSfx.rout();
             renderUi();
           }, false, ssim!.flags.persuaded ? '一战只能劝一次' : `遣使入城说降守将（约 ${Math.round(persuadeOdds(ssim!) * 100)}% 能成；不成则守军益坚）。城门已破、守军动摇时更易成`, ssim!.flags.persuaded ? 'cool' : '')] : []),
-          A('siege-drum', cd > 0 ? `擂鼓 ${Math.ceil(cd)}` : '擂鼓', 'battle', () => { if (ssim ? drum(ssim, side) : drumF(fsim!, side)) { battleSfx.ambush(); bark('me', 'lead'); } renderUi(); }, false, '全军士气上扬一阵；六十秒一次', cd > 0 ? 'cool' : ''),
+          ...(!relief ? [A('siege-drum', cd > 0 ? `擂鼓 ${Math.ceil(cd)}` : '擂鼓', 'battle', () => { if (ssim ? drum(ssim, side) : drumF(fsim!, side)) { battleSfx.ambush(); bark('me', 'lead'); } renderUi(); }, false, '全军士气上扬一阵；六十秒一次', cd > 0 ? 'cool' : '')] : []),
           ...(!siege ? fsim!.skills[side].map(id => { const why = skillBlock(fsim!, side, id); return A('skill-' + id, fsim!.used[side].includes(id) ? `${SKILLS[id].name}·已用` : SKILLS[id].name, SKILLS[id].icon, () => { if (useSkill(fsim!, side, id)) { manual = true; battleSfx.ambush(); bark('me', 'lead'); } else say(why ?? '', 'bad'); renderUi(); }, false, `战法 · ${SKILLS[id].desc}${why ? `（${why}）` : '（一战一次）'}`, why ? 'cool' : 'skill'); }) : []),
-          A('siege-auto', autoMe ? '收回指挥' : '部将代打', 'auto', () => { autoMe = !autoMe; if (autoMe) { speed = 4; paused = false; } renderUi(); }, autoMe, '由部将按常法指挥我军（四倍速推进，可随时收回）；战机来时仍停下请你定夺'),
-          ...(siege && side === 'def' ? [
-            A('def-abandon2', '弃城', 'withdraw', () => { manual = true; defDecision(ssim!, 'abandon'); }, false, retreatCity(s, b0.node) ? `弃城突围：守军退往${nodeNameOf(retreatCity(s, b0.node)!)}（交战中的营伍折损一成五），城归敌手` : '无城可退：弃城则守军就地溃散，城归敌手', 'warn'),
-            A('def-surrender2', '投降', 'persuade', () => { manual = true; defDecision(ssim!, 'surrender'); }, false, '开城投降：城与守军一并归敌', 'warn')] : [
+          A('siege-auto', autoMe ? '收回指挥' : '部将代打', 'auto', () => { autoMe = !autoMe; if (autoMe) { speed = 4; paused = false; } renderUi(); }, autoMe, relief ? '部将代领援军，城中战机由守将决断；可随时收回援军指挥' : '由部将按常法指挥我军（四倍速推进，可随时收回）；战机来时仍停下请你定夺'),
+          ...(siege && side === 'def' ? (relief ? [] : [
+            A('def-abandon2', '弃城', 'withdraw', () => { manual = true; defDecision(ssim!, 'abandon'); }, false, retreatCity(s, b0.node) ? `弃城突围：驻军退往${nodeNameOf(retreatCity(s, b0.node)!)}（交战中的营伍折损一成五），城归敌手` : '无城可退：弃城则驻军就地溃散，城归敌手', 'warn'),
+            A('def-surrender2', '投降', 'persuade', () => { manual = true; defDecision(ssim!, 'surrender'); }, false, '开城投降：城与驻军一并归敌', 'warn')]) : [
             A('battle-retreat', '鸣金', 'withdraw', () => { manual = true; if (ssim) command(ssim, { unit: 'all', side, order: { t: 'retreat' } }); else commandF(fsim!, { unit: 'all', side, order: { t: 'retreat' } }); say('鸣金收兵，各营撤回。'); renderUi(); }, false, siege ? '全军撤出，结果为“未克”，围城照旧' : '全军撤出战场，保全兵力', 'warn')])));
     }
     ui.append(h('div', { class: 'su-body' }, cards, all));
@@ -300,7 +306,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   const groups: Record<string, string[]> = {};
   const selected = () => [view.selected, ...view.group].filter((x): x is string => !!x && myUnits().some(u => u.id === x && u.state !== 'gone'));
   function setSelection(ids: string[]) {
-    view.selected = ids[0] ?? null; view.group = ids.slice(1);
+    const allowed = ids.filter(id => myUnits().some(u => u.id === id));
+    view.selected = allowed[0] ?? null; view.group = allowed.slice(1);
     if (fview) fview.aiming = false;
     renderUi();
   }
@@ -310,10 +317,10 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   }
   let queueNext = false;
   function issue(u: AnyUnit, o: AnyOrder) {
-    if (!isLegal(u, o)) return;
+    if (!controls(u) || !isLegal(u, o)) return;
     manual = true;
     // 多营同令：移阵保持彼此相对位置；进击、射击同一目标；按住 Shift 排在当前之令后面（野战）
-    const others = view.group.map(id => units().find(x => x.id === id && x.side === side && x.state !== 'gone')).filter((x): x is AnyUnit => !!x && x.id !== u.id);
+    const others = myUnits().filter(x => view.group.includes(x.id) && x.id !== u.id);
     const send = (unit: AnyUnit, ord: AnyOrder) => { if (!isLegal(unit, ord)) return; if (fsim) commandF(fsim, { unit: unit.id, side, order: ord as FOrder, queue: queueNext }); else cmd(unit.id, ord); };
     send(u, o);
     for (const x of others) {
@@ -329,10 +336,11 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   }
   function allCmd(kind: 'attack' | 'hold') {
     manual = true;
-    if (siege) ai(side, { eager: true });    // 攻则立即轰、压、登、撞，守则各段就位、预备补最危一段
+    if (relief && ssim) aiCommands(ssim, side, { mayOrder: controls });
+    else if (siege) ai(side, { eager: true });
     else if (kind === 'attack') ai(side, { eager: true });
     else for (const u of myUnits()) if (u.state !== 'rout') cmd(u.id, { t: 'hold' } as FOrder);
-    say(kind === 'attack' ? (siege ? '全军进攻！' : '全军进击！') : siege ? '全军死守！' : '全军固守！');
+    say(kind === 'attack' ? (siege ? '全军进攻！' : '全军进击！') : relief ? '援军各守其位！' : siege ? '全军死守！' : '全军固守！');
     if (kind === 'attack') { battleSfx.advance(false); battleSfx.shout(); }
     renderUi();
   }
@@ -356,7 +364,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const pu = p.unit ? units().find(x => x.id === p.unit) as SUnit : undefined;
       const seg = p.seg ?? (pu && pu.side !== side || (pu && sel && pu.id !== sel.id && side === 'def') ? pu?.seg : undefined);
       sview.hoverSeg = sel && seg !== undefined ? seg : null;
-      view.cv.style.cursor = sel && seg !== undefined ? 'crosshair' : pu && pu.side === side ? 'pointer' : 'default';
+      view.cv.style.cursor = sel && seg !== undefined ? 'crosshair' : pu && controls(pu) ? 'pointer' : 'default';
     }
     if (fview) { const p = fview.pick(sx, sy); const u = p.unit ? units().find(x => x.id === p.unit) : undefined; fview.hoverUnit = u && (u.side === side || sel) ? u.id : null; view.cv.style.cursor = u && u.side === foe && sel ? 'crosshair' : u ? 'pointer' : sel ? 'cell' : 'default'; }
   });
@@ -450,6 +458,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       else if (e.key === 'Enter' && (document.activeElement as HTMLElement)?.classList.contains('bm-card')) { e.preventDefault(); (document.activeElement as HTMLElement).click(); }
       return;
     }
+    if (e.key === ' ' && (e.target as HTMLElement)?.closest('.ucard')) return;
     // 编组：Ctrl（⌘）+5～9 记下所选诸营，5～9 唤回
     if (/^[5-9]$/.test(e.key)) {
       e.preventDefault();
@@ -461,7 +470,10 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       e.preventDefault();
       const list = myUnits(); if (!list.length) return;
       const i = list.findIndex(u => u.id === view.selected);
-      setSelection([list[(i + 1) % list.length].id]); return;
+      const next = (i + (e.shiftKey ? list.length - 1 : 1)) % list.length;
+      setSelection([list[next].id]);
+      ui.querySelector<HTMLButtonElement>('button.ucard.on')?.focus({ preventScroll: true });
+      return;
     }
     if (e.key === 'Escape') { setSelection([]); return; }
     if (phase !== 'fight') return;
@@ -496,7 +508,13 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       while (acc >= 0.1 && !sim.over) {
         acc -= 0.1;
         // 下令次序与快算相同：攻方先、守方后（我方仅在部将代打时由电脑下令）
-        if (sim.t >= aiNext) { for (const sd of ['att', 'def'] as const) if (sd === foe || autoMe) ai(sd); aiNext = sim.t + 2; }
+        if (sim.t >= aiNext) {
+          for (const sd of ['att', 'def'] as const) {
+            if (sd === foe || autoMe) ai(sd);
+            else if (relief && ssim) aiCommands(ssim, sd, { mayOrder: u => !controls(u) });
+          }
+          aiNext = sim.t + 2;
+        }
         step(0.1);
         view.harvest(now);
         // 战机：与快算同一拍、同一次序检查——敌方的由敌将自择，我方的停下请你定夺（部将代打则代你择）
@@ -563,12 +581,13 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     for (let i = from; i < 2; i++) {
       const sd = order[i];
       if (sim.over) return false;
-      if (sd === side) {
+      if (sd === side && !relief) {
         const m = ssim ? momentS(ssim, sd) : momentF(fsim!, sd);
         if (m) { showMoment(m as unknown as { title: string; text: string; icon?: string; options: MOpt[] }, () => { momentsAfterStep(i + 1); }); return true; }
       } else {
-        const r = ssim ? autoMomentS(ssim, sd) : autoMomentF(fsim!, sd);
-        if (r) say(`敌军${r.m.title}：${r.m.options[r.k].label}${r.r ? (r.r.ok ? ' · 得手' : ' · 失手') : ''}`, r.r && !r.r.ok ? 'good' : 'bad');
+        const keepPlayerOrders = sd === side && relief && !autoMe;
+        const r = ssim ? autoMomentS(ssim, sd, keepPlayerOrders ? u => !controls(u) : undefined) : autoMomentF(fsim!, sd);
+        if (r) say(`${sd === side ? '守将' : '敌军'}${r.m.title}：${r.m.options[r.k].label}${r.r ? (r.r.ok ? ' · 得手' : ' · 失手') : ''}`, (sd === side) === (r.r?.ok ?? true) ? 'good' : 'bad');
       }
     }
     return false;
@@ -621,7 +640,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     renderUi();
     // 部将代打：亮出战机给你看，你不选，部将片刻后自择——成算五成以上者冒险，否则取稳妥之策
     if (autoMe) {
-      const k = autoPick(m.options);
+      const k = ssim ? autoPickS(m.options as { odds?: number; dispose?: boolean }[]) : autoPick(m.options);
+      if (k < 0) return;
       const res = momentEl.querySelector('.bm-result'); if (res) res.textContent = `部将将择“${m.options[k].label}”……（可抢先选）`;
       // 替你择策的时限是决策时间，不随“简化演出”缩短（2026-11-28 复核）
       setTimeout(() => { if (!done && momentEl) pick(k); }, 1800);
@@ -642,7 +662,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const wallText = wallNow < wall0 ? `城防由 ${wall0} 降至 ${wallNow}` : `城防 ${wallNow}，未损`;
       const table: Record<string, [string, string, string, string]> = {
         breach: ['破城', `${b0.att.name}夺下${b0.nodeName}。`, '城破', `${b0.nodeName}失守。`],
-        surrender: ['城降', `${b0.nodeName}守军开城出降。`, '城降', `${b0.nodeName}守军崩溃，开城出降。`],
+        surrender: ['城降', `${b0.nodeName}守军开城出降。`, '城降', ssim.events.at(-1)?.text ?? `${b0.nodeName}守军开城出降。`],
         collapse: ['城降', `${b0.nodeName}守军崩溃。`, '城降', `${b0.nodeName}守军崩溃。`],
         blockade: ['围城', '本月不攻，深沟高垒断其粮道；城中粮尽则守军逃散、守将或献城。', '被围', `${b0.att.name}围而不攻，城中粮道已断。`],
         retreat: ['未克', `收兵回营，城未克；各军改为围困（要再攻须重新下令）。${wallText}${ssim.gate.hp <= 0 ? '，城门已破' : ''}。`, '守住', `${b0.att.name}收兵退去，${b0.nodeName}守住了。`],

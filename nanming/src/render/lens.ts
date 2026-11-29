@@ -2,7 +2,7 @@
  * 势力（默认）：各家疆域与城池；敌我：敌我关系着色、前线、各城驻军；钱粮：本方各城粮银能撑几月、各军粮台。 */
 import type { GameState } from '../core/types';
 import { stance, topOf } from '../core/state';
-import { cityForecast } from '../core/economy';
+import { cityForecast, type CityForecast } from '../core/economy';
 
 export type LensId = 'faction' | 'war' | 'econ';
 export const LENSES: { id: LensId; name: string; icon: string; tip: string }[] = [
@@ -38,12 +38,13 @@ export function frontEdge(s: GameState, a: string, b: string): boolean {
 
 export interface Stores { grainNet: number; silverNet: number; grainMonths: number; silverMonths: number; worst: number }
 /** 本城粮、银按本月收支还能撑几个月（有结余为无穷） */
-export function cityStores(s: GameState, id: string): Stores {
+export function cityStores(s: GameState, id: string, forecast?: CityForecast): Stores {
   const c = s.cities[id];
-  const fc = cityForecast(s, c);
+  const fc = forecast ?? cityForecast(s, c);
   const months = (stock: number, net: number) => net >= 0 ? Infinity : Math.max(0, stock) / -net;
-  const grainMonths = months(c.grain, fc.grain.net), silverMonths = months(c.silver, fc.silver.net);
-  return { grainNet: fc.grain.net, silverNet: fc.silver.net, grainMonths, silverMonths, worst: Math.min(grainMonths, silverMonths) };
+  const grainMonths = fc.grain.unmet ? 0 : months(c.grain, fc.grain.total);
+  const silverMonths = fc.silver.unmet ? 0 : months(c.silver, fc.silver.total);
+  return { grainNet: fc.grain.total, silverNet: fc.silver.total, grainMonths, silverMonths, worst: Math.min(grainMonths, silverMonths) };
 }
 
 export type StoreTier = 'ample' | 'ok' | 'low' | 'crit';

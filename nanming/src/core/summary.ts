@@ -31,7 +31,7 @@ export function monthSummary(before: GameState, after: GameState, f = after.play
     for (const e of after.ledger) {
       if (e.turn !== t || e.field !== field || !mine.has(e.node) || e.src.kind === 'remit') continue;
       if (/调来|调粮往|调银往|运到|起运/.test(e.text)) continue;
-      const label = e.src.kind === 'upkeep' && /市籴|市粜/.test(e.text) ? '市面粜籴' : e.src.kind === 'upkeep' && /霉变/.test(e.text) ? '陈粮霉变' : KIND_LABEL[e.src.kind];
+      const label = e.src.kind === 'upkeep' && e.src.ref === 'market' ? '市面粜籴' : e.src.kind === 'upkeep' && /霉变/.test(e.text) ? '陈粮霉变' : KIND_LABEL[e.src.kind];
       g.set(label, (g.get(label) ?? 0) + e.delta);
       kinds.set(label, label === '市面粜籴' ? 'market' : label === '陈粮霉变' ? 'spoil' : e.src.kind);
     }
@@ -56,9 +56,12 @@ export function monthSummary(before: GameState, after: GameState, f = after.play
     if (r.turn !== t) continue;
     // 本部：本家出战；诸镇：奉本家号令者出战（本家奉他人号令时，宗主的仗不算本家的诸镇；2026-11-28 第三轮审查）
     const mineOrUnder = (x: string) => x === f || topOf(after, x) === f;
-    const side = mineOrUnder(r.attacker) ? 'attacker' : mineOrUnder(r.defender) ? 'defender' : null;
+    const attackers = [r.attacker, ...(r.attackingFactions ?? [])];
+    const defenders = [r.defender, ...(r.defendingFactions ?? [])];
+    const direct = attackers.includes(f) || defenders.includes(f);
+    const side = direct ? (attackers.includes(f) ? 'attacker' : 'defender') :
+      attackers.some(mineOrUnder) ? 'attacker' : defenders.some(mineOrUnder) ? 'defender' : null;
     if (!side) continue;
-    const direct = (side === 'attacker' ? r.attacker : r.defender) === f;
     if (direct) { if (r.draw) battlesDrawn++; else if (r.winner === side) battlesWon++; else battlesLost++; }
     else { if (r.draw) vassalDrawn++; else if (r.winner === side) vassalWon++; else vassalLost++; }
   }

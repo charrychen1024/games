@@ -1,11 +1,11 @@
 /* 命令：校验、执行、留痕。玩家与电脑用同一套命令。 */
-import { supplyRoute, armyRoute, noRouteReason } from './route';
+import { supplyRoute, passOn, grantPassage } from './route';
 import type { ArmyOrder, City, GameState, Order, EnvoyAim } from './types';
 import { bump, report, nodeName, factionName, charName, troopsText, friendly, topOf, hostile, adjustLoyalty, adjustAtt, setStance, stance, treasuryOf } from './state';
-import { setArmyOrder, capture } from './military';
+import { setArmyOrder, marchRoute, capture, defendingTroops, pressureBonus, siegeRatioText } from './military';
 import { evacPlan, applyEvacuate } from './evacuate';
 import { recruitSilverOf, gunBonusOf, eduSteadfast } from './develop';
-import { PLUNDER_INFAMY, RECRUIT_SILVER, DISBAND_SILVER, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, POLICY_NAME, supplyBlock, supplyChoiceError, marketCap, tradeQuote, loanAmount, LOAN_COOLDOWN } from './economy';
+import { dispatchConvoy, PLUNDER_INFAMY, RECRUIT_SILVER, DISBAND_SILVER, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, POLICY_NAME, supplyBlock, supplyChoiceError, marketCap, tradeQuote, loanAmount, LOAN_COOLDOWN } from './economy';
 import { rngFor } from './rng';
 import { seekTalent, seekError, prisonerError, ransomError, handlePrisoner, SEEK_SILVER, govEffects, hasTrait } from './people';
 import { shortestPath, neighbors, NODE, pathDays } from '../data/geography';
@@ -51,6 +51,7 @@ const AIM_VERB: Record<EnvoyAim, string> = { alliance: '议结盟', truce: '议�
 export const pactKey = (k: 'pass' | 'trade' | 'goodwill', a: string, b: string) => `${k}_${[a, b].sort().join('|')}`;
 export const pactOn = (s: GameState, k: 'pass' | 'trade' | 'goodwill', a: string, b: string) => Number(s.flags[pactKey(k, a, b)] ?? -1) > s.turn;
 export const PACT_MONTHS = 12;
+export { passKey, passOn } from './route';
 export const PACE_NAME = { steady: '稳进', normal: '常行', forced: '急行' } as const;
 export const FORAGE_NAME = { depot: '粮台', forage: '就粮', plunder: '抄掠' } as const;
 export const TACTIC_NAME = { none: '临阵应变', rush: '强攻', lure: '诱敌', night: '夜袭' } as const;
@@ -143,8 +144,7 @@ export function validateOrder(s: GameState, f: string, o: Order): string | null 
     case 'army': {
       const a = s.armies[o.army];
       if (!a || a.faction !== f) return '不是你的军队';
-      if (o.order.kind !== 'hold') { const st = a.progress > 0 && a.path.length ? a.path[0] : a.location; if (armyRoute(s, a.faction, st, o.order.target, a.mix.navy >= 0.3) === null) return noRouteReason(s, a.faction, st, o.order.target, a.mix.navy >= 0.3); }
-      return null;
+      return o.order.kind === 'hold' ? null : marchRoute(s, a, o.order.target).error;
     }
     case 'conduct': {
       const a = s.armies[o.army];
@@ -210,10 +210,10 @@ export function validateOrder(s: GameState, f: string, o: Order): string | null 
       if (!v || v.overlord !== f) return '不是你的下属';
       if (!a || a.faction !== o.vassal) return '军队不属该部';
       const cap = s.cities[treasuryOf(s, f)];
+      if (!Number.isSafeInteger(o.silver) || o.silver < 0) return '犒银数目无效';
       if (o.silver > (cap?.silver ?? 0)) return '府库不足';
       // 去处须走得到（与本方军令同一判法）：免得收银“照办”却寸步难行（2026-11-28 第三轮审查）
-      if (o.order.kind !== 'hold') { const st = a.progress > 0 && a.path.length ? a.path[0] : a.location; if (armyRoute(s, a.faction, st, o.order.target, a.mix.navy >= 0.3) === null) return noRouteReason(s, a.faction, st, o.order.target, a.mix.navy >= 0.3); }
-      return null;
+      return o.order.kind === 'hold' ? null : marchRoute(s, a, o.order.target).error;
     }
     case 'raise': {
       const c = s.cities[o.node];
@@ -342,7 +342,7 @@ export function applyOrder(s: GameState, f: string, o: Order) {
       if (grain) bump(s, o.from, 'grain', -grain, `调粮往${nodeName(o.to)}${months > 1 ? `（在途约 ${months} 月）` : ''}`, src);
       if (silver) bump(s, o.from, 'silver', -silver, `调银往${nodeName(o.to)}`, src);
       if (months > 1) {
-        (s.convoys ??= []).push({ id: o.id, faction: f, from: o.from, to: o.to, grain: arrive, silver, sent: s.turn, arrive: s.turn + months - 1, days: leg.days, path: leg.path });
+        dispatchConvoy(s, { id: o.id, faction: f, from: o.from, to: o.to, grain: arrive, silver, sent: s.turn, arrive: s.turn + months - 1, days: leg.days, path: leg.path });
         if (isPlayer) report(s, { cat: '内政', node: o.from, text: `${txt}，路程 ${leg.days} 日，约 ${months} 个月后运到${loss}。`, src });
         break;
       }
@@ -573,11 +573,12 @@ function commandVassal(s: GameState, f: string, o: Extract<Order, { kind: 'comma
       const deputy = Object.values(s.chars).find(c => c.faction === o.vassal && c.status === 'active' && c.id !== a.commander && c.id !== v.leader && !s.missions.some(m => (m.order as { char?: string }).char === c.id) && !Object.values(s.armies).some(x => x.commander === c.id));
       if (deputy && part >= 1000) {
         const id = a.id + '_' + s.nextId++;
-        s.armies[id] = { ...structuredClone(a), id, name: a.name + '分兵', troops: part, commander: deputy.id, path: [], progress: 0, arrears: 0, unpaid: 0 };
+        s.armies[id] = { ...structuredClone(a), id, name: a.name + '分兵', troops: part, commander: deputy.id, arrears: 0, unpaid: 0 };
+        deputy.location = a.location;
         a.troops -= part;
         setArmyOrder(s, s.armies[id], o.order);
         if (f === s.player) s.flags['commanded_' + id] = s.turn;
-        text += `只遣${deputy.name}率半数 ${troopsText(part)} 人前往，主力仍留原地。`;
+        text += `只遣${deputy.name}率半数 ${troopsText(part)} 人奉新令，主力仍循原令。`;
       } else {
         a.morale = Math.max(5, a.morale - 10);
         setArmyOrder(s, a, o.order);
@@ -630,7 +631,7 @@ export function answerCounter(s: GameState, c: Counter, pay: boolean): string {
     bump(s, cap.id, 'silver', -c.silver, `${aimText}${factionName(s, c.target)}所索之银`, { kind: 'diplomacy', ref: 'counter:' + c.target });
     bump(s, treasuryOf(s, c.target), 'silver', c.silver, `${factionName(s, c.faction)}${aimText}所付之银`, { kind: 'diplomacy', ref: 'counter:' + c.target });
     if (c.aim === 'alliance') setStanceExplicit(s, c.faction, c.target, 'alliance');
-    else if (c.aim === 'passage') s.flags[pactKey('pass', c.faction, c.target)] = s.turn + PACT_MONTHS;
+    else if (c.aim === 'passage') grantPassage(s, c.target, c.faction, s.turn + PACT_MONTHS);
     else if (c.aim === 'trade') s.flags[pactKey('trade', c.faction, c.target)] = s.turn + PACT_MONTHS;
     else setStanceExplicit(s, c.faction, c.target, c.aim === 'truce' ? 'truce' : 'neutral', c.aim === 'truce' ? s.turn + 6 : undefined);
     adjustAtt(s, c.char, 'loyalty', 2, `出使${factionName(s, c.target)}，${aimText}成功`);
@@ -712,7 +713,7 @@ function resolveEnvoy(s: GameState, f: string, o: Extract<Order, { kind: 'envoy'
   const src = { kind: 'diplomacy' as const, ref: o.id, turn: s.turn };
   if (ok) {
     if (o.aim === 'alliance') setStanceExplicit(s, f, o.target, 'alliance');
-    else if (o.aim === 'passage') s.flags[pactKey('pass', f, o.target)] = s.turn + PACT_MONTHS;
+    else if (o.aim === 'passage') grantPassage(s, o.target, f, s.turn + PACT_MONTHS);
     else if (o.aim === 'trade') s.flags[pactKey('trade', f, o.target)] = s.turn + PACT_MONTHS;
     else setStanceExplicit(s, f, o.target, o.aim === 'truce' ? 'truce' : 'neutral', o.aim === 'truce' ? s.turn + 6 : undefined);
     adjustAtt(s, o.char, 'loyalty', 2, `出使${t.name}，${aimText}成功`);
@@ -729,7 +730,7 @@ export function aimError(s: GameState, f: string, target: string, aim: EnvoyAim)
   const st = stance(s, f, target);
   if (aim === 'alliance' && st === 'alliance') return '已是盟友';
   if ((aim === 'truce' || aim === 'peace') && st !== 'war') return '两家并未交战';
-  if (aim === 'passage') { if (st === 'war') return '交战之中，不会借道'; if (st === 'alliance') return '盟友之城本可通行'; if (pactOn(s, 'pass', f, target)) return '借道之约尚在'; }
+  if (aim === 'passage') { if (st === 'war') return '交战之中，不会借道'; if (st === 'alliance') return '盟友之城本可通行'; if (passOn(s, target, f)) return '借道之约尚在'; }
   if (aim === 'trade') { if (st === 'war') return '交战之中，不能互市'; if (pactOn(s, 'trade', f, target)) return '互市之约尚在'; }
   return null;
 }
@@ -776,7 +777,9 @@ export function persuadeChance(s: GameState, f: string, charId: string, node: st
   if (sg && topOf(s, sg.attacker) === topOf(s, f)) { p += 0.25; factors.push('城已被我军围困 +25%'); }
   const near = Object.values(s.armies).filter(a => topOf(s, a.faction) === topOf(s, f) && (a.location === node || shortestPath(a.location, node, false)?.length === 1)).reduce((n, a) => n + a.troops, 0);
   // 威慑随兵力之比渐增（至多 +25%）
-  if (near > city.garrison) { const r = Math.round(near / Math.max(1, city.garrison) * 10) / 10, b = Math.min(0.25, (r - 1) * 0.05); p += b; factors.push(`我军压境（兵力 ${r} 比 1）+${Math.round(b * 100)}%`); }
+  const ratio = near / Math.max(1, defendingTroops(s, node));
+  const pressure = pressureBonus(ratio);
+  if (pressure > 0) { p += pressure; factors.push(`我军压境（兵力 ${siegeRatioText(ratio)}）+${Math.round(pressure * 100)}%`); }
   if (city.minxin < 40) { p += 0.08; factors.push('城中人心离散 +8%'); }
   const mercy = s.flags['mercy_' + topOf(s, f)];
   if (typeof mercy === 'number' && s.turn - mercy < 12) { p += 0.08; factors.push('我军释归降卒，仁义之名在外 +8%'); }

@@ -22,6 +22,10 @@ export interface BattleSide {
   lanes: Lane[];
   stratagems: number;
   armies: string[];
+  /** 守城时须分别指挥、核算折损的在城军队，其余为本城驻军。 */
+  contingents?: { id: string; name: string; troops: number }[];
+  /** 攻城时城池实控者的手动处置权。 */
+  playerMayYield?: boolean;
   /** 守城一方是否含城中驻军 */
   garrison: boolean;
   startTroops: number;
@@ -40,6 +44,8 @@ export interface BattleState {
   kind: BattleKind;
   node: string;
   nodeName: string;
+  /** 两端均不能容纳交战双方时，记下路上遭遇的另一端。 */
+  roadTo?: string;
   terrain: Terrain;
   weather: Weather;
   /** 战斗历时（以三十息为一“合”计，只作记录） */
@@ -53,6 +59,9 @@ export interface BattleState {
   outcome?: Outcome;
   /** 守将被说降（献城） */
   surrendered?: boolean;
+  /** 守方主动处置城池；军心崩溃及攻方劝降不带此项。 */
+  cityDecision?: 'surrender' | 'abandon';
+  defenderLosses?: Record<string, number>;
   /** 攻城：上一战留下的各段城防与城门完好程度（0—1），本战从这里打起 */
   segs?: number[];
   gate?: number;
@@ -70,7 +79,7 @@ export function makeSide(p: Omit<BattleSide, 'lanes' | 'startTroops'> & { troops
   return { ...rest, lanes: split.map(n => ({ troops: n, morale, routed: false, withdrawn: false })), startTroops: t };
 }
 
-export function createBattle(p: { id: string; kind: BattleKind; node: string; nodeName: string; terrain: Terrain; weather: Weather; att: BattleSide; def: BattleSide; wall?: number; segs?: number[]; gate?: number; seed: number }): BattleState {
+export function createBattle(p: { id: string; kind: BattleKind; node: string; nodeName: string; roadTo?: string; terrain: Terrain; weather: Weather; att: BattleSide; def: BattleSide; wall?: number; segs?: number[]; gate?: number; seed: number }): BattleState {
   return { ...p, round: 0, wall: p.wall ?? 0, over: false };
 }
 

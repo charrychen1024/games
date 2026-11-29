@@ -36,6 +36,15 @@ describe('新攻城战：编成与战场', () => {
     expect(new Set(def.filter(u => u.seg !== undefined).map(u => u.seg)).size).toBe(SEGMENTS);
     expect(sim.segs.every(s => s.hp === 70)).toBe(true);
   });
+  it('小规模混编、纯火器与纯骑兵：各营人数都是正整数，加总等于参战人数', () => {
+    for (const [gun, cav] of [[0.15, 0.2], [0.8, 0.2], [1, 0], [0, 1], [0, 0]]) {
+      for (let n = 1; n <= 60; n++) {
+        const units = createSiege(siegeB(n, 100, 10, 7, { gun, cav })).units.filter(u => u.side === 'att');
+        expect(units.every(u => u.troops > 0 && Number.isInteger(u.troops))).toBe(true);
+        expect(units.reduce((sum, u) => sum + u.troops, 0)).toBe(n);
+      }
+    }
+  });
   it('同一战局、同一组命令，结果完全相同', () => {
     expect(JSON.stringify(run(siegeB(30000, 9000, 70, 3)).over)).toBe(JSON.stringify(run(siegeB(30000, 9000, 70, 3)).over));
     expect(run(siegeB(30000, 9000, 70, 3)).t).toBe(run(siegeB(30000, 9000, 70, 3)).t);

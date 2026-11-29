@@ -2,7 +2,7 @@
  * 遣使所求：结盟、停战、议和、借道、互市、离间；另有赠礼、绝盟、宣战。 */
 import { describe, it, expect } from 'vitest';
 import { createGame } from '../src/data/scenario1644';
-import { applyOrder, validateOrder, envoyScore, aimError, pactOn, pactKey, describeOrder } from '../src/core/orders';
+import { applyOrder, validateOrder, envoyScore, aimError, pactKey, passKey, passOn, describeOrder } from '../src/core/orders';
 import { armyRoute } from '../src/core/route';
 import { monthlyIncome } from '../src/core/economy';
 import { setStance, stance } from '../src/core/state';
@@ -32,11 +32,11 @@ describe('借道', () => {
     const far = Object.values(s.cities).find(c => c.controller === 'xi' && c.id === 'wuchang')!.id;
     s.cities.anqing.controller = 'xi'; s.cities.jiujiang.controller = 'xi';
     const before = armyRoute(s, 'hongguang', 'nanjing', far, false);
-    s.flags[pactKey('pass', 'hongguang', 'xi')] = s.turn + 12;
+    s.flags[passKey('xi', 'hongguang')] = s.turn + 12;   // 大西许弘光借道
     const after = armyRoute(s, 'hongguang', 'nanjing', far, false);
     expect(after).not.toBeNull();
     expect(before === null || after!.length <= before.length).toBe(true);
-    expect(pactOn(s, 'pass', 'xi', 'hongguang')).toBe(true);
+    expect(passOn(s, 'xi', 'hongguang')).toBe(true);
   });
 });
 

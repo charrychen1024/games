@@ -11,7 +11,7 @@ import { runEconomy, arriveConvoys } from './economy';
 import { aiOrders, aiFixSupply, aiPayArmies, aiDefections, aiRaiseArmies, aiAttrition, aiDiplomacy, aiSorties, aiMusters, aiOpportunism, aiConduct, aiEvacuate, aiDiscord, aiIntrigue, aiRegarrison } from './ai';
 import { dueEvents, fireEvent, choiceFor, applyChoice, type EventDef, type PendingChoice } from './events';
 import { EVENTS } from '../data/events';
-import { pruneLedger, topOf, report, citiesOf, armiesOf, nodeName, factionName } from './state';
+import { pruneLedger, treasuryOf, topOf, report, citiesOf, armiesOf, nodeName, factionName, commandsArmy } from './state';
 import { TOTAL_TURNS, dateLabel } from './calendar';
 import { VICTORY_AREAS, NODE } from '../data/geography';
 import { runTalent } from './talent';
@@ -21,7 +21,7 @@ import { governorDrift, aiAppoint, aiSeek, aiPrisoners } from './people';
 import { pendingSuccessions, successionOptions, applySuccession, autoSuccession, courtOf, transferCourt, polityOf } from './regime';
 
 export type Interrupt =
-  | { type: 'battle'; battle: BattleState; side: 'att' | 'def' }
+  | { type: 'battle'; state: GameState; battle: BattleState; side: 'att' | 'def' }
   | { type: 'choice'; choice: PendingChoice };
 export type Answer =
   | { type: 'battle'; result: BattleState; manual: boolean }
@@ -32,12 +32,8 @@ export interface MonthResult { state: GameState }
 export function playerSideOf(s: GameState, b: BattleState): 'att' | 'def' | null {
   // 本方的战斗，以及下属军镇奉玩家号令出征（号令后三个月内）的战斗，都由玩家指挥
   // 授权按交战当下的隶属复核：易帜、独立、分裂之后，旧号令作废
-  const led = (id: string) => {
-    const t = s.flags['commanded_' + id], a = s.armies[id];
-    return typeof t === 'number' && t >= 0 && s.turn - t <= 3 && !!a && s.factions[a.faction]?.overlord === s.player;
-  };
   const direct = (side: BattleState['att']) => side.faction === s.player || side.armies.some(id => s.armies[id]?.faction === s.player);
-  const vassal = (side: BattleState['att']) => side.armies.some(led);
+  const vassal = (side: BattleState['att']) => side.armies.some(id => commandsArmy(s, id));
   // 直属军队一方优先：倒戈部队来袭时，玩家指挥的是自己的守军
   if (direct(b.att)) return 'att';
   if (direct(b.def)) return 'def';
@@ -90,12 +86,13 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
 
   // 二、交涉：使者回报（对方开条件由玩家定夺）→ 各家来使（求和、议盟、招抚）→ 各家之间的外交动向
   for (const c of resolveMissions(s)) {
-    const cap = s.cities[s.factions[c.faction]?.capital];
-    const short = !cap || cap.silver < c.silver;
+    const cap = s.cities[treasuryOf(s, c.faction)];
+    const disabled = !treasuryOf(s, c.target) ? '对方已无治所，无从受银'
+      : !cap || cap.silver < c.silver ? `府库不足（现有 ${Math.round(cap?.silver ?? 0)} 两）` : undefined;
     const ans = yield { type: 'choice', choice: { eventId: 'counter', tone: 'court', title: `${s.factions[c.target]?.name ?? ''}开出条件`, text: c.text,
-      options: [{ label: `付银 ${c.silver} 两，议成`, desc: '从治所府库支付。', disabled: short ? `府库不足（现有 ${Math.round(cap?.silver ?? 0)} 两）` : undefined }, { label: '不允，作罢', desc: '和议不成，使者回来。' }] } };
+      options: [{ label: `付银 ${c.silver} 两，议成`, desc: '从治所府库支付。', disabled }, { label: '不允，作罢', desc: '和议不成，使者回来。' }] } };
     const idx = ans?.type === 'choice' ? ans.index : 1;
-    answerCounter(s, c, idx === 0 && !short);
+    answerCounter(s, c, idx === 0);
   }
   for (const o of proposalsFor(s)) {
     s.flags['dip_' + o.from] = s.turn;
@@ -125,7 +122,7 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
     const side = playerSideOf(s, b);
     let result: BattleState, manual = false;
     if (side) {
-      const ans = yield { type: 'battle', battle: b, side };
+      const ans = yield { type: 'battle', state: s, battle: b, side };
       if (ans?.type === 'battle') { result = ans.result; manual = ans.manual; } else result = autoResolve(b);
     } else result = autoResolve(b);
     applyBattle(s, result, manual);
@@ -140,9 +137,14 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
     const side = playerSideOf(s, b);
     let result: BattleState, manual = false;
     if (side) {
-      const ans = yield { type: 'battle', battle: b, side };
+      const ans = yield { type: 'battle', state: s, battle: b, side };
       if (ans?.type === 'battle') { result = ans.result; manual = ans.manual; } else result = autoResolve(b);
     } else result = autoResolve(b);
+    // 援军不能代城主交城。过期界面或其他指挥入口交来的越权决定按正常交战重算。
+    if (!result.over || (result.cityDecision && (side !== 'def' || s.cities[node].controller !== s.player))) {
+      result = autoResolve(b);
+      manual = false;
+    }
     // 临阵改为围而不攻：按围困令结算——不记战绩，各军改围，月末照常查断粮献城
     if (result.outcome === 'blockade') { for (const id of b.att.armies) { const a = s.armies[id]; if (a && a.order.kind === 'siege') a.order = { ...a.order, assault: false }; } blockaded.push(node); continue; }
     applyBattle(s, result, manual);

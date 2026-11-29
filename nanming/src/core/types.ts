@@ -293,6 +293,8 @@ export interface BattleRecord {
   kind: 'field' | 'siege' | 'naval';
   attacker: FactionId;
   defender: FactionId;
+  attackingFactions?: FactionId[];
+  defendingFactions?: FactionId[];
   winner: 'attacker' | 'defender';
   /** 野战、水战日暮相持（不分胜负；winner 只记谁守住阵地） */
   draw?: boolean;
@@ -303,7 +305,9 @@ export interface BattleRecord {
 }
 
 /* ---------- 在途钱粮 ---------- */
-export interface Convoy { id: string; faction: FactionId; from: NodeId; to: NodeId; grain: number; silver: number; troops?: number; pop?: number; sent: number; arrive: number; days: number; path: NodeId[] }
+export interface Convoy { id: string; faction: FactionId; from: NodeId; to: NodeId; grain: number; silver: number; troops?: number; pop?: number; sent: number; arrive: number; days: number; path: NodeId[];
+  /** 上次结算停留的节点、进入下一段的日数及月份；旧档按原路径已走的天数恢复。 */
+  cursor?: { node: NodeId; progress: number; turn: number } }
 
 /* ---------- 局势 ---------- */
 export interface GameState {

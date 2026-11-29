@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { createBattle, makeSide, autoResolve } from '../src/core/battle';
 import { nightChance } from '../src/core/field';
-import { takeCaptives } from '../src/core/military';
+import { takeCaptives, applyBattle, buildSiegeBattle, updateSieges } from '../src/core/military';
 import { persuadeChance, applyOrder } from '../src/core/orders';
 import { createGame } from '../src/data/scenario1644';
 
@@ -51,6 +51,35 @@ describe('降卒', () => {
     expect(p1.factors.join()).toMatch(/仁义/);
     expect(p1.p).toBeGreaterThanOrEqual(p0);
   });
+  it('攻破登州时，同势力另一支待命或围困的军队不改变留守、降卒与军心', () => {
+    function attack(other: 'away' | 'hold' | 'blockade', policy?: 'absorb' | 'release') {
+      const s = createGame('zheng', 7919);
+      const attacker = s.armies.a_zzl, fleet = s.armies.a_zhk;
+      attacker.location = 'dengzhou';
+      attacker.order = { kind: 'siege', target: 'dengzhou', assault: true };
+      attacker.captives = policy;
+      fleet.troops = 40000;
+      fleet.captives = 'absorb';
+      const morale = fleet.morale;
+      if (other !== 'away') fleet.location = 'dengzhou';
+      fleet.order = other === 'blockade' ? { kind: 'siege', target: 'dengzhou', assault: false } : { kind: 'hold' };
+      updateSieges(s);
+      const b = buildSiegeBattle(s, 'dengzhou')!;
+      expect(b.att.armies).toEqual([attacker.id]);
+      b.winner = 'att'; b.outcome = 'breach'; b.over = true;
+      applyBattle(s, b, false);
+      expect(fleet.troops).toBe(40000);
+      expect(fleet.morale).toBe(morale);
+      return { captured: s.reports.find(r => r.act === 'breach')!.spoils!.troops, troops: attacker.troops, morale: attacker.morale, garrison: s.cities.dengzhou.garrison };
+    }
+    const normal = attack('away');
+    expect(normal.captured).toBeGreaterThan(0);
+    expect(attack('hold')).toEqual(normal);
+    expect(attack('blockade')).toEqual(normal);
+    expect(attack('hold', 'release').captured).toBe(0);
+    expect(attack('hold', 'absorb').captured).toBeGreaterThan(normal.captured);
+  });
+
   it('常例：野战不收', () => {
     const s = createGame('hongguang', 1);
     const a = Object.values(s.armies).find(x => x.faction === 'hongguang')!;

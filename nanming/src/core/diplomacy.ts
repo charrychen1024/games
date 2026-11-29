@@ -7,8 +7,8 @@ import { rngFor } from './rng';
 import { capture, defectFaction } from './military';
 import { courtOf } from './regime';
 import { distanceKm, NODE, neighbors } from '../data/geography';
-import { pactKey, pactOn, PACT_MONTHS } from './orders';
-import { armyRoute } from './route';
+import { pactKey, pactOn, PACT_MONTHS, passKey, passOn } from './orders';
+import { armyRoute, grantPassage } from './route';
 
 export type OfferKind = 'truce_ask' | 'alliance_offer' | 'summon' | 'tribute_demand' | 'goodwill' | 'passage_ask' | 'gift_in';
 export interface Offer {
@@ -103,7 +103,7 @@ export function proposalsFor(s: GameState, all = false): Offer[] {
     }
     // 求和：战事不利、主将不甚好战
     if (war && fS < pS * 0.7 && hawk < 60 && (all || force || roll < 0.5)) {
-      const silver = Math.round(Math.min(capSilver(s, F) * 0.3, 50000) / 1000) * 1000;
+      const silver = treasuryOf(s, P) ? Math.round(Math.min(capSilver(s, F) * 0.3, 50000) / 1000) * 1000 : 0;
       const city = citiesOf(s, F).length >= 2 ? cedable(s, F, P) : undefined;
       const odds = clamp(0.2 + (1 - fS / (pS * 0.7)) * 0.5 + (50 - hawk) / 200, 0.1, 0.8);
       out.push({ kind: 'truce_ask', from: F, silver, city, odds, title: `${factionName(s, F)}来使求和`,
@@ -111,14 +111,14 @@ export function proposalsFor(s: GameState, all = false): Offer[] {
         options: [
           { label: `准和${silver ? `，受犒银 ${silver} 两` : ''}`, desc: '两家停战一年，到期复为交战。' },
           city ? { label: `索要${nodeName(city)}为和议之条件`, desc: `成算约 ${Math.round(odds * 100)}%：成则得${nodeName(city)}并停战一年；不成则使者愤然而去，两家照旧交兵、对方更恨。` }
-            : { label: '索要加倍犒银', desc: `成算约 ${Math.round(odds * 100)}%：成则得银加倍并停战；不成则照旧交兵。` },
+            : { label: '索要加倍犒银', desc: `成算约 ${Math.round(odds * 100)}%：成则得银 ${Math.max(10000, silver * 2)} 两并停战；不成则照旧交兵。`, disabled: !treasuryOf(s, P) || capSilver(s, F) < Math.max(10000, silver * 2) ? '双方府库无法交割' : undefined },
           { label: '拒绝来使', desc: '两家照旧交兵。' },
         ] });
       continue;
     }
     const st = stance(s, F, P);
     // 强邻索饷：不交兵而兵力远胜、主将好战，遣使要银
-    if (st === 'neutral' && fS > pS * 1.5 && hawk >= 30 && (all || force || roll < 0.25)) {
+    if (st === 'neutral' && treasuryOf(s, F) && fS > pS * 1.5 && hawk >= 30 && (all || force || roll < 0.25)) {
       const silver = Math.round(Math.max(10000, Math.min(capSilver(s, P) * 0.15, 60000)) / 1000) * 1000;
       const odds = clamp(0.35 + (60 - hawk) / 150, 0.15, 0.65);
       out.push({ kind: 'tribute_demand', from: F, silver, odds, title: `${factionName(s, F)}遣使索饷`,
@@ -131,23 +131,23 @@ export function proposalsFor(s: GameState, all = false): Offer[] {
       continue;
     }
     // 借道：邻家要去打它的敌人，路要经过本方之城（或经本方之城近得多），遣使来借，献银为谢
-    if ((st === 'neutral' || st === 'truce') && !pactOn(s, 'pass', F, P) && (all || force || roll < 0.5)) {
+    if ((st === 'neutral' || st === 'truce') && !passOn(s, P, F) && (all || force || roll < 0.5)) {
       const foeCity = passageNeed(s, F, P);
       if (foeCity) {
-        const silver = Math.round(Math.min(capSilver(s, F) * 0.1, 20000) / 1000) * 1000;
+        const silver = treasuryOf(s, P) ? Math.round(Math.min(capSilver(s, F) * 0.1, 20000) / 1000) * 1000 : 0;
         const odds = clamp(0.4 + (50 - hawk) / 150, 0.2, 0.7);
         out.push({ kind: 'passage_ask', from: F, silver, city: foeCity, odds, title: `${factionName(s, F)}遣使借道`,
           text: `${factionName(s, F)}欲攻${nodeName(foeCity)}，路经贵方城池，${leaderName(s, F)}遣使借道一年${silver ? `，献银 ${silver} 两为谢` : ''}。`,
           options: [
             { label: `允借${silver ? `，受银 ${silver} 两` : ''}`, desc: '一年之内其军可经本方之城行军运粮（也须防其假道伐虢）。' },
-            { label: '索要重酬', desc: `成算约 ${Math.round(odds * 100)}%：成则得银加倍并借道；不成则使者而去。` },
+            { label: '索要重酬', desc: `成算约 ${Math.round(odds * 100)}%：成则得银 ${Math.max(10000, silver * 2)} 两并借道；不成则使者而去。`, disabled: !treasuryOf(s, P) || capSilver(s, F) < Math.max(10000, silver * 2) ? '双方府库无法交割' : undefined },
             { label: '拒绝', desc: '闭关不纳；对方或绕路，或心生怨望。' },
           ] });
         continue;
       }
     }
     // 献礼：弱邻畏我兵威，遣使送银结好
-    if (st !== 'war' && st !== 'alliance' && pS > fS * 2 && hawk < 40 && capSilver(s, F) > 20000 && !pactOn(s, 'goodwill', F, P) && (all || force || roll < 0.3)) {
+    if (st !== 'war' && st !== 'alliance' && pS > fS * 2 && hawk < 40 && capSilver(s, F) > 20000 && treasuryOf(s, F) && treasuryOf(s, P) && !pactOn(s, 'goodwill', F, P) && (all || force || roll < 0.3)) {
       const silver = Math.round(Math.min(capSilver(s, F) * 0.08, 20000) / 1000) * 1000;
       out.push({ kind: 'gift_in', from: F, silver, title: `${factionName(s, F)}遣使献礼`,
         text: `${factionName(s, F)}畏贵方兵威，${leaderName(s, F)}遣使献银 ${silver} 两，愿永结和好。`,
@@ -187,6 +187,18 @@ export function proposalsFor(s: GameState, all = false): Offer[] {
   return out.sort((a, b) => pri[a.kind] - pri[b.kind]).slice(0, 1);
 }
 
+/** 有偿外交按商定的整笔金额交割，两家府库及付款能力在答复时复核。 */
+function payTreaty(s: GameState, from: string, to: string, silver: number, outText: string, inText: string, ref: string): string | null {
+  if (!Number.isSafeInteger(silver) || silver <= 0) return '约定银数无效';
+  const source = treasuryOf(s, from), target = treasuryOf(s, to);
+  if (!source || !target) return `${factionName(s, source ? to : from)}已无府库`;
+  if (s.cities[source].silver < silver) return `${factionName(s, from)}府库不足 ${silver} 两`;
+  const src = { kind: 'diplomacy' as const, ref };
+  bump(s, source, 'silver', -silver, outText, src);
+  bump(s, target, 'silver', silver, inText, src);
+  return null;
+}
+
 /** 玩家对来使的答复。返回一句结果，并记入月报 */
 export function applyOffer(s: GameState, o: Offer, idx: number): string {
   const P = s.player, F = o.from;
@@ -194,24 +206,29 @@ export function applyOffer(s: GameState, o: Offer, idx: number): string {
   const rng = rngFor(s.seed, 'dipans', s.turn, F);
   let text = '', ok = true;
   const cap = treasuryOf(s, P);
-  /** 银两由 from 府库转入 to 府库：实付多少，对方就收多少 */
-  const transfer = (from: string, to: string, v: number, outText: string, inText: string, ref: string) => {
-    if (!from || !s.cities[from] || !to || !s.cities[to]) return 0;   // 付款或收款一方已无府库：不付（2026-11-28 第三轮审查：银两凭空消失）
-    const paid = -bump(s, from, 'silver', -v, outText, { kind: 'diplomacy', ref });
-    if (paid > 0 && to && s.cities[to]) bump(s, to, 'silver', paid, inText, { kind: 'diplomacy', ref });
-    return paid;
+  const pay = (from: string, to: string, silver: number, outText: string, inText: string, ref: string) => {
+    const error = payTreaty(s, from, to, silver, outText, inText, ref);
+    if (error) { ok = false; text = `${error}，未交银，此约作罢。`; }
+    return !error;
   };
   switch (o.kind) {
     case 'truce_ask':
       if (idx === 0) {
+        if (o.silver && !pay(F, P, o.silver, `向${factionName(s, P)}求和献犒`, `${factionName(s, F)}求和献犒`, 'truce:' + F)) break;
         setStance(s, P, F, 'truce', s.turn + 12);
-        if (o.silver) transfer(treasuryOf(s, F), cap, o.silver, `向${factionName(s, P)}求和献犒`, `${factionName(s, F)}求和献犒`, 'truce:' + F);
         text = `准${factionName(s, F)}求和，两家停战一年${o.silver ? `，受犒银 ${o.silver} 两` : ''}。`;
       } else if (idx === 1) {
         if (rng.next() < (o.odds ?? 0.3)) {
+          if (o.city) {
+            if (s.cities[o.city]?.controller !== F) { ok = false; text = `${nodeName(o.city)}已易主，不能割让，和议作罢。`; break; }
+            capture(s, o.city, P, '归附');
+            text = `${factionName(s, F)}割${nodeName(o.city)}求和，两家停战一年。`;
+          } else {
+            const silver = Math.max(10000, (o.silver ?? 0) * 2);
+            if (!pay(F, P, silver, `向${factionName(s, P)}求和献犒`, `${factionName(s, F)}求和献犒`, 'truce:' + F)) break;
+            text = `${factionName(s, F)}加倍献犒 ${silver} 两求和，两家停战一年。`;
+          }
           setStance(s, P, F, 'truce', s.turn + 12);
-          if (o.city && s.cities[o.city]?.controller === F) { capture(s, o.city, P, '归附'); text = `${factionName(s, F)}割${nodeName(o.city)}求和，两家停战一年。`; }
-          else { const v = transfer(treasuryOf(s, F), cap, (o.silver ?? 10000) * 2, `向${factionName(s, P)}求和献犒`, `${factionName(s, F)}求和献犒`, 'truce:' + F); text = `${factionName(s, F)}加倍献犒 ${v} 两求和，两家停战一年。`; }
         } else {
           ok = false;
           adjustAtt(s, s.factions[F].leader, 'hawk', 10, `${factionName(s, P)}索要过甚`);
@@ -234,11 +251,14 @@ export function applyOffer(s: GameState, o: Offer, idx: number): string {
       }
       break;
     case 'tribute_demand': {
-      const pay = (v: number) => { transfer(cap, treasuryOf(s, F), v, `${factionName(s, F)}索饷`, `${factionName(s, P)}所纳`, 'tribute:' + F); };
+      const silver = idx === 1 ? Math.round((o.silver ?? 0) / 2) : o.silver ?? 0;
       const war = () => { setStance(s, P, F, 'war'); };
-      if (idx === 0 && capSilver(s, P) >= (o.silver ?? 0)) { pay(o.silver ?? 0); setStance(s, P, F, 'truce', s.turn + 12); text = `纳银 ${o.silver} 两，与${factionName(s, F)}停战一年。`; }
-      else if (idx === 1 && capSilver(s, P) >= (o.silver ?? 0) / 2) {
-        if (rng.next() < (o.odds ?? 0.4)) { pay(Math.round((o.silver ?? 0) / 2)); setStance(s, P, F, 'truce', s.turn + 12); text = `讨价还价，只纳银 ${Math.round((o.silver ?? 0) / 2)} 两，与${factionName(s, F)}停战一年。`; }
+      if (idx === 0 || idx === 1) {
+        if (idx === 0 || rng.next() < (o.odds ?? 0.4)) {
+          if (!pay(P, F, silver, `${factionName(s, F)}索饷`, `${factionName(s, P)}所纳`, 'tribute:' + F)) break;
+          setStance(s, P, F, 'truce', s.turn + 12);
+          text = `${idx === 1 ? '讨价还价，只' : ''}纳银 ${silver} 两，与${factionName(s, F)}停战一年。`;
+        }
         else if (rng.next() < 0.8) { ok = false; war(); text = `${leaderName(s, F)}嫌少，拂袖而去，两家开战。`; }
         else { ok = false; text = `${leaderName(s, F)}嫌少，使者悻悻而去。`; }
       } else if (rng.next() < 0.6) { ok = false; war(); text = `拒绝${factionName(s, F)}索饷，${leaderName(s, F)}起兵来攻。`; }
@@ -253,18 +273,19 @@ export function applyOffer(s: GameState, o: Offer, idx: number): string {
       } else { ok = false; text = `婉拒${factionName(s, F)}通好之约。`; }
       break;
     case 'passage_ask':
-      if (idx === 0) {
-        s.flags[pactKey('pass', P, F)] = s.turn + PACT_MONTHS;
-        if (o.silver) transfer(treasuryOf(s, F), cap, o.silver, `向${factionName(s, P)}借道之谢`, `${factionName(s, F)}借道之谢`, 'pass:' + F);
-        text = `允${factionName(s, F)}借道一年${o.silver ? `，受银 ${o.silver} 两` : ''}。`;
-      } else if (idx === 1) {
-        if (rng.next() < (o.odds ?? 0.4)) { s.flags[pactKey('pass', P, F)] = s.turn + PACT_MONTHS; const v = transfer(treasuryOf(s, F), cap, Math.max(10000, (o.silver ?? 5000) * 2), `向${factionName(s, P)}借道之谢`, `${factionName(s, F)}借道之谢`, 'pass:' + F); text = `${factionName(s, F)}加倍酬谢 ${v} 两，借道一年。`; }
-        else { ok = false; adjustAtt(s, s.factions[F].leader, 'hawk', 5, '借道不成'); text = `${leaderName(s, F)}嫌所索过多，使者而去。`; }
+      if (idx === 0 || idx === 1) {
+        if (idx === 1 && rng.next() >= (o.odds ?? 0.4)) {
+          ok = false; adjustAtt(s, s.factions[F].leader, 'hawk', 5, '借道不成'); text = `${leaderName(s, F)}嫌所索过多，使者而去。`; break;
+        }
+        const silver = idx === 1 ? Math.max(10000, (o.silver ?? 0) * 2) : o.silver ?? 0;
+        if (silver && !pay(F, P, silver, `向${factionName(s, P)}借道之谢`, `${factionName(s, F)}借道之谢`, 'pass:' + F)) break;
+        grantPassage(s, P, F, s.turn + PACT_MONTHS);
+        text = `允${factionName(s, F)}借道一年${silver ? `，受银 ${silver} 两` : ''}。`;
       } else { ok = false; s.flags[`deny_${P}_${F}`] = s.turn + PACT_MONTHS; adjustAtt(s, s.factions[F].leader, 'hawk', 5, '借道被拒'); text = `闭关不纳${factionName(s, F)}之军（一年之内本方之城不许其过境）。`; }
       break;
     case 'gift_in':
       if (idx <= 1) {
-        transfer(treasuryOf(s, F), cap, o.silver ?? 0, `向${factionName(s, P)}献礼`, `${factionName(s, F)}献礼`, 'gift:' + F);
+        if (!pay(F, P, o.silver ?? 0, `向${factionName(s, P)}献礼`, `${factionName(s, F)}献礼`, 'gift:' + F)) break;
         if (idx === 0) { setStance(s, P, F, 'truce', s.turn + 12); text = `受${factionName(s, F)}献银 ${o.silver} 两，约互不相犯一年。`; }
         else { adjustAtt(s, s.factions[F].leader, 'hawk', 5, '献礼而不得约'); text = `受${factionName(s, F)}献银 ${o.silver} 两，不许立约。`; }
       } else { ok = false; text = `却${factionName(s, F)}之礼。`; }
@@ -371,7 +392,7 @@ export function passageNeed(s: GameState, F: string, P: string): string | undefi
   const cap = s.factions[F]?.capital;
   if (!cap || !s.cities[cap]) return undefined;
   const foes = Object.values(s.cities).filter(c => hostile(s, F, c.controller) && topOf(s, c.controller) !== topOf(s, P));
-  const key = pactKey('pass', F, P);
+  const key = passKey(P, F);
   const len = (p: string[] | null) => p ? p.length : 99;
   let best: { id: string; d: number } | undefined;
   for (const c of foes.sort((a, b) => distanceKm(NODE[a.id], NODE[cap]) - distanceKm(NODE[b.id], NODE[cap])).slice(0, 4)) {
@@ -406,12 +427,9 @@ export function aiCommerceAndGifts(s: GameState) {
     }
     const [weak, strong] = sa < sb ? [A, B] : [B, A];
     if (st !== 'alliance' && Math.max(sa, sb) >= Math.min(sa, sb) * 2 && hawkOf(s, strong) >= 30 && capSilver(s, weak) > 30000 && !pactOn(s, 'goodwill', weak, strong) && rng.next() < 0.2) {
+      const paid = Math.round(Math.min(capSilver(s, weak) * 0.1, 30000) / 1000) * 1000;
+      if (payTreaty(s, weak, strong, paid, `向${factionName(s, strong)}献礼`, `${factionName(s, weak)}献礼`, key)) continue;
       s.flags[key] = s.turn; n++;
-      const v = Math.round(Math.min(capSilver(s, weak) * 0.1, 30000) / 1000) * 1000;
-      const wt = treasuryOf(s, weak), st2 = treasuryOf(s, strong);
-      if (!wt) continue;
-      const paid = -bump(s, wt, 'silver', -v, `向${factionName(s, strong)}献礼`, { kind: 'diplomacy', ref: key });
-      if (paid > 0 && st2) bump(s, st2, 'silver', paid, `${factionName(s, weak)}献礼`, { kind: 'diplomacy', ref: key });
       s.flags[pactKey('goodwill', weak, strong)] = s.turn + PACT_MONTHS;
       const truce = st === 'war' && rng.next() < 0.3;
       if (truce) setStance(s, weak, strong, 'truce', s.turn + 6);

@@ -6,7 +6,7 @@
  * 纯逻辑：同一战局、同一组命令，结果完全相同（随机数只来自种子）。 */
 import type { BattleState, BattleSide } from './battle';
 import { makeRng, type Rng } from './rng';
-import { tongPower, tongPoise } from './field';
+import { tongPower, tongPoise, autoPick } from './field';
 
 export const SEGMENTS = 5;
 export const GATE_SEG = Math.floor(SEGMENTS / 2);
@@ -32,6 +32,7 @@ export type SOrder =
   | { t: 'sortie' };                // 守：开门出击
 export interface SUnit {
   id: string; side: 'att' | 'def'; kind: UKind; name: string;
+  army?: string;
   troops: number; start: number; morale: number; stamina: number;
   x: number; y: number; order: SOrder; state: UState; seg?: number;
   /** 这一步受了多少伤（画面飘字用） */
@@ -78,40 +79,52 @@ export function createSiege(b: BattleState): SiegeSim {
   const units: SUnit[] = [];
   const mk = (side: 'att' | 'def', kind: UKind, name: string, troops: number, x: number, y: number, order: SOrder, state: UState, seg?: number, morale = side === 'att' ? mA : mD): SUnit =>
     ({ id: `${side}${units.length}`, side, kind, name, troops, start: troops, morale, stamina: 100, x, y, order, state, seg, hit: 0, engaged: false });
-  // 攻方：炮营（火器多才有）、火器营、骑营、步营二至三
+  // 先从总人数拆出火器、骑兵，再从火器中分炮手；每一层只分已有的人。
   const mix = b.att.mix;
-  const parts: { kind: UKind; name: string; share: number }[] = [];
-  // 炮营之比随火器之比连续增长（火器六分以上起设，十四分以上为火器之四成五），不在某一比例上一下分出（2026-11-28 第三轮审查：联军多一人跨过炮营门槛，胜场 91→65）
-  const artShare = mix.gun * 0.45 * Math.max(0, Math.min(1, (mix.gun - 0.06) / 0.08));
-  if (artShare * totA >= 50) parts.push({ kind: 'art', name: '炮营', share: artShare });
-  const gunShare = mix.gun - (artShare * totA >= 50 ? artShare : 0);
-  if (gunShare * totA >= 50) parts.push({ kind: 'gun', name: mix.gun >= 0.12 ? '火器营' : '弓铳营', share: gunShare });
-  // 骑营按人数设（百人以上）
-  if (mix.cav * totA >= 100) parts.push({ kind: 'cav', name: '骑营', share: mix.cav });
-  const infShare = 1 - parts.reduce((n, p) => n + p.share, 0);
-  // 步营：二百人以上分两营、六百人以上即分三营（撞门、两路攀城）——除极小之仗外营数一样，免得多一人便多一路攻势（2026-11-28 审查、复核）
-  const nInf = totA * infShare > 600 ? 3 : totA * infShare > 200 ? 2 : 1;
-  const infNames = ['前营', '左营', '右营'];
-  for (let k = 0; k < nInf; k++) parts.push({ kind: 'inf', name: infNames[k], share: infShare / nInf });
-  let left = totA;
-  parts.forEach((p, i) => {
-    const n = i === parts.length - 1 ? left : Math.max(0, Math.round(totA * p.share));
-    left -= n;
-    if (n <= 0) return;
-    const pos = p.kind === 'art' ? [620, 790] : p.kind === 'gun' ? [380, 740] : p.kind === 'cav' ? [rng.next() < 0.5 ? 250 : 750, 800] : [[500, 650], [320, 680], [680, 680]][infNames.indexOf(p.name)];
-    units.push(mk('att', p.kind, p.name, n, pos[0], pos[1], { t: 'hold' }, 'idle'));
-  });
+  const gunTotal = Math.round(totA * mix.gun);
+  const artillery = Math.round(gunTotal * 0.45 * clamp((mix.gun - 0.06) / 0.08, 0, 1));
+  const cavalry = Math.min(totA - gunTotal, Math.round(totA * mix.cav));
+  const infantry = totA - gunTotal - cavalry;
+  const add = (kind: UKind, name: string, n: number, x: number, y: number) => {
+    if (n > 0) units.push(mk('att', kind, name, n, x, y, { t: 'hold' }, 'idle'));
+  };
+  add('art', '炮营', artillery, 620, 790);
+  add('gun', mix.gun >= 0.12 ? '火器营' : '弓铳营', gunTotal - artillery, 380, 740);
+  if (cavalry) add('cav', '骑营', cavalry, rng.next() < 0.5 ? 250 : 750, 800);
+  // 每满一人即可分守一路，最多三营。余数逐营分配，各营至多差一人。
+  const infNames = ['前营', '左营', '右营'], infX = [500, 320, 680];
+  const nInf = Math.min(3, infantry);
+  for (let k = 0; k < nInf; k++) {
+    const n = Math.floor(infantry / nInf) + Number(k < infantry % nInf);
+    add('inf', infNames[k], n, infX[k], k === 0 ? 650 : 680);
+  }
   // 守方：七成五分守各段（城门一段加厚），其余在城内作预备
   const w = Array.from({ length: SEGMENTS }, (_, i) => (i === GATE_SEG ? 1.5 : 1));
   const ws = w.reduce((a, x) => a + x, 0);
   const onWall = Math.round(totD * 0.75);
-  let dl = totD;
-  for (let i = 0; i < SEGMENTS; i++) {
-    const n = Math.round(onWall * w[i] / ws);
-    dl -= n;
-    units.push(mk('def', b.def.mix.gun > 0.1 ? 'gun' : 'inf', `${['左', '左次', '城门', '右次', '右'][i] ?? i}段守军`, n, segX(i), WALL_Y, { t: 'man', seg: i }, 'wall', i));
+  const field = b.def.contingents ?? [];
+  const sources = [
+    { id: '', name: '', troops: totD - field.reduce((n, a) => n + a.troops, 0) },
+    ...field.map(a => ({ ...a })),
+  ].filter(a => a.troops > 0);
+  let assigned = 0, weight = 0, source = 0;
+  for (let i = 0; i <= SEGMENTS; i++) {
+    const reserve = i === SEGMENTS;
+    weight += w[i] ?? 0;
+    const upto = reserve ? totD : Math.round(onWall * weight / ws);
+    const post = reserve ? '城内预备' : `${['左', '左次', '城门', '右次', '右'][i]}段守军`;
+    while (assigned < upto) {
+      const a = sources[source];
+      const n = Math.min(upto - assigned, a.troops);
+      const u = mk('def', !reserve && b.def.mix.gun > 0.1 ? 'gun' : 'inf', a.name ? `${a.name}·${post}` : post, n,
+        reserve ? 500 : segX(i), reserve ? INSIDE_Y : WALL_Y, reserve ? { t: 'reserve' } : { t: 'man', seg: i }, reserve ? 'inside' : 'wall', reserve ? undefined : i);
+      if (a.id) u.army = a.id;
+      units.push(u);
+      assigned += n;
+      a.troops -= n;
+      if (!a.troops) source++;
+    }
   }
-  units.push(mk('def', 'inf', '城内预备', dl, 500, INSIDE_Y, { t: 'reserve' }, 'inside'));
   const wall = clamp(b.wall, 5, 100);
   const sim: SiegeSim = {
     t: 0, seed: b.seed, units,
@@ -123,6 +136,7 @@ export function createSiege(b: BattleState): SiegeSim {
     weather: b.weather, flags: { work: clamp(Math.sqrt(10000 / Math.max(1, totD)), 0.8, 3) }, drum: { att: 0, def: 0, cdAtt: 0, cdDef: 0 },
   };
   const lr = makeRng(b.seed ^ 0x3c11);
+  if (b.def.playerMayYield === false) sim.flags.noDispose = 1;
   const fortune = { att: 0.85 + lr.next() * 0.3, def: 0.85 + lr.next() * 0.3 };
   for (const u of units) { u.poise = tongPoise(b[u.side].tong); u.luck = fortune[u.side] * (0.94 + lr.next() * 0.12); }
   (sim.def as { mou?: number }).mou = b.def.mou; (sim.att as { mou?: number }).mou = b.att.mou;
@@ -160,7 +174,8 @@ export function legal(u: SUnit, o: SOrder): boolean {
 }
 /** 守方大计：开城投降，或弃城突围（守军退走，交战中的营伍折损一成五） */
 export function defDecision(sim: SiegeSim, d: 'surrender' | 'abandon') {
-  if (sim.over) return;
+  if (sim.over || sim.flags.noDispose) return;
+  sim.flags.cityDecision = 1;
   if (d === 'surrender') { end(sim, 'att', 'surrender', `${sim.def.commanderName}开城出降。`); return; }
   for (const u of sim.units) if (u.side === 'def' && u.troops >= 1 && u.state !== 'gone') { if (u.engaged || u.state === 'sortie') u.troops *= 0.85; u.state = 'gone'; }
   end(sim, 'att', 'abandon', `${sim.def.commanderName}弃城突围，率残部退走。`);
@@ -508,10 +523,12 @@ function stalled(sim: SiegeSim) {
   const left = sim.units.filter(u => u.side === 'att' && u.state !== 'gone').reduce((n, u) => n + Math.max(0, u.troops), 0);
   return sim.t > 90 && left < sim.att.start * 0.78 && sim.gate.hp > sim.gate.max * 0.3 && !openings(sim).length;
 }
-export function aiCommands(sim: SiegeSim, side: 'att' | 'def', opts: { eager?: boolean } = {}): SCommand[] {
+export function aiCommands(sim: SiegeSim, side: 'att' | 'def', opts: { eager?: boolean; mayOrder?: (u: SUnit) => boolean } = {}): SCommand[] {
   const cmds: SCommand[] = [];
   const set = (u: SUnit, o: SOrder) => { if (JSON.stringify(u.order) !== JSON.stringify(o)) { cmds.push({ unit: u.id, side, order: o }); command(sim, { unit: u.id, side, order: o }); } };
-  const mine = sim.units.filter(u => u.side === side && active(u));
+  const all = sim.units.filter(u => u.side === side && active(u));
+  const mine = opts.mayOrder ? all.filter(opts.mayOrder) : all;
+  if (!mine.length) return cmds;
   if (side === 'att') {
     const sa = armyStrength(sim, 'att'), sd = armyStrength(sim, 'def');
     // 大势已去，或顿兵过久而仍无缺口：鸣金。兵力不及守军七成者也要先试攻一阵（四十五秒）再收兵，不会一照面就走
@@ -558,7 +575,7 @@ export function aiCommands(sim: SiegeSim, side: 'att' | 'def', opts: { eager?: b
     const attIn = att.filter(a => a.state === 'inside' || a.state === 'wall');
     const worst = threat.indexOf(Math.max(...threat));
     // 各段缺口 = 来敌所需 − 现有守军；城段空虚而敌在近处，最急
-    const guard = (s: number) => mine.filter(u => (u.order.t === 'man' || u.order.t === 'repair') && u.order.seg === s).reduce((n, u) => n + u.troops, 0);
+    const guard = (s: number) => all.filter(u => (u.order.t === 'man' || u.order.t === 'repair') && u.order.seg === s).reduce((n, u) => n + u.troops, 0);
     const near = (s: number) => att.filter(a => Math.abs(a.x - segX(s)) < 260 && a.y < 420 && a.state !== 'inside').reduce((n, a) => n + a.troops, 0);
     const need = Array.from({ length: SEGMENTS }, (_, s) => Math.max(800, threat[s] * 0.22 + near(s) * 0.12) - guard(s));
     const neediest = need.indexOf(Math.max(...need));
@@ -610,8 +627,14 @@ export function runSiege(b: BattleState, opts: { maxT?: number; dt?: number } = 
     for (const sd of ['att', 'def'] as const) if (!sim.over) autoMomentS(sim, sd);
   }
   // 安全阀（正常不会到）：攻方粮尽自退
-  if (!sim.over) { for (const u of sim.units) if (u.side === 'att' && active(u)) u.state = 'gone'; end(sim, 'def', 'retreat', `${sim.att.name}粮尽，收兵回营，城未克。`); }
+  if (!sim.over) endSiegeAtLimit(sim);
   return sim;
+}
+
+export function endSiegeAtLimit(sim: SiegeSim) {
+  if (sim.over) return;
+  for (const u of sim.units) if (u.side === 'att' && active(u)) u.state = 'gone';
+  end(sim, 'def', 'retreat', `${sim.att.name}粮尽，收兵回营，城未克。`);
 }
 
 /** 结果折回旧的战局格式，供战役层写回伤亡、城防、得失 */
@@ -629,11 +652,27 @@ export function toBattleResult(b: BattleState, sim: SiegeSim): BattleState {
     if (sum !== surv) side.lanes[1].troops += surv - sum;
   };
   fold('att', r.att); fold('def', r.def);
+  if (b.def.contingents) {
+    const survivors = new Map<string, number>();
+    for (const u of sim.units) if (u.side === 'def') {
+      const id = u.army ?? '';
+      survivors.set(id, (survivors.get(id) ?? 0) + Math.max(0, u.troops));
+    }
+    // 按累计余兵取整，保证分军伤亡之和与战报相同，尾数不扣到零驻军上。
+    let total = survivors.get('') ?? 0;
+    r.defenderLosses = {};
+    for (const a of b.def.contingents) {
+      const prev = Math.round(total);
+      total += survivors.get(a.id) ?? 0;
+      r.defenderLosses[a.id] = a.troops - (Math.round(total) - prev);
+    }
+  }
   const avg = sim.segs.reduce((n, s) => n + Math.max(0, s.hp), 0) / SEGMENTS;
   r.wall = Math.round(Math.max(0, Math.min(100, avg - (sim.gate.hp <= 0 ? 5 : 0))) * 10) / 10;
-  r.over = true;
+  r.over = !!sim.over;
   r.winner = sim.over?.winner ?? 'def';
   r.outcome = sim.over?.outcome === 'collapse' ? 'surrender' : sim.over?.outcome ?? 'held';
+  if (sim.flags.cityDecision && (r.outcome === 'surrender' || r.outcome === 'abandon')) r.cityDecision = r.outcome;
   if (r.outcome === 'surrender') r.surrendered = true;
   r.round = Math.max(1, Math.round(sim.t / 30));
   // 各段城防、城门完好程度留给下一战（同一场围城）
@@ -643,27 +682,32 @@ export function toBattleResult(b: BattleState, sim: SiegeSim): BattleState {
 }
 
 /** 某一方若逢攻守城战机，由部将按同一规矩自择并施行 */
-export function autoMomentS(sim: SiegeSim, side: 'att' | 'def'): { m: SMoment; k: number; r: { ok: boolean; text: string } | void } | null {
-  const m = momentS(sim, side);
+export function autoMomentS(sim: SiegeSim, side: 'att' | 'def', mayOrder?: (u: SUnit) => boolean): { m: SMoment; k: number; r: { ok: boolean; text: string } | void } | null {
+  const m = momentS(sim, side, mayOrder);
   if (!m) return null;
   const k = autoPickS(m.options);
+  if (k < 0) return null;
   return { m, k, r: m.options[k].apply(sim) };
 }
-const autoPickS = (opts: { odds?: number }[]) => { const risky = opts.map((o, i) => ({ i, p: o.odds ?? 1 })).filter(x => x.p < 1).sort((a, b) => b.p - a.p)[0]; const safe = opts.findIndex(o => (o.odds ?? 1) >= 1); return risky && (risky.p >= 0.5 || safe < 0) ? risky.i : Math.max(0, safe); };
+// 部将代选：不替城主弃城、出降（这类处置只由城主亲定）
+export function autoPickS(options: { odds?: number; dispose?: boolean }[]): number {
+  const eligible = options.filter(o => !o.dispose);
+  return eligible.length ? options.indexOf(eligible[autoPick(eligible)]) : -1;
+}
 
 /* ---------------- 战机：攻守城的关键时刻请主帅定夺（部将代打时也会） ----------------
  * 2026-11-28：每个选项有成算（按兵力、士气、统谋算），得手失手后果不同，结果当场揭晓；另有掘地道、夜缒劫营两种情境战机，每场随机。 */
-export interface SMomentOption { label: string; desc: string; icon: string; odds?: number; apply: (sim: SiegeSim) => { ok: boolean; text: string } | void }
+export interface SMomentOption { label: string; desc: string; icon: string; odds?: number; /** 处置城池（弃城、出降）：部将代选时不取 */ dispose?: boolean; apply: (sim: SiegeSim) => { ok: boolean; text: string } | void }
 export interface SMoment { id: string; title: string; text: string; icon: string; options: SMomentOption[] }
 const pctS = (p: number) => clamp(p, 0.05, 0.95);
 const hashS = (id: string) => [...id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7);
 const destinedS = (sim: SiegeSim, id: string, p: number) => makeRng(sim.seed ^ hashS(id)).next() < p;
 const rollS = (sim: SiegeSim, id: string, p: number) => makeRng((sim.seed ^ Math.round(sim.t * 10) ^ hashS(id)) >>> 0).next() < p;
-export function momentS(sim: SiegeSim, side: 'att' | 'def'): SMoment | null {
+export function momentS(sim: SiegeSim, side: 'att' | 'def', mayOrder?: (u: SUnit) => boolean): SMoment | null {
   if (sim.over || sim.t < 5 || Math.round(sim.t * 10) % 5 !== 0) return null;
   const once = (id: string) => !sim.flags['m_' + side + '_' + id];
   const fire = (id: string, m: Omit<SMoment, 'id'>): SMoment => { sim.flags['m_' + side + '_' + id] = 1; return { id, ...m }; };
-  const mine = sim.units.filter(u => u.side === side && active(u));
+  const mine = sim.units.filter(u => u.side === side && active(u) && (!mayOrder || mayOrder(u)));
   const all = (sd: 'att' | 'def', f: (u: SUnit) => void) => { for (const u of sim.units) if (u.side === sd && active(u)) f(u); };
   const broke = sim.gate.hp <= 0 || sim.segs.some(s => s.hp <= 0);
   const ratio = armyStrength(sim, 'att') / Math.max(1, armyStrength(sim, 'def'));
@@ -707,11 +751,11 @@ export function momentS(sim: SiegeSim, side: 'att' | 'def'): SMoment | null {
       return fire('openD', { title: sim.gate.hp <= 0 ? '城门被破' : '城墙崩塌', icon: 'wall', text: '敌军将要涌入。', options: [
         { label: '堵口死战', icon: 'wall', odds: pS, desc: '预备营全数补上缺口：成则敌攻势受挫；不成则堵口之兵折损', apply: s => {
           const seg = s.gate.hp <= 0 ? GATE_SEG : s.segs.findIndex(g => g.hp <= 0);
-          for (const u of s.units) if (u.side === 'def' && active(u)) { if (u.order.t === 'reserve') command(s, { unit: u.id, side: 'def', order: { t: 'man', seg } }); }
+          for (const u of mine) if (u.order.t === 'reserve') command(s, { unit: u.id, side: 'def', order: { t: 'man', seg } });
           if (rollS(s, 'plug', pS)) { all('def', u => { u.morale = Math.min(100, u.morale + 12); }); all('att', u => { u.morale = Math.max(0, u.morale - 8); }); return { ok: true, text: '缺口堵住，敌攻势受挫' }; }
           all('def', u => { u.morale = Math.max(0, u.morale - 8); }); return { ok: false, text: '堵口不及，敌已入城' }; } },
-        { label: '退守街巷', icon: 'hold', odds: 1, desc: '城头之兵退为预备，以逸待劳打巷战', apply: s => { for (const u of s.units) if (u.side === 'def' && active(u) && u.state === 'wall') command(s, { unit: u.id, side: 'def', order: { t: 'reserve' } }); return { ok: true, text: '退守街巷' }; } },
-        { label: '弃城突围', icon: 'withdraw', odds: 1, desc: '保全约八成守军退往邻城', apply: s => { defDecision(s, 'abandon'); return { ok: true, text: '弃城突围' }; } },
+        { label: '退守街巷', icon: 'hold', odds: 1, desc: '城头之兵退为预备，以逸待劳打巷战', apply: s => { for (const u of mine) if (u.state === 'wall') command(s, { unit: u.id, side: 'def', order: { t: 'reserve' } }); return { ok: true, text: '退守街巷' }; } },
+        ...(sim.flags.noDispose ? [] : [{ label: '弃城突围', icon: 'withdraw', odds: 1, dispose: true, desc: '保全约八成守军退往邻城', apply: (s: SiegeSim) => { defDecision(s, 'abandon'); return { ok: true, text: '弃城突围' }; } }]),
       ] });
     }
     if (sim.resolve.def < 35 && once('waverD')) {
@@ -720,7 +764,7 @@ export function momentS(sim: SiegeSim, side: 'att' | 'def'): SMoment | null {
         { label: '斩议降者，誓死守城', icon: 'war', odds: pK, desc: '成则全军复振；不成则人心更离', apply: s => {
           if (rollS(s, 'waverD', pK)) { all('def', u => { u.morale = Math.min(100, u.morale + 14); }); return { ok: true, text: '斩议降者，守军复振' }; }
           all('def', u => { u.morale = Math.max(0, u.morale - 6); }); return { ok: false, text: '杀人立威，反致人心离散' }; } },
-        { label: '开城出降', icon: 'capture', odds: 1, desc: '免于兵燹，城与守军归敌', apply: s => { defDecision(s, 'surrender'); return { ok: true, text: '开城出降' }; } },
+        ...(sim.flags.noDispose ? [] : [{ label: '开城出降', icon: 'capture', odds: 1, dispose: true, desc: '免于兵燹，城与守军归敌', apply: (s: SiegeSim) => { defDecision(s, 'surrender'); return { ok: true, text: '开城出降' }; } }]),
       ] });
     }
     // 夜缒劫营：守将有谋，缒城夜出

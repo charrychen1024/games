@@ -44,15 +44,30 @@ function search(from: NodeId, to: NodeId, edge: (u: NodeId, v: NodeId) => number
   return path;
 }
 
+/** 借道由城主授予来军。旧档只记了双方，保留其原有的双向约直至到期。 */
+export const passKey = (host: string, guest: string) => `passto_${host}_${guest}`;
+const flagActive = (s: GameState, key: string) => Number(s.flags[key] ?? -1) > s.turn;
+function passageDenied(s: GameState, host: string, guest: string) {
+  return flagActive(s, `deny_${host}_${guest}`) || flagActive(s, `deny_${host}_${topOf(s, guest)}`);
+}
+function hasPassage(s: GameState, host: string, guest: string) {
+  const active = (h: string, g: string) => flagActive(s, passKey(h, g)) || flagActive(s, `pass_${[h, g].sort().join('|')}`);
+  return active(host, guest) || active(topOf(s, host), topOf(s, guest));
+}
+export const passOn = (s: GameState, host: string, guest: string) =>
+  !hostile(s, host, guest) && !passageDenied(s, host, guest) && hasPassage(s, host, guest);
+export function grantPassage(s: GameState, host: string, guest: string, until: number) {
+  delete s.flags[`deny_${host}_${guest}`];
+  s.flags[passKey(host, guest)] = until;
+}
+
 const relOf = (s: GameState, f: string, node: NodeId): 'friend' | 'war' | 'truce' | 'neutral' | 'none' => {
   const c = s.cities[node];
   if (!c) return 'none';
   if (friendly(s, f, c.controller)) return 'friend';
   if (hostile(s, f, c.controller)) return 'war';
-  // 拒绝借道：一年之内此家之城对来借者闭关（2026-11-28 复核：拒绝了对方仍能进城）
-  if (Number(s.flags[`deny_${c.controller}_${f}`] ?? -1) > s.turn || Number(s.flags[`deny_${c.controller}_${topOf(s, f)}`] ?? -1) > s.turn) return 'truce';
-  // 借道之约：一年之内对方之城可行军运粮，如同友方（2026-11-28）
-  if (Number(s.flags[`pass_${[f, c.controller].sort().join('|')}`] ?? -1) > s.turn || Number(s.flags[`pass_${[topOf(s, f), topOf(s, c.controller)].sort().join('|')}`] ?? -1) > s.turn) return 'friend';
+  if (passageDenied(s, c.controller, f)) return 'truce';
+  if (hasPassage(s, c.controller, f)) return 'friend';
   return stance(s, f, c.controller) === 'truce' ? 'truce' : 'neutral';
 };
 
@@ -100,17 +115,30 @@ function hasShips(s: GameState, f: string): boolean {
 }
 
 /** 运粮路线：天数、到达比例（扣途耗）；过不去时 reason 说明，at 为按地理最短路上第一处断点（地图上标红用） */
-export function supplyRoute(s: GameState, f: string, from: NodeId, to: NodeId): SupplyLeg {
+export function supplyRoute(s: GameState, f: string, from: NodeId, to: NodeId, itinerary?: NodeId[], departed = false): SupplyLeg {
   const fail = (reason: string, at?: NodeId): SupplyLeg => ({ path: [], days: 0, keep: 0, reason, at });
   // 被围的是守方：运不进、运不出。围城一方的营寨在城外，只要后路未断，照常受粮
   if (s.sieges[to] && !friendly(s, f, s.sieges[to].attacker)) return fail(`${nodeName(to)}被围，粮道不通`, to);
-  if (s.sieges[from] && !friendly(s, f, s.sieges[from].attacker)) return fail(`${nodeName(from)}被围，运不出城`, from);
+  if (!departed && s.sieges[from] && !friendly(s, f, s.sieges[from].attacker)) return fail(`${nodeName(from)}被围，运不出城`, from);
   if (from === to) return { path: [], days: 0, keep: 1 };
   const foes = new Set(Object.values(s.armies).filter(a => a.progress === 0 && hostile(s, f, a.faction)).map(a => a.location));
   const ships = hasShips(s, f);
   const blockedAt = (v: NodeId): boolean => { const c = s.cities[v]; if (!c || s.sieges[v] || foes.has(v)) return true; const k = relOf(s, f, v); return k === 'war' || k === 'truce'; };
   const edge = (u: NodeId, v: NodeId) => { const r = routeBetween(u, v)!; return r.kind === 'sea' && !ships ? null : r.days; };
-  const path = search(from, to, edge, v => blockedAt(v) ? null : relOf(s, f, v) === 'neutral' ? AVOID_NEUTRAL_SUPPLY : 0);
+  // 已发运的车队核查原定余程；新发运和转投才重新寻路。
+  let path: NodeId[] | null;
+  if (itinerary) {
+    let previous = from;
+    for (const v of itinerary) {
+      const road = routeBetween(previous, v);
+      if (!road || (road.kind === 'sea' && !ships) || (v !== to && blockedAt(v))) return fail(`经${nodeName(v)}的粮道受阻`, v);
+      previous = v;
+    }
+    if (previous !== to) return fail(`原定粮道未通往${nodeName(to)}`, previous);
+    path = itinerary;
+  } else {
+    path = search(from, to, edge, v => blockedAt(v) ? null : relOf(s, f, v) === 'neutral' ? AVOID_NEUTRAL_SUPPLY : 0);
+  }
   if (!path) {
     const geo = shortestPath(from, to, ships) ?? shortestPath(from, to, false);
     const at = geo?.slice(0, -1).find(blockedAt);

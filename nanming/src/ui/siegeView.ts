@@ -34,7 +34,12 @@ export class SiegeView extends RtView {
   where(u: SUnit): { x: number; y: number; z: number; note?: string } | null {
     const sim = this.sim;
     const attIn = sim.units.filter(a => a.side === 'att' && a.troops >= 1 && a.state === 'inside');
-    if (u.side === 'def' && u.state === 'wall') return { x: u.x, y: WALL_Y, z: WALL_H };
+    if (u.side === 'def' && (u.state === 'wall' || (u.state === 'inside' && this.o.me === 'def'))) {
+      // 多方同守一段，各营的落点须可分别点中。偏移只用于绘制与命中测试。
+      const stack = sim.units.filter(a => a.side === 'def' && a.state === u.state && a.x === u.x && a.y === u.y && a.troops >= 1);
+      const offset = stack.length > 1 ? (stack.indexOf(u) / (stack.length - 1) - 0.5) * 70 : 0;
+      return { x: u.x + offset, y: u.y, z: u.state === 'wall' ? WALL_H : 0 };
+    }
     if (u.side === 'att' && u.state === 'wall') return { x: segX(u.seg ?? GATE_SEG), y: WALL_Y, z: WALL_H, note: '登城' };
     if (this.o.me === 'att') {
       if (u.side === 'att' && u.state === 'inside') { const k = attIn.indexOf(u); return { x: segX(u.seg ?? GATE_SEG) + (k % 2 ? 38 : -38) * Math.ceil(k / 2), y: WALL_Y + 8, z: 0, note: '入城巷战' }; }
