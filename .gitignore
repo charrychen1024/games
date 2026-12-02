@@ -10,6 +10,8 @@ docs/
 */docs/
 # macOS 不区分大小写：南明的公开设计文档放在 Docs/，需要单独放行
 !nanming/Docs/
+# 自媒体素材（含主创原话与大体积音视频，不公开）
+nanming/Docs/自媒体素材/
 *.log
 *.jsonl
 
