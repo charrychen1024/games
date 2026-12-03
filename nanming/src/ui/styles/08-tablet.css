@@ -131,7 +131,7 @@ html[data-layout="tablet"] #tooltip, html[data-layout="tablet"] #gtip { font-siz
 /* ---------- 点按区域 ≥ 44px（D2-2）：看得见的部分不变，点按范围向外扩 ---------- */
 html[data-layout="tablet"] .tab, html[data-layout="tablet"] .segb { min-height: 44px; }
 html[data-layout="tablet"] input[type="range"] { height: 44px; }
-html[data-layout="tablet"] #orders .order button { width: 44px; height: 44px; padding: 8px; background-clip: content-box; margin: -6px -4px -6px 0; }
+html[data-layout="tablet"] #orders .order button { flex: none; box-sizing: border-box; width: 44px; height: 44px; padding: 8px; background-clip: content-box; margin: -6px -4px -6px 0; }
 html[data-layout="tablet"] #ring .rbtn { width: 52px; height: 52px; margin: -26px 0 0 -26px; }
 html[data-layout="tablet"] #ring #ring-march { width: 60px; height: 60px; margin: -30px 0 0 -30px; }
 html[data-layout="tablet"] #targetbar button { height: 44px; }

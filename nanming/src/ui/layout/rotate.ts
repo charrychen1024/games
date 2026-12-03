@@ -9,5 +9,5 @@ export function mountRotate(root: HTMLElement) {
       h('span', { class: 'rot-ic' }, ic('map')),
       h('b', null, '请横过来'),
       h('small', null, '横屏看全图'),
-      h('button', { class: 'btn', id: 'rotate-ok', type: 'button', onclick: () => window.dispatchEvent(new Event('nm:rotate-ok')) }, ic('close'), '仍要竖屏'))));
+      h('button', { class: 'btn', id: 'rotate-ok', type: 'button', onclick: () => window.dispatchEvent(new Event('nm:rotate-ok')) }, ic('close'), '暂不横屏'))));
 }

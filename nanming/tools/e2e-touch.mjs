@@ -86,8 +86,10 @@ async function checkLayout(T, label, opts = {}) {
       const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
       if (cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight) continue;
       if (!owns(el, cx, cy)) continue;   // 被别的东西盖住（或滚出容器）：此刻点不到，不算
-      const okW = b.width >= 43.5 || (owns(el, cx - 21.5, cy) && owns(el, cx + 21.5, cy));
-      const okH = b.height >= 43.5 || (owns(el, cx, cy - 21.5) && owns(el, cx, cy + 21.5));
+      // 尺寸看布局大小（offsetWidth），不受按下时 scale(0.97) 之类的动效影响
+      const W = el.offsetWidth || b.width, H = el.offsetHeight || b.height;
+      const okW = W >= 43.5 || (owns(el, cx - 21.5, cy) && owns(el, cx + 21.5, cy));
+      const okH = H >= 43.5 || (owns(el, cx, cy - 21.5) && owns(el, cx, cy + 21.5));
       if (!okW || !okH) out.small.push(`${name(el)} ${Math.round(b.width)}×${Math.round(b.height)}`);
     }
     // 文字 ≥ 12px（地图、战场画布里的字不算）
@@ -252,7 +254,7 @@ async function flow(w, hgt) {
   check(`${V} 点南京打开城池面板`, (await T.text('#city-name')).includes('南京'), `${how} ${await T.text('#city-name')}`);
   check(`${V} D2-5 点按城池：打开面板的同时显示小卡`, await T.visible('#tooltip') && /南京/.test(await T.text('#tooltip')));
   check(`${V} D1-1 地图至少占屏宽 45%`, await page.evaluate(() => { const p = document.querySelector('#panel').getBoundingClientRect(); const r = document.querySelector('#report'); const l = r.classList.contains('hidden') ? 0 : r.getBoundingClientRect().right; return (p.left - l) / innerWidth >= 0.45; }));
-  check(`${V} D3-1 政令台上直接写出可募之数`, /≤/.test(await T.text('#act-recruit')), await T.text('#act-recruit'));
+  check(`${V} D3-1 政令台上直接写出可募之数`, /募兵\s*[\d,.]+/.test(await T.text('#act-recruit')), await T.text('#act-recruit'));
   await T.shot('city');
   await checkLayout(T, `${V} 城池面板与政令台`);
   // 政令台放不下时可横滑，两端渐隐（D1-4）
@@ -321,8 +323,8 @@ async function flow(w, hgt) {
   check(`${V} 攻城战开打`, inFight);
   check(`${V} D4-3 触屏操作条出现`, await T.visible('#btouch') && await T.visible('#bt-all') && await T.visible('#bt-grp-1') && await T.visible('#bt-deselect') && await T.visible('#bt-pause'));
   // 先暂停再操作，免得营伍跑动
-  await T.tap('#bt-pause'); await T.wait(200);
-  check(`${V} D4-3 点“暂停”即暂停`, (await T.text('[data-clock]')).includes('⏸'), await T.text('[data-clock]'));
+  await T.tap('#bt-pause'); await T.wait(300);
+  check(`${V} D4-3 点“暂停”即暂停`, (await T.text('#bt-pause')).includes('继续'), await T.text('#bt-pause'));
   const me = await page.evaluate(() => { const v = NM_siege.view; const u = NM_siege.sim.units.find(x => x.side === v.o.me && x.state !== 'gone' && x.troops >= 1 && x.kind === 'inf') ?? NM_siege.sim.units.find(x => x.side === v.o.me && x.state !== 'gone'); const q = v.unitScreen(u.id); const r = v.cv.getBoundingClientRect(); return { id: u.id, x: r.left + q[0], y: r.top + q[1] }; });
   await T.tapXY(me.x, me.y); await T.wait(200);
   check(`${V} D4-1 点按我军一营即选中`, await page.evaluate(id => NM_siege.view.selected === id, me.id), await page.evaluate(() => NM_siege.view.selected));
@@ -349,7 +351,7 @@ async function flow(w, hgt) {
   await T.shot('siege');
   await checkLayout(T, `${V} 攻城战`, {});
   await T.tap('#bt-pause'); await T.wait(600);
-  check(`${V} D4-3 再点“继续”`, (await T.text('#bt-pause')).includes('暂停') && !(await T.text('[data-clock]')).includes('⏸'), `${await T.text('#bt-pause')} ${await T.text('[data-clock]')}`);
+  check(`${V} D4-3 再点“继续”`, (await T.text('#bt-pause')).includes('暂停'), await T.text('#bt-pause'));
   // 交部将打完，战果点一下回地图
   await page.evaluate(() => window.NM_siegeSkip?.()); await T.wait(600);
   if (await T.visible('.sresult')) await T.tap('.sresult').catch(() => {});

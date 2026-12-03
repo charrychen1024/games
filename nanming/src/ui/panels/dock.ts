@@ -29,13 +29,13 @@ export const dock = {
     const cmds: Cmd[] = [];
     if (mine) cmds.push(
       { id: 'act-policy', icon: 'policy', label: '方针', tip: '定下本城逐月照行的方针', fn: () => this.formPolicy(id), done: has('policy') },
-      { id: 'act-recruit', icon: 'recruit', label: '募兵', tip: `本月最多再募 ${wan(recruitLeft(s, id))} 人`, fn: () => this.formRecruit(id), done: has('recruit'), sub: `≤${wan(recruitLeft(s, id))}` },
+      { id: 'act-recruit', icon: 'recruit', label: '募兵', tip: `本月最多再募 ${wan(recruitLeft(s, id))} 人`, fn: () => this.formRecruit(id), done: has('recruit'), sub: wan(recruitLeft(s, id)) },
       { id: 'act-disband', icon: 'troops', label: '裁兵', tip: '裁撤驻军，省口粮饷银（每人遣散银半两，给不足则散兵为盗）', fn: () => this.formDisband(id), done: this.orders.some(o => o.kind === 'disband' && o.node === id && !o.army) },
       { id: 'act-raise', icon: 'army', label: '出兵', tip: '抽驻军编成一军，择将统领', fn: () => this.formRaise(id), done: this.orders.some(o => o.kind === 'raise' && o.node === id), primary: c.garrison >= 3000 },
       { id: 'act-transfer', icon: 'transfer', label: '调拨', tip: '把钱粮运往别城', fn: () => this.formTransfer(id), done: has('transfer') },
       { id: 'act-evacuate', icon: 'exit', label: s.sieges[id] ? '突围' : '撤离', tip: s.sieges[id] ? '弃城突围：守军七成、府库一半退往本方另一城' : '弃此城而走：兵、银、粮（可连百姓）退往本方另一城，可焦土', fn: () => this.formEvacuate(id), done: has('evacuate') },
       { id: 'act-trade', icon: 'grain', label: '粜籴', tip: '买粮卖粮', fn: () => this.formTrade(id), done: has('trade') },
-      { id: 'act-loan', icon: 'silver', label: '劝饷', tip: '向绅商劝捐银两（伤民心）', fn: () => this.formLoan(id), done: has('loan'), sub: '伤民心' },
+      { id: 'act-loan', icon: 'silver', label: '劝饷', tip: '向绅商劝捐银两（伤民心）', fn: () => this.formLoan(id), done: has('loan'), sub: '民心降' },
       { id: 'act-appoint', icon: 'appoint', label: '任命', tip: '派人主政此城', fn: () => this.formAppoint(id), done: has('appoint') },
       { id: 'act-seek', icon: 'chars', label: '招贤', tip: `花 ${SEEK_SILVER} 两延请本地人物；本城无主官则暂署`, fn: () => this.formSeek(id), done: has('seek'), primary: !governorOf(s, c), sub: `${SEEK_SILVER}两` });
     else if (vassal) cmds.push(
