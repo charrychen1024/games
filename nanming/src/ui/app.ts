@@ -26,6 +26,8 @@ import { watchLayout } from './layout/tier';
 import { applyShell, bindDrawers, bindOverlays } from './layout/shell';
 import { mountRotate } from './layout/rotate';
 import { floorFonts } from './layout/fontFloor';
+import { watchEco } from './layout/autoEco';
+import { setPref } from './prefs';
 import { installBack } from './input/back';
 import { orderFlow } from './flow/orders';
 import { topbar } from './panels/topbar';
@@ -90,9 +92,12 @@ export class App implements Ctx {
     // 战斗画面铺满全屏时地图被挡住，不必重画；地图按需渲染（A4-1），页面在后台时停掉循环（A4-5）
     const battle = $('#battle');
     let raf = 0;
-    const loop = (t: number) => { if (battle.classList.contains('hidden')) { if (this.map.tick(t)) this.placeRing(); } else this.map.lastTime = t; raf = document.hidden ? 0 : requestAnimationFrame(loop); };
+    // 手机、平板持续掉帧或内存不足 4GB：自动切节能画质并提示一次（规格 E5-2）
+    const ecoFeed = watchEco(why => { setPref('quality', 'eco'); this.toast(`画质已切到“节能”（${why}）· 可在设置里改回`, 'admin'); });
+    let lastT = 0;
+    const loop = (t: number) => { if (battle.classList.contains('hidden')) { if (this.map.tick(t)) this.placeRing(); } else this.map.lastTime = t; if (lastT) ecoFeed(t - lastT); lastT = t; raf = document.hidden ? 0 : requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf) { this.map.invalidate(); raf = requestAnimationFrame(loop); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf) { this.map.invalidate(); lastT = 0; raf = requestAnimationFrame(loop); } });
     this.bindTips();
     document.addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault(); });
     document.addEventListener('pointerdown', e => { if (!$('#menu').classList.contains('hidden') && !(e.target as HTMLElement).closest('#menu, #btn-menu')) this.toggleMenu(false); });
