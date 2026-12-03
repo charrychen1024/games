@@ -469,7 +469,8 @@ export function runEconomy(s: GameState) {
       const lost = Math.round(c.garrison * 0.05 * unpaid);
       if (lost > 0) bump(s, c.id, 'garrison', -lost, `欠饷 ${Math.round(unpaid * 100)}%，士卒逃散`, { kind: 'upkeep', ref: 'garrison' });
       bump(s, c.id, 'order', -Math.round(2 * unpaid * 10) / 10, '驻军欠饷，营伍骚动', { kind: 'upkeep', ref: 'garrison' });
-      if (unpaid >= 0.5 && c.controller === s.player) report(s, { cat: '急报', urgent: true, node: c.id, text: `${nodeName(c.id)}府库空虚，驻军欠饷 ${Math.round(unpaid * 100)}%，士卒逃散 ${lost} 人。可调银、粜粮、劝饷，或裁兵。`, src: { kind: 'upkeep', ref: 'garrison' } });
+      // 逃散了人就报（B1-1f：欠饷不足五成时损兵无急报），缺额过半才算紧急
+      if (lost > 0 && c.controller === s.player) report(s, { cat: '急报', urgent: unpaid >= 0.5, node: c.id, text: `${nodeName(c.id)}府库空虚，驻军欠饷 ${Math.round(unpaid * 100)}%，士卒逃散 ${lost} 人。可调银、粜粮、劝饷，或裁兵。`, src: { kind: 'upkeep', ref: 'garrison' } });
     }
     popGrowth(s, c);
     checkShortage(s, c);
