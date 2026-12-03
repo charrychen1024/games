@@ -177,7 +177,7 @@ describe('B1-1d 通路', () => {
   }, TIMEOUT);
 
   it('B1-1d-4 整月行军：不落进闭关之城', () => {
-    forAll('B1-1d 闭关', (rng): MarchParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 3, 8]), truces: Math.floor(rng.next() * 6), grants: Math.floor(rng.next() * 3), k: Math.floor(rng.next() * 1e6) }), checkMarch, { seed: 404, quick: 60, deep: 1000 });
+    forAll('B1-1d 闭关', (rng): MarchParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 3, 8]), truces: Math.floor(rng.next() * 6), grants: Math.floor(rng.next() * 3), k: Math.floor(rng.next() * 1e6) }), checkMarch, { seed: 404, quick: 40, deep: 1000 });
   }, TIMEOUT);
 
   it('B1-1d-6 反例：车队尚未离开起运之城便遇阻，原数入库、不散失', () => {

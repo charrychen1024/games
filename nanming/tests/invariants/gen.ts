@@ -4,9 +4,45 @@
 import type { Rng } from '../../src/core/rng';
 import { createGame } from '../../src/data/scenario1644';
 import { setStance, topOf } from '../../src/core/state';
-import type { Army, GameState, TroopMix } from '../../src/core/types';
+import type { Army, GameState, Order, TroopMix } from '../../src/core/types';
 import { pick } from './run';
 import { runMonthAuto } from '../../src/core/turn';
+import { validateQueued, orderBudget, orderCost, maxRecruit } from '../../src/core/orders';
+
+/** 随机给玩家排一批合法命令（内政、调拨、粜籴、募兵、裁兵、撤离、出兵、外交、军令），用于整月扫描 */
+export function randomOrders(s: GameState, rng: Rng, n: number): Order[] {
+  const P = s.player, out: Order[] = [];
+  const mine = Object.values(s.cities).filter(c => c.controller === P).sort((a, b) => a.id.localeCompare(b.id));
+  const all = Object.values(s.cities).sort((a, b) => a.id.localeCompare(b.id));
+  const armies = Object.values(s.armies).filter(a => a.faction === P).sort((a, b) => a.id.localeCompare(b.id));
+  const others = Object.keys(s.factions).filter(f => f !== P && !s.factions[f].defunct).sort();
+  const chars = Object.values(s.chars).filter(c => c.faction === P && c.status === 'active').sort((a, b) => a.id.localeCompare(b.id));
+  const budget = orderBudget(s, P).total;
+  let used = 0;
+  for (let i = 0; i < n * 6 && out.length < n; i++) {
+    if (!mine.length) break;
+    const c = pick(rng, mine), id = `rnd${i}`;
+    const k = Math.floor(rng.next() * 12);
+    const amt = (x: number) => Math.max(1, Math.floor(rng.next() * Math.max(1, x)));
+    let o: Order | null = null;
+    if (k === 0) o = { id, kind: 'transfer', from: c.id, to: pick(rng, all).id, silver: amt(c.silver), grain: rng.next() < 0.5 ? amt(c.grain) : 0 };
+    else if (k === 1) o = { id, kind: 'trade', node: c.id, grain: (rng.next() < 0.5 ? 1 : -1) * amt(20000) };
+    else if (k === 2) o = { id, kind: 'recruit', node: c.id, troops: amt(maxRecruit(c, s)) };
+    else if (k === 3) o = { id, kind: 'loan', node: c.id };
+    else if (k === 4 && others.length) o = { id, kind: 'gift', target: pick(rng, others), silver: amt(20000) };
+    else if (k === 5) o = { id, kind: 'disband', node: c.id, troops: amt(c.garrison) };
+    else if (k === 6 && armies.length) { const a = pick(rng, armies); o = { id, kind: 'reinforce', node: a.location, army: a.id, troops: (rng.next() < 0.5 ? 1 : -1) * amt(5000) }; }
+    else if (k === 7) o = { id, kind: 'evacuate', node: c.id, to: pick(rng, mine).id, people: rng.next() < 0.5, scorch: rng.next() < 0.3 };
+    else if (k === 8 && chars.length) o = { id, kind: 'raise', node: c.id, char: pick(rng, chars).id, troops: 1000 + amt(c.garrison), navy: rng.next() < 0.2 };
+    else if (k === 9 && armies.length) { const a = pick(rng, armies); o = { id, kind: 'army', army: a.id, order: rng.next() < 0.3 ? { kind: 'hold' } : { kind: 'move', target: pick(rng, all).id, attack: rng.next() < 0.5 } }; }
+    else if (k === 10 && chars.length && others.length) o = { id, kind: 'envoy', char: pick(rng, chars).id, target: pick(rng, others), aim: pick(rng, ['alliance', 'truce', 'peace', 'passage', 'trade'] as const) };
+    else if (k === 11) o = { id, kind: 'policy', node: c.id, policy: pick(rng, ['balanced', 'agri', 'commerce', 'fortify', 'relief', 'edu', 'levy'] as const) };
+    if (!o || used + orderCost(o) > budget || validateQueued(s, out, o)) continue;
+    used += orderCost(o);
+    out.push(o);
+  }
+  return out;
+}
 
 export type Role = 'owner' | 'relief' | 'overlord' | 'vassal' | 'bystander';
 export const ROLES: Role[] = ['owner', 'relief', 'overlord', 'vassal', 'bystander'];
