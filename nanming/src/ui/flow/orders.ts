@@ -14,6 +14,7 @@ import { marchRoute } from '../../core/military';
 import { supplyRoute } from '../../core/route';
 import type { App } from '../app';
 import { POLICY_ICON, ORDER_ICON, ic, sameTarget } from '../common';
+import { cmdAttr } from '../input/commands';
 
 export const orderFlow = {
   /** 出征：敌城即进攻，友城即开赴，未交战则问是否宣战 */
@@ -55,7 +56,7 @@ export const orderFlow = {
     document.getElementById('targetbar')?.remove();
     const bar = h('div', { id: 'targetbar', class: 'hud' }, ic('target'), h('span', null, text),
       h('small', null, '点空地、右键或 Esc 也可取消'),
-      h('button', { id: 'target-cancel', onclick: (e: Event) => { e.stopPropagation(); click(); this.endTarget(); } }, ic('close'), '取消'));
+      h('button', { id: 'target-cancel', ...cmdAttr('cancel'), onclick: (e: Event) => { e.stopPropagation(); click(); this.endTarget(); } }, ic('close'), '取消'));
     $('#app').append(bar);
     gsap.fromTo(bar, { y: -12, opacity: 0 }, { y: 0, opacity: 1, duration: isReduced() ? 0.01 : 0.2 });
   },

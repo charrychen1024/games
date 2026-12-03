@@ -94,6 +94,19 @@
 - 海岸线数据改为 `?url` 资源异步获取；图标路径坐标保留一位小数。
 - 首屏余量很小。后续计划：把 `core/battle.ts` 的 `autoResolve` 从首屏依赖链中拆出（约 20KB）；A1 拆完后把表单和大弹窗改为按需加载；audio 分包等 A1 拆分后再做。
 
+### A2、A3（2026-12-03，代理 A2+A3）
+- **手势识别**为纯函数 `ui/input/gesture.ts`（`createGesture().feed(事件)` → 意图），DOM 接线在 `ui/input/bind.ts`。除规格列出的意图外，另加 `press`（按下即出，战场“按下即选中”沿用）、`panEnd`、`hoverEnd` 三个内部意图。鼠标拖动起动距离沿用原来的 4px（战场框选 8px），触屏 8px；鼠标不出长按，电脑网页行为不变。
+- **两段确认只用于选目标**（出征、截击、改粮台）：触屏第一次点按预览路线与小卡，再点同一目标确认，点别处改预览。平时点城、点军直接选中，因为打开面板本身就是“预览”，不必多点一次。小卡上的“左键：……”在触屏下改写为“再点一次：……”。
+- **长按**：地图上长按出城池、军队小卡；任何带 `data-tip` 的元素长按出说明。两者都在下一次点按时收起。长按之后的那次 click 会被吞掉，不触发按钮。
+- **命令注册表**（`ui/input/commands.ts`）只放元数据与按键匹配，执行交给各画面的处理器（地图：`mapCommands()`；战场：rtBattle 内的 `keyCmds`），处理器的 `when` 即“当前是否可用”。同一键对应多个命令时（如 1～9：史事选项 / 政令），按登记顺序取第一个可用的。屏幕按钮以 `data-cmd`（及 `data-arg`）标记；A-V6 由测试静态检查每个命令在源码里至少有一处 `cmdAttr('编号')`。只有 Tab 焦点轮换（地图弹窗、战机卡）登记为 `noButton`，因为它只是键盘导航。
+- **触屏专用按钮**：地图右侧中部的 +/− 缩放（`#mapctl`），以及战场的按钮条（排队、下一营、取消、编队、5～9 唤回）。只在 `data-input="touch"` 时显示，所以电脑网页画面不变；具体位置与样式留给 D 阶段调整。
+- **data-input** 初值看 `(pointer: coarse)`，之后随最近一次输入切换：pointerdown 认任何指针，pointermove 只认鼠标；笔算作 touch。
+- **布局档位**：`layoutOf(w, h, coarse)` 判定顺序为 phone → tablet → wide/desk。CSS 变量的 desk 值仍挂在原来的 `@media (max-width: 1380px)` 上，没有改用 `[data-layout=desk]`，因为恰好 1380px 宽时两者结果不同，保留断点才能保证与改造前逐像素一致。`#armybar` 在军情栏打开时的 `left: 396px`、图例的 `right: 380px` 等派生位置仍写字面值，原因相同（原样式在 desk 档没有随面板变窄）。
+- **外壳**（`ui/layout/shell.ts`）：形态表 `FORM_TABLE` 目前为空，各面板一律为 `side`，即写 `data-form="side"`。抽屉、弹层、全屏的形态通过 `FORMS` 的 `mount`/`unmount` 接口扩展，表里填了但没有实现的形态会退回侧栏。
+- **禁止页面缩放**：`html { touch-action: pan-x pan-y }`，另拦 iOS 的 `gesturestart`。viewport 不写 `user-scalable=no`，不影响系统级的无障碍放大。
+- **触屏 e2e**：`tools/e2e-touch.mjs`（`npm run e2e:touch`，端口 `NM_TOUCH_PORT`，默认 8273），共 35 项。多点触控通过 CDP 发送，只在 Chromium 上运行；WebKit 跳过多点触控项，其余 29 项通过。
+- A1-4 的收窄（`this: App` → `Ctx`）本轮没有做：mapInput、tips 用到的 App 成员（选目标回调、环形菜单、菜单开关等）超出现在的 `Ctx`，硬收窄需要大幅扩充接口，留到 D 阶段换外壳时，按实际需要再收窄。
+
 ## 变更记录
 
 - 2026-12-02：初稿。

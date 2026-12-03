@@ -15,6 +15,7 @@ import { POLICY_NAME, POLICY_HINT, upkeepOf, monthlyIncome, cityForecast, yearOu
 import { siegeAwe, siegeRatioText } from '../../core/military';
 import type { App } from '../app';
 import { FIELD_NAME, FIELD_ICON, POLICY_ICON, ic, meter, mcol, shade } from '../common';
+import { cmdAttr } from '../input/commands';
 
 export const cityPanel = {
   refreshPanel(this: App) {
@@ -36,7 +37,7 @@ export const cityPanel = {
     panel.className = 'hud';
     panel.append(h('div', { class: 'banner', style: { background: `linear-gradient(135deg, ${color}, ${shade(color, -0.5)})` } },
       bigIcon ? ic(bigIcon, 'ic bigicon') : null,
-      h('button', { class: 'close', title: '关闭（Esc）', onclick: () => this.closePanel() }, ic('close')),
+      h('button', { class: 'close', title: '关闭（Esc）', ...cmdAttr('cancel'), onclick: () => this.closePanel() }, ic('close')),
       h('h2', { id: titleId }, title), h('div', { class: 'sub' }, sub)));
     return panel;
   },

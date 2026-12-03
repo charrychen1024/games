@@ -1,114 +1,151 @@
-/* 地图输入：拖动、滚轮、点选、右键出征与快捷键（A2 再改为意图驱动） */
-import { $ } from '../dom';
+/* 地图输入（规格 A2）：意图驱动。pan 平移、zoom 缩放、tap 点选、longPress 小卡、secondary 右键出征、hover 悬停；快捷键查命令注册表 */
+import { $, h } from '../dom';
 import { marchRoute } from '../../core/military';
 import { LENSES } from '../../render/lens';
 import type { App } from '../app';
+import { bindGestures } from './bind';
+import { dispatchKey, cmdAttr, type Handlers } from './commands';
+import type { Intent } from './gesture';
+import { ic } from '../common';
+
+/** 触屏两段确认（规格 A2-5）：选目标时第一次点按只预览，再点同一目标才确认 */
+let preview: string | null = null;
 
 export const mapInput = {
   /* ================= 地图交互 ================= */
   bindMap(this: App, canvas: HTMLCanvasElement) {
-    canvas.addEventListener('pointerdown', e => { if (e.button !== 0) return; this.drag = { x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointermove', e => {
-      if (!this.s) return;
-      const r = canvas.getBoundingClientRect();
-      if (this.drag) {
-        const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
-        if (this.drag.moved || Math.hypot(dx, dy) > 4) {
-          this.drag.moved = true; canvas.classList.add('dragging');
-          this.map.pan(dx, dy); this.drag.x = e.clientX; this.drag.y = e.clientY;
-          this.hideTip();
-          return;
-        }
-      }
-      this.map.hoverAt(e.clientX - r.left, e.clientY - r.top);
-      const p = this.map.pick(e.clientX - r.left, e.clientY - r.top);
-      this.map.view.hover = p?.kind === 'node' ? p.id : null;
-      if (this.map.view.targeting && p?.kind === 'node') {
-        const a = this.s.armies[this.map.view.targeting.army];
-        this.map.view.targeting.path = marchRoute(this.s, a, p.id).path;
-      }
-      this.showTip(p, e.clientX, e.clientY);
-    });
-    canvas.addEventListener('pointerup', e => {
-      if (e.button !== 0) return;
-      canvas.classList.remove('dragging');
-      const d = this.drag; this.drag = null;
-      if (d && d.moved) return;
-      if (!this.s) return;
-      const r = canvas.getBoundingClientRect();
-      const p = this.map.pick(e.clientX - r.left, e.clientY - r.top);
-      if (this.targetCb) {
-        // 选目标中：点城即去；点敌军即截击；点本方另一军改选它；点空地取消
-        if (p?.kind === 'node') { const cb = this.targetCb; this.endTarget(); cb(p.id); return; }
-        if (p?.kind === 'army') {
-          const o = this.s.armies[p.id];
-          if (o && this.isMineOrVassal(o.faction)) { this.endTarget(); this.selectArmy(p.id); return; }
-          if (o && this.targetArmy) { const cb = this.targetArmy; this.endTarget(); cb(p.id); return; }
-          return;
-        }
-        this.endTarget(); this.toast('已取消', 'close');
+    bindGestures(canvas, (it, e) => this.mapIntent(it, canvas, e), { wheel: true });
+    // 触屏的缩放按钮（规格 D2-6 的底子）：鼠标输入时不显示
+    const zb = (id: string, attrs: Record<string, string>, icon: string, sign: string, label: string) => h('button', { class: 'ibtn', id, 'aria-label': label, 'data-tip': label, ...attrs, onclick: () => this.runCmd(attrs['data-cmd']) }, ic(icon), h('b', null, sign));
+    $('#app').append(h('div', { id: 'mapctl' }, zb('zoom-in', cmdAttr('zoomIn'), 'locate', '+', '放大（+）'), zb('zoom-out', cmdAttr('zoomOut'), 'map', '−', '缩小（-）')));
+  },
+
+  mapIntent(this: App, it: Intent, canvas: HTMLCanvasElement, e: Event) {
+    const r = canvas.getBoundingClientRect();
+    switch (it.type) {
+      case 'pan':
+        canvas.classList.add('dragging');
+        this.map.pan(it.dx, it.dy);
+        this.hideTip();
+        return;
+      case 'panEnd': case 'cancel': canvas.classList.remove('dragging'); return;
+      case 'zoom': this.map.zoomAt(it.cx, it.cy, it.k); return;
+      case 'hoverEnd': this.hideTip(); this.map.view.hover = null; this.map.expand = null; return;
+      case 'hover': {
+        if (!this.s) return;
+        this.map.hoverAt(it.x, it.y);
+        const p = this.map.pick(it.x, it.y);
+        this.map.view.hover = p?.kind === 'node' ? p.id : null;
+        if (this.map.view.targeting && p?.kind === 'node') this.map.view.targeting.path = marchRoute(this.s, this.s.armies[this.map.view.targeting.army], p.id).path;
+        this.showTip(p, it.x + r.left, it.y + r.top);
         return;
       }
-      if (!p) { this.closePanel(); return; }
-      if (p.kind === 'node') this.selectNode(p.id); else this.selectArmy(p.id);
-    });
-    // 右键：选中军队时，右键点城即出征
-    canvas.addEventListener('contextmenu', e => {
-      e.preventDefault();
-      if (!this.s || this.resolving) return;
-      const id = this.map.view.selectedArmy;
-      const a = id ? this.s.armies[id] : null;
-      const r = canvas.getBoundingClientRect();
-      const p = this.map.pick(e.clientX - r.left, e.clientY - r.top);
-      // 选目标中右键点空处：取消
-      if (this.targetCb && !p) { this.endTarget(); this.toast('已取消', 'close'); return; }
-      if (!a || !this.isMineOrVassal(a.faction)) return;
-      const node = p?.kind === 'node' ? p.id : p?.kind === 'army' ? this.s.armies[p.id]?.location : null;
-      if (node) { this.endTarget(); this.issueMarch(a.id, node); }
-    });
-    canvas.addEventListener('pointerleave', () => { this.hideTip(); this.map.view.hover = null; this.map.expand = null; });
-    canvas.addEventListener('wheel', e => {
-      e.preventDefault();
-      const r = canvas.getBoundingClientRect();
-      this.map.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
-    }, { passive: false });
+      case 'longPress': {
+        // 触屏长按：显示城池、军队小卡，松手后保留，点按别处收起
+        if (!this.s) return;
+        const p = this.map.pick(it.x, it.y);
+        this.map.view.hover = p?.kind === 'node' ? p.id : null;
+        this.showTip(p, it.x + r.left, it.y + r.top);
+        return;
+      }
+      case 'secondary': {
+        // 右键：选中军队时，右键点城即出征
+        if (!this.s || this.resolving) return;
+        const id = this.map.view.selectedArmy;
+        const a = id ? this.s.armies[id] : null;
+        const p = this.map.pick(it.x, it.y);
+        // 选目标中右键点空处：取消
+        if (this.targetCb && !p) { this.endTarget(); this.toast('已取消', 'close'); return; }
+        if (!a || !this.isMineOrVassal(a.faction)) return;
+        const node = p?.kind === 'node' ? p.id : p?.kind === 'army' ? this.s.armies[p.id]?.location : null;
+        if (node) { this.endTarget(); this.issueMarch(a.id, node); }
+        return;
+      }
+      case 'tap': {
+        canvas.classList.remove('dragging');
+        if (!this.s) return;
+        const touch = it.kind !== 'mouse';
+        if (touch) { this.hideTip(); this.map.view.hover = null; }
+        const p = this.map.pick(it.x, it.y);
+        if (this.targetCb) {
+          // 触屏：第一次点按显示路线与小卡，再点同一目标才确认；点别的城改为预览那座城
+          const key = p?.kind === 'node' ? 'n:' + p.id : p?.kind === 'army' && this.targetArmy && !this.isMineOrVassal(this.s.armies[p.id]?.faction) ? 'a:' + p.id : null;
+          if (touch && key && preview !== key) {
+            preview = key;
+            if (p!.kind === 'node') { this.map.view.hover = p!.id; this.map.view.targeting!.path = marchRoute(this.s, this.s.armies[this.map.view.targeting!.army], p!.id).path; }
+            this.showTip(p, it.x + r.left, it.y + r.top);
+            this.map.invalidate();
+            return;
+          }
+          preview = null;
+          // 选目标中：点城即去；点敌军即截击；点本方另一军改选它；点空地取消
+          if (p?.kind === 'node') { const cb = this.targetCb; this.endTarget(); cb(p.id); return; }
+          if (p?.kind === 'army') {
+            const o = this.s.armies[p.id];
+            if (o && this.isMineOrVassal(o.faction)) { this.endTarget(); this.selectArmy(p.id); return; }
+            if (o && this.targetArmy) { const cb = this.targetArmy; this.endTarget(); cb(p.id); return; }
+            return;
+          }
+          this.endTarget(); this.toast('已取消', 'close');
+          return;
+        }
+        preview = null;
+        if (!p) { this.closePanel(); return; }
+        if (p.kind === 'node') this.selectNode(p.id); else this.selectArmy(p.id);
+        return;
+      }
+    }
+    void e;
+  },
+
+  /** 地图画面的命令处理器（规格 A2-3）：快捷键与屏幕按钮共用 */
+  mapCommands(this: App): Handlers<KeyboardEvent> {
+    const open = (sel: string) => !$(sel).classList.contains('hidden');
+    const ready = () => !!this.s && !this.resolving && !open('#modal');
+    const sel = () => !!this.map.view.selectedArmy;
+    return {
+      focus: {
+        // 焦点困在最上层的窗口里，不落到背后的地图与城池面板
+        when: () => open('#modal') || open('#menu'),
+        run: (_k, e) => {
+          const layer = open('#modal') ? $('#modal') : $('#menu');
+          const f = [...layer.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"]), input')].filter(x => x.offsetParent !== null);
+          e?.preventDefault();
+          if (!f.length) return;
+          const i = f.indexOf(document.activeElement as HTMLElement);
+          f[i < 0 ? 0 : (i + (e?.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+        },
+      },
+      cancel: {
+        run: () => {
+          if (open('#menu')) this.toggleMenu(false);
+          else if (this.targetCb) this.endTarget();
+          else if (open('#modal')) { if (!this.forcedModal) this.closeModal(); }
+          else this.closePanel();
+        },
+      },
+      choice: { when: () => this.forcedModal, run: k => ($(`#modal .opt[data-choice="${+k - 1}"]`) as HTMLElement | null)?.click() },
+      report: { when: ready, run: () => this.toggleReport() },
+      lens: { when: ready, run: k => { const i = LENSES.findIndex(l => l.id === this.lens); this.setLens(/^[lL]$/.test(k) || !LENSES.some(l => l.id === k) ? LENSES[(i + 1) % LENSES.length].id : k as typeof this.lens); } },
+      // 政令台快捷键 1—9
+      dock: { when: () => ready() && open('#cmddock'), run: k => ($(`#cmddock .dk-btn[data-key="${k}"]`) as HTMLElement | null)?.click() },
+      march: { when: () => ready() && sel(), run: () => $('#ring-march')?.click() },
+      hold: { when: () => ready() && sel(), run: () => $('#ring-hold')?.click() },
+      zoomIn: { when: ready, run: () => this.map.zoomAt(this.map.w / 2, this.map.h / 2, 1.25) },
+      zoomOut: { when: ready, run: () => this.map.zoomAt(this.map.w / 2, this.map.h / 2, 0.8) },
+    };
+  },
+
+  /** 屏幕按钮执行命令：与快捷键同一处理器，不可用时不做 */
+  runCmd(this: App, id: string, arg = '') {
+    const hd = this.mapCommands()[id];
+    if (hd && (hd.when?.() ?? true)) hd.run(arg);
   },
 
   onKey(this: App, e: KeyboardEvent) {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     // 战斗画面自有按键；战报卡播放时的 Esc 只收起战报，不连带关掉背后的面板
     if (!$('#battle').classList.contains('hidden') || (e.key === 'Escape' && $('#news') && !$('#news').classList.contains('hidden'))) return;
-    const modalOpen = !$('#modal').classList.contains('hidden');
-    if (e.key === 'Tab') {
-      // 焦点困在最上层的窗口里，不落到背后的地图与城池面板
-      const layer = modalOpen ? $('#modal') : !$('#menu').classList.contains('hidden') ? $('#menu') : null;
-      if (layer) {
-        const f = [...layer.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"]), input')].filter(x => x.offsetParent !== null);
-        if (f.length) {
-          const i = f.indexOf(document.activeElement as HTMLElement);
-          const j = i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + f.length) % f.length;
-          e.preventDefault(); f[j].focus();
-        } else e.preventDefault();
-        return;
-      }
-    }
-    if (e.key === 'Escape') {
-      if (!$('#menu').classList.contains('hidden')) this.toggleMenu(false);
-      else if (this.targetCb) this.endTarget();
-      else if (modalOpen) { if (!this.forcedModal) this.closeModal(); }
-      else this.closePanel();
-      return;
-    }
-    if (this.forcedModal && /^[1-9]$/.test(e.key)) { ($(`#modal .opt[data-choice="${+e.key - 1}"]`) as HTMLElement | null)?.click(); return; }
-    if (!this.s || this.resolving || !$('#modal').classList.contains('hidden')) return;
-    if (e.key === 'r' || e.key === 'R') this.toggleReport();
-    if (e.key === 'l' || e.key === 'L') { const k = LENSES.findIndex(l => l.id === this.lens); this.setLens(LENSES[(k + 1) % LENSES.length].id); return; }
-    // 政令台快捷键 1—9
-    if (/^[1-9]$/.test(e.key) && !$('#cmddock').classList.contains('hidden')) { ($(`#cmddock .dk-btn[data-key="${e.key}"]`) as HTMLElement | null)?.click(); return; }
-    const sel = this.map.view.selectedArmy;
-    if (sel && (e.key === 'm' || e.key === 'M')) $('#ring-march')?.click();
-    if (sel && (e.key === 'h' || e.key === 'H')) $('#ring-hold')?.click();
-    if (e.key === '+' || e.key === '=') this.map.zoomAt(this.map.w / 2, this.map.h / 2, 1.25);
-    if (e.key === '-') this.map.zoomAt(this.map.w / 2, this.map.h / 2, 0.8);
+    dispatchKey('map', e, this.mapCommands());
   },
 };

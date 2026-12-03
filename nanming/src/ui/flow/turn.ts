@@ -13,6 +13,7 @@ import type { App } from '../app';
 import { ic } from '../common';
 import { reportError } from '../errors';
 import { monthEndRemind } from './remind';
+import { cmdAttr } from '../input/commands';
 
 export const turnFlow = {
   async endTurn(this: App) {
@@ -120,7 +121,7 @@ export const turnFlow = {
       m.onclick = null;
       this.forcedModal = true;   // 史事决断必须作答：Esc、点背景都不关
       const opts = h('div', { class: 'opts' });
-      c.options.forEach((o, i) => opts.append(h('button', { class: 'opt' + (o.disabled ? ' off' : ''), 'data-choice': i, disabled: o.disabled ? true : undefined, onclick: () => { if (o.disabled) return; this.closeModal(); resolve(i); } },
+      c.options.forEach((o, i) => opts.append(h('button', { class: 'opt' + (o.disabled ? ' off' : ''), 'data-choice': i, ...cmdAttr('choice', String(i + 1)), disabled: o.disabled ? true : undefined, onclick: () => { if (o.disabled) return; this.closeModal(); resolve(i); } },
         h('span', { class: 'num' }, String(i + 1)), h('div', null, h('b', null, o.label), h('small', null, o.desc), o.disabled ? h('small', { class: 'opt-why' }, ic('close'), o.disabled) : null))));
       if (c.tone) eventSfx(c.tone); else choiceSfx();
       const sc = this.eventScene(c.title, c.text);
