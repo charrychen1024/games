@@ -4,7 +4,10 @@
  *   → 手动打一场攻城战（选中、下令、全选、编队、暂停）→ 存档 → 读档；
  * 规格 D-V2：每个画面自动检查布局——面板、政令台、军队栏、顶栏两两不相交，页面没有横向滚动，可点元素 ≥ 44×44px，文字 ≥ 12px。
  * 另验 A2、A3 的基础项（输入方式切换、长按说明、两段确认、捏合缩放、档位）与 D2-3、D2-5、D2-7、D3-3、D4。
- * 参数：--viewport=1180x820（可多个，逗号分隔；默认 1024x768,1180x820,1366x1024）；PW_BROWSER=webkit 换内核。
+ * 规格 E-V1：四种手机横屏视口（667×375、844×390、932×430、800×360）走同一条流程（手机界面：抽屉、“报”“军”钮、命令角标、全屏表单）；
+ * 规格 E-V2：手机上另查——地图可见宽度 ≥ 40%（全屏页除外）、同时打开的抽屉或弹层 ≤ 1、所有内容在安全区内（按视口模拟刘海的 safe-area-inset）；
+ * 规格 E-V3：竖过来显示全屏旋转提示（不能关），横回来恢复，对局不变。
+ * 参数：--viewport=1180x820（可多个，逗号分隔；默认三种平板加四种手机）；PW_BROWSER=webkit 换内核。
  * 端口：NM_TOUCH_PORT（默认 8293）。
  * 测试脚本里只有“布置局面”（开一场指定的攻城战、读局势数据定位）用 page.evaluate，玩家操作一律是点按与手势。 */
 import { serve } from './serve.mjs';
@@ -15,7 +18,10 @@ const PORT = Number(process.env.NM_TOUCH_PORT) || 8293;
 const OUT = process.env.E2E_OUT ?? 'test-results/touch';
 fs.mkdirSync(OUT, { recursive: true });
 const arg = k => process.argv.find(a => a.startsWith(`--${k}=`))?.split('=')[1];
-const VIEWPORTS = (arg('viewport') ?? process.env.NM_TOUCH_VIEWPORTS ?? '1024x768,1180x820,1366x1024').split(',').map(s => s.split('x').map(Number));
+const VIEWPORTS = (arg('viewport') ?? process.env.NM_TOUCH_VIEWPORTS ?? '1024x768,1180x820,1366x1024,667x375,844x390,932x430,800x360').split(',').map(s => s.split('x').map(Number));
+const isPhoneVP = (w, h) => Math.min(w, h) < 600;
+/** 模拟的安全区（左、右、上、下）：iPhone 13/Pro Max 横屏刘海在两侧，SE 没有，安卓按挖孔屏只留左侧 */
+const SAFE = { '844x390': [47, 47, 0, 21], '932x430': [47, 47, 0, 21], '800x360': [24, 0, 0, 0] };
 const SHOTS = !!process.env.NM_TOUCH_SHOTS;
 let pass = 0, fail = 0;
 const skipped = [];
@@ -29,13 +35,17 @@ console.log('浏览器：' + pw.browserName + '（触屏）');
 /** 一个触屏页面及其操作工具 */
 async function touchPage(w, hgt) {
   const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, hasTouch: true, isMobile: false, deviceScaleFactor: 1 });
+  const safe = SAFE[`${w}x${hgt}`] ?? [0, 0, 0, 0];
+  // 无头浏览器的 env(safe-area-inset-*) 恒为 0：把样式里用的 --safe-* 直接写在根上，模拟刘海
+  // （初始化脚本跑在解析之前，根元素随后会换掉：等 DOMContentLoaded 再写）
+  if (safe.some(Boolean)) await ctx.addInitScript(([l, r, t, b]) => { document.addEventListener('DOMContentLoaded', () => { const st = document.documentElement.style; st.setProperty('--safe-l', l + 'px'); st.setProperty('--safe-r', r + 'px'); st.setProperty('--safe-t', t + 'px'); st.setProperty('--safe-b', b + 'px'); }); }, safe);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   const cdp = isChromium ? await ctx.newCDPSession(page) : null;
   const T = {
-    page, ctx, errors, cdp,
+    page, ctx, errors, cdp, safe,
     wait: ms => page.waitForTimeout(ms),
     visible: sel => page.locator(sel).first().isVisible().catch(() => false),
     text: sel => page.locator(sel).first().innerText().catch(() => ''),
@@ -63,19 +73,38 @@ async function tapCity(T, id) {
 
 /* ================= D-V2 布局检查 ================= */
 async function checkLayout(T, label, opts = {}) {
-  const r = await T.page.evaluate(({ regionsOnly }) => {
+  const r = await T.page.evaluate(({ regionsOnly, safe }) => {
     const vis = el => { if (!el) return false; const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || el.classList.contains('hidden')) return false; const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
     const out = { overlaps: [], hscroll: 0, small: [], tiny: [], layout: document.documentElement.dataset.layout };
     // 四块区域两两不相交（含抽屉形态的军情栏）
     const R = { 顶栏: '#topbar', 面板: '#panel', 军情: '#report', 政令台: '#cmddock', 军队栏: '#armybar' };
-    const boxes = Object.entries(R).map(([k, s]) => [k, document.querySelector(s)]).filter(([, el]) => vis(el)).map(([k, el]) => [k, el.getBoundingClientRect()]);
+    const boxes = Object.entries(R).map(([k, s]) => [k, document.querySelector(s)]).filter(([, el]) => vis(el) && el.dataset.form !== 'full' && getComputedStyle(el).visibility !== 'hidden').map(([k, el]) => [k, el.getBoundingClientRect()]);
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const [a, A] = boxes[i], [b, B] = boxes[j];
       const ix = Math.min(A.right, B.right) - Math.max(A.left, B.left), iy = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
       if (ix > 0.5 && iy > 0.5) out.overlaps.push(`${a}×${b}`);
     }
     out.hscroll = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth;
+    // 手机（E-V2）：同时打开的抽屉或弹层、地图可见宽度
+    if (out.layout === 'phone') {
+      const shown = el => vis(el) && getComputedStyle(el).visibility !== 'hidden';
+      const OV = { 城池抽屉: '#panel', 军情: '#report', 军队栏: '#armybar:not(.fold)', 菜单: '#menu', 图例: '#legend', 命令列表: '#orders.open', 资源条: '#topbar.res-open .res', 三步: '#hint.open', 弹窗: '#modal', 战场: '#battle' };
+      out.overlays = Object.entries(OV).filter(([, s]) => shown(document.querySelector(s))).map(([k]) => k);
+      const full = ['#modal', '#battle', '#menu', '#legend', '#report[data-form="full"]', '#news', '#title:not(.gone)', '#pick', '#intro'].some(s => shown(document.querySelector(s)));
+      const covers = ['#panel', '#armybar:not(.fold)', '#report[data-form="drawer"]', '#cmddock'].map(s => document.querySelector(s)).filter(shown).map(el => { const b = el.getBoundingClientRect(); return [b.left, b.right]; }).sort((a, b) => a[0] - b[0]);
+      let hid = 0, end = 0; for (const [a, b] of covers) { const A = Math.max(0, a), B = Math.min(innerWidth, b); if (B <= end || B <= A) continue; hid += B - Math.max(A, end); end = B; }
+      out.mapShare = full ? null : (innerWidth - hid) / innerWidth;
+    }
     if (regionsOnly) return out;
+    // 手机（E-V2）：所有可点元素与文字都在安全区之内
+    const [sl, sr, st, sb] = safe;
+    out.unsafe = [];
+    const inSafe = b => b.left >= sl - 0.5 && b.right <= innerWidth - sr + 0.5 && b.top >= st - 0.5 && b.bottom <= innerHeight - sb + 0.5;
+    // 各块容器本身也在安全区内（容器里滚动裁掉的部分不算）
+    if (out.layout === 'phone') for (const sel of ['#topbar', '#panel', '#cmddock', '#armybar', '#menu', '#legend', '#modal .dialog', '#report', '#orders.open', '#hint', '#targetbar', '#pickbar']) {
+      const el = document.querySelector(sel); if (!vis(el) || getComputedStyle(el).visibility === 'hidden') continue;
+      const b = el.getBoundingClientRect(); if (!inSafe(b)) out.unsafe.push(`${sel} ${Math.round(b.left)},${Math.round(b.top)}–${Math.round(b.right)},${Math.round(b.bottom)}`);
+    }
     // 可点元素 ≥ 44×44：看得见的框不够大时，用 elementFromPoint 在四周 22px 处探，点按范围扩到了也算
     const owns = (el, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === el || el.contains(t)); };
     const name = el => (el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : '')) + (el.textContent?.trim() ? `「${el.textContent.trim().slice(0, 8)}」` : '');
@@ -91,6 +120,7 @@ async function checkLayout(T, label, opts = {}) {
       const okW = W >= 43.5 || (owns(el, cx - 21.5, cy) && owns(el, cx + 21.5, cy));
       const okH = H >= 43.5 || (owns(el, cx, cy - 21.5) && owns(el, cx, cy + 21.5));
       if (!okW || !okH) out.small.push(`${name(el)} ${Math.round(b.width)}×${Math.round(b.height)}`);
+      if (out.layout === 'phone' && !inSafe(b) && !el.closest('.dk-row, .pick-cards, .summary, .btouch, .atiles, .dchoices, #battle-stage, #armybar, #panel, #menu, #legend, .db, .entries') ) out.unsafe.push(`${name(el)} ${Math.round(b.left)},${Math.round(b.top)}–${Math.round(b.right)},${Math.round(b.bottom)}`);
     }
     // 文字 ≥ 12px（地图、战场画布里的字不算）
     const seen = new Set();
@@ -110,15 +140,24 @@ async function checkLayout(T, label, opts = {}) {
       let z = 1; for (let p = el; p; p = p.parentElement) z *= parseFloat(getComputedStyle(p).zoom) || 1;
       const fs = parseFloat(cs.fontSize) * z;
       if (fs < 11.95) out.tiny.push(`${name(el)} ${fs.toFixed(1)}px`);
+      // 横向滑动条里滑出去的部分、滚动容器里被裁掉的部分不算越界
+      if (out.layout === 'phone' && !inSafe(b) && !el.closest('.dk-row, .pick-cards, .summary, .btouch, .entries, .db, #panel, #armybar, #menu, #legend, .roster, .ghand, #battle-stage')) out.unsafe.push(`${name(el)} ${Math.round(b.left)},${Math.round(b.top)}–${Math.round(b.right)},${Math.round(b.bottom)}`);
     }
     return out;
-  }, { regionsOnly: !!opts.regionsOnly });
-  check(`D-V2 ${label}：档位为 tablet`, r.layout === 'tablet', r.layout);
-  check(`D-V2 ${label}：面板、政令台、军队栏、顶栏两两不相交`, !r.overlaps.length, r.overlaps.join(', '));
-  check(`D-V2 ${label}：页面没有横向滚动`, r.hscroll <= 0, r.hscroll);
+  }, { regionsOnly: !!opts.regionsOnly, safe: T.safe });
+  const want = isPhoneVP(...await T.page.evaluate(() => [innerWidth, innerHeight])) ? 'phone' : 'tablet';
+  const E = want === 'phone' ? 'E-V2' : 'D-V2';
+  check(`${E} ${label}：档位为 ${want}`, r.layout === want, r.layout);
+  if (want === 'phone') {
+    check(`E-V2 ${label}：同时打开的抽屉或弹层不超过 1 个`, r.overlays.length <= 1, r.overlays.join('、'));
+    if (r.mapShare !== null) check(`E-V2 ${label}：地图可见宽度 ≥ 40%`, r.mapShare >= 0.4, r.mapShare.toFixed(3));
+  }
+  check(`${E} ${label}：面板、政令台、军队栏、顶栏两两不相交`, !r.overlaps.length, r.overlaps.join(', '));
+  check(`${E} ${label}：页面没有横向滚动`, r.hscroll <= 0, r.hscroll);
   if (opts.regionsOnly) return r;
-  check(`D-V2 ${label}：可点元素 ≥ 44×44px`, !r.small.length, [...new Set(r.small)].slice(0, 12).join(' | '));
-  check(`D-V2 ${label}：文字 ≥ 12px`, !r.tiny.length, [...new Set(r.tiny)].slice(0, 12).join(' | '));
+  check(`${E} ${label}：可点元素 ≥ 44×44px`, !r.small.length, [...new Set(r.small)].slice(0, 12).join(' | '));
+  check(`${E} ${label}：文字 ≥ 12px`, !r.tiny.length, [...new Set(r.tiny)].slice(0, 12).join(' | '));
+  if (want === 'phone') check(`E-V2 ${label}：所有内容在安全区内（模拟 ${T.safe.join('/')}）`, !r.unsafe.length, [...new Set(r.unsafe)].slice(0, 10).join(' | '));
   return r;
 }
 
@@ -138,7 +177,7 @@ async function endMonth(T) {
     if (await T.visible('#news-skip')) { news = true; await T.tap('#news-skip').catch(() => {}); await T.wait(450); continue; }
     if (await T.visible('#fall')) { await T.tap('#fall').catch(() => {}); await T.wait(500); continue; }
     if (await T.visible('.bm-card')) { await T.tap('.bm-card').catch(() => {}); await T.wait(1500); continue; }
-    if (await T.visible('#summary-ok')) { summary = true; await checkLayout(T, '本月得失卡'); await T.tap('#summary-ok').catch(() => {}); await T.wait(250); continue; }
+    if (await T.visible('#summary-ok')) { summary = true; await T.wait(500); await checkLayout(T, '本月得失卡'); await T.tap('#summary-ok').catch(() => {}); await T.wait(250); continue; }
     if (!(await T.page.evaluate(() => NM.resolving))) break;
     await T.wait(150);
   }
@@ -378,10 +417,194 @@ async function flow(w, hgt) {
   await T.ctx.close();
 }
 
+
+/* ================= E-V1 手机流程（每个手机视口一遍）：与 D-V1 同一条流程，走手机界面 ================= */
+async function phoneFlow(w, hgt) {
+  console.log(`\n—— E-V1 ${w}×${hgt}（安全区 ${(SAFE[`${w}x${hgt}`] ?? [0, 0, 0, 0]).join('/')}） ——`);
+  const T = await touchPage(w, hgt);
+  const { page } = T;
+  const V = `${w}×${hgt}`;
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* */ } });
+  await page.reload(); await T.wait(1500);
+
+  // E2-9 标题页：标题、开始都在屏内
+  check(`${V} E2-9 标题页“开始”完整显示在屏内`, await page.evaluate(() => { const b = document.querySelector('#btn-new').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; }));
+  await checkLayout(T, `${V} 标题页`, { regionsOnly: true });
+  // 开始 → 选势力（横向轮播，返回与开局固定在底部）→ 开局过场
+  await T.tap('#btn-new'); await T.wait(900);
+  check(`${V} 点“开始”出现选势力`, (await page.locator('#pick .pcard').count()) === 5);
+  const pk = await page.evaluate(() => { const c = document.querySelector('#pick .pick-cards'); const go = document.querySelector('#pick-go').getBoundingClientRect(); const back = document.querySelector('.pick-back').getBoundingClientRect(); const card = document.querySelector('#pick .pcard').getBoundingClientRect();
+    return { scroll: c.scrollWidth > c.clientWidth + 10, snap: getComputedStyle(c).scrollSnapType, go: go.bottom <= innerHeight && go.top >= 0, back: back.bottom <= innerHeight, ratio: c.clientWidth / card.width }; });
+  check(`${V} E2-10 选势力为横向吸附轮播，一次约一张半`, pk.scroll && /x/.test(pk.snap) && pk.ratio > 1.2 && pk.ratio < 2.2, JSON.stringify(pk));
+  check(`${V} E2-10 “返回”“开局”固定在底部、始终可见`, pk.go && pk.back, JSON.stringify(pk));
+  await checkLayout(T, `${V} 选势力`, { regionsOnly: true });
+  await T.tap('#pick-qing'); await T.wait(200);
+  check(`${V} E2-10 滑到后面的卡也能点中，开局钮仍在屏内`, await page.evaluate(() => { const g = document.querySelector('#pick-go').getBoundingClientRect(); return document.querySelector('#pick-qing').classList.contains('on') && g.bottom <= innerHeight; }));
+  await T.tap('#pick-hongguang'); await T.wait(200);
+  await T.tap('#pick-go'); await T.wait(900);
+  if (await T.visible('#remind-a2hs-ok')) { await T.tap('#remind-a2hs-ok'); await T.wait(200); }
+  check(`${V} 开局过场出现`, await T.visible('#intro'));
+  check(`${V} E2-11 开局过场印与文字左右并排`, await page.evaluate(() => { const a = document.querySelector('#intro .i-seal'), b = document.querySelector('#intro .i-name'); /* 看布局位置，不看入场动画的缩放 */ return a.offsetLeft + a.offsetWidth <= b.offsetLeft + 1; }));
+  await T.tap('#intro'); await T.wait(1100);
+  check(`${V} 进入地图`, (await T.text('#date-label')).includes('崇祯十七年五月'));
+  check(`${V} E2-1 顶栏高 ≤ 44px，只露银、粮、兵`, await page.evaluate(() => { const t = document.querySelector('#topbar').getBoundingClientRect(); const pills = [...document.querySelectorAll('#topbar .res .pill')].filter(p => getComputedStyle(p).display !== 'none'); return t.height <= 44.5 && pills.length === 3; }));
+  check(`${V} E2-4 E2-5 地图左侧有“报”“军”两钮，军带数量角标`, await T.visible('#btn-report') && await T.visible('#armybar-fold') && /\d/.test(await T.text('#armybar-fold .badge')));
+  // E2-13 开局三步：一行小条，点按展开（手势说明在展开后）
+  check(`${V} E2-13 开局三步缩成一行小条`, await page.evaluate(() => document.querySelector('#hint').getBoundingClientRect().height <= 50));
+  await T.tap('#hint .q-step.now'); await T.wait(250);
+  check(`${V} E2-13 点按展开，D3-3 内有手势说明`, await T.visible('#hint-gesture') && /双指缩放/.test(await T.text('#hint-gesture')));
+  await checkLayout(T, `${V} 开局三步展开`, { regionsOnly: true });
+  await T.tap('#hint .q-step.now'); await T.wait(200);
+  await T.shot('map');
+  await checkLayout(T, `${V} 地图`);
+
+  // 点南京：右侧半屏抽屉，政令台并入抽屉底部（E2-2、E2-3）
+  const how = await tapCity(T, 'nanjing');
+  check(`${V} 点南京打开城池抽屉`, (await T.text('#city-name')).includes('南京'), `${how} ${await T.text('#city-name')}`);
+  check(`${V} D2-5 点按城池：打开抽屉的同时显示小卡`, await T.visible('#tooltip') && /南京/.test(await T.text('#tooltip')));
+  const dw = await page.evaluate(() => { const p = document.querySelector('#panel').getBoundingClientRect(), d = document.querySelector('#cmddock').getBoundingClientRect(); return { pw: p.width / innerWidth, w: p.width, dockIn: Math.abs(d.left - p.left) < 2 && Math.abs(d.right - p.right) < 2 && d.top >= p.bottom - 1 }; });
+  check(`${V} E2-2 城池抽屉约半屏（最小 340px），E2-3 政令台并在抽屉底部`, dw.pw >= 0.4 && dw.pw <= 0.6 && dw.w >= 339 && dw.dockIn, JSON.stringify(dw));
+  check(`${V} E3-1 概况首屏：驻军、仓粮、府库与三个圆环；农商文刻度在“详情”里`, await T.visible('#city-garrison') && await T.visible('#panel .crings') && !(await T.visible('#city-dev-agri')) && await T.visible('#panel .tier-more'));
+  await page.locator('#panel .tier-more').scrollIntoViewIfNeeded();
+  await T.tap('#panel .tier-more'); await T.wait(250);
+  check(`${V} E3-1 点“详情”展开刻度与人口`, await T.visible('#city-dev-agri') && await T.visible('#city-pop'));
+  await page.locator('#panel .tier-more').scrollIntoViewIfNeeded();
+  await T.tap('#panel .tier-more'); await T.wait(200);
+  check(`${V} D3-1 政令台上直接写出可募之数`, /募兵\s*[\d,.]+/.test(await T.text('#act-recruit')), await T.text('#act-recruit'));
+  await T.shot('city');
+  await checkLayout(T, `${V} 城池抽屉与政令台`);
+
+  // 募兵：全屏表单，标题栏有返回，确认在右下（E2-7）
+  await page.locator('#act-recruit').scrollIntoViewIfNeeded();
+  await T.tap('#act-recruit'); await T.wait(450);
+  check(`${V} 募兵表单打开`, await T.visible('#recruit-ok'));
+  check(`${V} E2-7 表单全屏，左上返回，确认在右下角`, await page.evaluate(() => { const d = document.querySelector('#modal .dialog').getBoundingClientRect(); const ok = document.querySelector('#recruit-ok').getBoundingClientRect(); const bk = document.querySelector('#modal .dh-back')?.getBoundingClientRect();
+    return d.width >= innerWidth * 0.85 && d.height >= innerHeight * 0.9 && ok.bottom <= innerHeight && ok.right > innerWidth * 0.7 && ok.top > innerHeight * 0.6 && !!bk && bk.width > 0 && bk.left < innerWidth * 0.2 && bk.top < 60; }));
+  await T.shot('recruit');
+  await checkLayout(T, `${V} 募兵表单`);
+  await T.tap('#recruit-ok'); await T.wait(350);
+  // E2-6 本月命令在“结束本月”的角标里，点开可撤销
+  check(`${V} E2-6 命令收进“结束本月”角标`, await T.visible('#ph-orders') && (await T.text('#ph-orders')).trim() === '1' && !(await T.visible('#orders')));
+  await T.tap('#ph-orders'); await T.wait(250);
+  check(`${V} E2-6 点角标展开命令列表，募兵在列`, (await T.text('#orders')).includes('募兵') && await T.visible('#orders .order button'));
+  await checkLayout(T, `${V} 命令列表`);
+  await T.tap('#ph-orders'); await T.wait(200);
+
+  // E2-5 “军”钮 → 军队抽屉（城池抽屉随之收起）→ 督师标营 → 出征 → 太平：预览后确认（D2-4）
+  await T.tap('#armybar-fold'); await T.wait(300);
+  check(`${V} E1-1 打开军队抽屉，城池抽屉自动收起`, !(await T.visible('#panel')) && await page.evaluate(() => !document.querySelector('#armybar').classList.contains('fold')));
+  await checkLayout(T, `${V} 军队抽屉`);
+  await T.tap('#armybar [data-army="a_shi"]'); await T.wait(600);
+  check(`${V} 点军队打开军队面板，军队抽屉收起`, (await T.text('#army-name')).includes('督师标营') && await page.evaluate(() => document.querySelector('#armybar').classList.contains('fold')));
+  check(`${V} D3-1 军略所选一项的得失直接写出`, await T.visible('#army-conduct .conduct-tip'));
+  await checkLayout(T, `${V} 军队面板`);
+  await T.tap('#ring-march'); await T.wait(300);
+  check(`${V} 环形菜单“出征”进入选目标，抽屉让出地图`, await T.visible('#targetbar') && !(await T.visible('#panel')));
+  const n0 = await page.evaluate(() => NM.orders.length);
+  await tapCity(T, 'taiping');
+  check(`${V} D2-4 第一次点按只预览：显示路线与小卡，不下令`, await page.evaluate(n => NM.orders.length === n && !!NM.targetCb && !!NM.map.view.targeting?.path?.length, n0) && await T.visible('#tooltip'));
+  await tapCity(T, 'taiping');
+  check(`${V} D2-4 再点同一座城：确认出征`, await page.evaluate(() => NM.orders.some(o => o.kind === 'army' && o.army === 'a_shi')), await page.evaluate(() => NM.orders.map(o => o.kind).join()));
+
+  // E2-4 “报”钮 → 全屏军情
+  await tapCity(T, 'nanjing');
+  await T.tap('#btn-report'); await T.wait(450);
+  check(`${V} E2-4 军情全屏，城池抽屉收起`, await page.evaluate(() => { const r = document.querySelector('#report').getBoundingClientRect(); return r.width >= innerWidth * 0.85 && document.querySelector('#panel').classList.contains('hidden'); }));
+  await checkLayout(T, `${V} 军情`);
+  await T.tap('#report .nav button:last-child'); await T.wait(300);
+  check(`${V} D2-7 军情有关闭按钮`, !(await T.visible('#report')));
+
+  // D2-7 系统返回：依次关闭弹窗、抽屉
+  await tapCity(T, 'nanjing');
+  await T.tap('#act-policy'); await T.wait(450);
+  await page.evaluate(() => history.back()); await T.wait(300);
+  check(`${V} D2-7 返回先关弹窗`, !(await T.visible('#modal')) && await T.visible('#panel'));
+  await page.evaluate(() => history.back()); await T.wait(300);
+  check(`${V} D2-7 再返回关抽屉，页面仍在`, !(await T.visible('#panel')) && await T.visible('#topbar'));
+
+  // 结束本月 → 看完战报
+  const m = await endMonth(T);
+  check(`${V} 结束本月：日期前进`, m.after && m.after !== m.before, `${m.before} → ${m.after}`);
+  check(`${V} 战报逐条播放并看完`, m.news, JSON.stringify(m));
+  check(`${V} 本月得失卡出现并点掉`, m.summary, JSON.stringify(m));
+  await T.shot('after-month');
+  // 点了“看全部军情”时月末会打开军情：看完关上
+  if (await T.visible('#report')) { await T.tap('#report .nav button:last-child'); await T.wait(300); }
+
+  // E-V3 竖过来：全屏提示横过来（不能关）；横回来恢复，对局不变
+  const date = await T.text('#date-label');
+  await page.setViewportSize({ width: hgt, height: w }); await T.wait(300);
+  check(`${V} E-V3 竖屏时全屏提示“请横过来玩”，没有关闭按钮`, await T.visible('#rotate') && /横过来/.test(await T.text('#rotate')) && !(await T.visible('#rotate-ok')) && await page.evaluate(() => { const r = document.querySelector('#rotate').getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight; }));
+  await page.setViewportSize({ width: w, height: hgt }); await T.wait(300);
+  check(`${V} E-V3 横回来提示消失，对局不变`, !(await T.visible('#rotate')) && (await T.text('#date-label')) === date && await page.evaluate(() => document.documentElement.dataset.layout === 'phone'));
+
+  // 手动攻城战：由测试布置一场攻城（攻方），其余全用点按（E4）
+  const battle = page.evaluate(() => NM_testBattle('siege', 'att'));
+  await page.waitForSelector('#battle .shud', { timeout: 10000 }).catch(() => {});
+  await T.wait(500);
+  if (await T.visible('#att-assault')) {
+    check(`${V} E4-5 战前选择卡上“委任部将”醒目`, await page.evaluate(() => { const a = document.querySelector('#battle-auto'); return !!a && a.getBoundingClientRect().height >= 44 && a.classList.contains('auto-hl'); }));
+    await checkLayout(T, `${V} 攻城方略`); await T.tap('#att-assault'); await T.wait(300);
+  }
+  check(`${V} 攻城战开打`, await page.evaluate(() => !!window.NM_siege && !window.NM_siege.sim.over));
+  check(`${V} E4-1 触屏操作条在战场底部一行`, await page.evaluate(() => { const b = document.querySelector('#btouch'); if (!b) return false; const r = b.getBoundingClientRect(); const kids = [...b.children].filter(k => k.getBoundingClientRect().width > 0); return r.bottom > innerHeight * 0.8 && new Set(kids.map(k => Math.round(k.getBoundingClientRect().top))).size === 1; }));
+  check(`${V} E4-3 手机默认战斗速度慢一档`, await page.evaluate(() => NM_siege.speed < 1), await page.evaluate(() => NM_siege.speed));
+  check(`${V} E4-4 双方信息条压成一行（≤ 56px 高），战报默认收起为一行`, await page.evaluate(() => { const t = document.querySelector('#battle .shud'); const log = document.querySelector('#battle .stoast'); return !!t && t.getBoundingClientRect().height <= 56 && (!log || log.getBoundingClientRect().height <= 40); }), await page.evaluate(() => [document.querySelector('#battle .shud')?.getBoundingClientRect().height, document.querySelector('#battle .stoast')?.getBoundingClientRect().height].join()));
+  await T.tap('#bt-pause'); await T.wait(300);
+  check(`${V} D4-3 点“暂停”即暂停`, (await T.text('#bt-pause')).includes('继续'), await T.text('#bt-pause'));
+  const me = await page.evaluate(() => { const v = NM_siege.view; const u = NM_siege.sim.units.find(x => x.side === v.o.me && x.state !== 'gone' && x.troops >= 1 && x.kind === 'inf') ?? NM_siege.sim.units.find(x => x.side === v.o.me && x.state !== 'gone'); const q = v.unitScreen(u.id); const r = v.cv.getBoundingClientRect(); return { id: u.id, x: r.left + q[0], y: r.top + q[1] }; });
+  await T.tapXY(me.x, me.y); await T.wait(200);
+  check(`${V} D4-1 点按我军一营即选中`, await page.evaluate(id => NM_siege.view.selected === id, me.id), await page.evaluate(() => NM_siege.view.selected));
+  check(`${V} E4-2 每营点按半径 ≥ 24px`, await page.evaluate(() => (NM_siege.view.hitR?.() ?? 0) >= 24), await page.evaluate(() => NM_siege.view.hitR?.()));
+  const seg = await page.evaluate(() => { const v = NM_siege.view; const q = v.segScreen(2); const r = v.cv.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; });
+  const ord0 = await page.evaluate(id => JSON.stringify(NM_siege.sim.units.find(u => u.id === id).order), me.id);
+  await T.tapXY(seg[0], seg[1]); await T.wait(200);
+  const ord1 = await page.evaluate(id => NM_siege.sim.units.find(u => u.id === id).order, me.id);
+  check(`${V} D4-1 点按城墙段下令`, JSON.stringify(ord1) !== ord0, JSON.stringify(ord1));
+  await T.tap('#bt-all'); await T.wait(200);
+  const nAll = await page.evaluate(() => { const v = NM_siege.view; return { sel: [v.selected, ...v.group].filter(Boolean).length, mine: NM_siege.sim.units.filter(u => u.side === v.o.me && u.state !== 'gone' && u.state !== 'rout').length }; });
+  check(`${V} D4-2 “全选”选中全部我军`, nAll.sel === nAll.mine && nAll.sel > 1, JSON.stringify(nAll));
+  const g = await T.center('#bt-grp-1');
+  if (T.cdp) await T.longPress(g[0], g[1], 700);
+  else await page.locator('#bt-grp-1').dispatchEvent('pointerdown').then(() => T.wait(700)).then(() => page.locator('#bt-grp-1').dispatchEvent('pointerup'));
+  await T.wait(200);
+  check(`${V} D4-3 长按“编队一”存入当前所选`, await page.locator('#bt-grp-1.on').count() === 1);
+  await T.tap('#bt-deselect'); await T.wait(200);
+  await T.tap('#bt-grp-1'); await T.wait(200);
+  check(`${V} D4-3 点按“编队一”调出`, await page.evaluate(n => [NM_siege.view.selected, ...NM_siege.view.group].filter(Boolean).length === n, nAll.sel));
+  await T.shot('siege');
+  await checkLayout(T, `${V} 攻城战`);
+  await T.tap('#bt-pause'); await T.wait(500);
+  check(`${V} D4-3 再点“继续”`, (await T.text('#bt-pause')).includes('暂停'), await T.text('#bt-pause'));
+  await page.evaluate(() => window.NM_siegeSkip?.()); await T.wait(600);
+  if (await T.visible('.sresult')) await T.tap('.sresult').catch(() => {});
+  await Promise.race([battle, T.wait(10000)]);
+  await T.wait(400);
+  check(`${V} 打完攻城战回到地图`, !(await T.visible('#battle')));
+
+  // 存档 → 读档：菜单、存档都是全屏页（E2-14、E2-8）
+  const date2 = await T.text('#date-label');
+  await T.tap('#btn-menu'); await T.wait(700);
+  check(`${V} E2-14 菜单为全屏页面`, await page.evaluate(() => { const r = document.querySelector('#menu').getBoundingClientRect(); return r.width >= innerWidth * 0.85 && r.height >= innerHeight * 0.85; }));
+  await checkLayout(T, `${V} 菜单`);
+  await T.tap('#btn-save'); await T.wait(450);
+  await checkLayout(T, `${V} 存档`);
+  await T.tap('[data-save="1"]'); await T.wait(500);
+  check(`${V} 存档写入存档 1`, await page.evaluate(() => !!localStorage.getItem('nanming:slot:1')));
+  if (await T.visible('#modal .dh-back')) { await T.tap('#modal .dh-back'); await T.wait(300); }
+  await T.tap('#btn-menu'); await T.wait(300);
+  await T.tap('#btn-save'); await T.wait(450);
+  await T.tap('[data-load="1"]'); await T.wait(800);
+  check(`${V} 读档后日期一致`, (await T.text('#date-label')) === date2, `${date2} vs ${await T.text('#date-label')}`);
+  check(`${V} 全程没有页面错误`, T.errors.length === 0, T.errors.slice(0, 3).join(' | '));
+  await T.ctx.close();
+}
+
 try {
   await basics();
   for (const [w, hgt] of VIEWPORTS) {
-    try { await flow(w, hgt); } catch (e) { check(`${w}×${hgt} 流程没有中途出错`, false, String(e?.stack ?? e)); }
+    try { await (isPhoneVP(w, hgt) ? phoneFlow : flow)(w, hgt); } catch (e) { check(`${w}×${hgt} 流程没有中途出错`, false, String(e?.stack ?? e)); }
   }
 } catch (e) {
   check('触屏测试没有中途出错', false, String(e?.stack ?? e));
