@@ -93,7 +93,17 @@
 
 ## 开发决定
 
-（实现时填写）
+### C-基础（2026-12-02，代理 C）
+1. **字重只保留 500。** 每种字重子集约 410KB，两种就会超过 800KB。700/900 由浏览器合成粗体，`@font-face` 只声明 400–500。书法字（Ma Shan Zheng）是视觉特色，优先保留。
+2. **书法字按优先次序填满剩余体积。** 候选为不超过 4 字的短字面量中的字，越短越优先，同长度按出现次数排。超出时从末尾舍去（当前舍 211 字，回退正文字体）。以后加文字也不会超限，只是书法覆盖变少。合计约 790KB。
+3. **字体来源。** GitHub 不可达，改用 npm 上的 `@expo-google-fonts/noto-serif-sc@0.4.4`、`@expo-google-fonts/ma-shan-zheng@0.4.3`（Google Fonts 原样的 TTF，附 OFL）。`tools/fetch-fonts.mjs` 获取后放 `assets/fonts/src/`（不入库）；子集、字表、fonts.json 入库。不用 `@fontsource`，因为它已切成上百分块，无法再子集化。
+4. 子集工具 `subset-font`（harfbuzz wasm），关闭 hinting；构建时回读 woff2 的 cmap 校验。
+5. 源字体本身缺字：正文缺 ▴▾✕（交系统字体）；书法缺 淓瓖颙（回退正文）。
+6. **C3-2 不替换 relief.png。** 无损 WebP 只小 11.5%（713,627 → 631,312 字节），像素逐一相同，但不到 20% 的门槛。
+7. SW 注册为构建时注入的内联脚本，不占首屏 JS；新版等玩家刷新后接管（页面发 SKIP_WAITING）。
+8. C4-4 画布预算取保守值：单画布 16,777,216 像素、总内存 160MB，所有浏览器统一（`src/render/canvasBudget.ts`）。
+9. 部署先传 assets 再传入口页，默认不删旧资源（`NM_DEPLOY_PRUNE=1` 才清理）。
+10. Playwright WebKit 的离线模拟会绕过 SW 直接报错，WebKit 下改为停掉本地服务器模拟断网。WebKit 内核手动解压安装在 `~/Library/Caches/ms-playwright/webkit-2248`。Firefox 内核未安装，`e2e:firefox` 尚未实际运行。
 
 ## 变更记录
 
