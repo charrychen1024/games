@@ -2,8 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { layoutOf, TIERS } from '../src/ui/layout/tier';
-import { formOf, FORMS, PANEL_EL, type PanelId } from '../src/ui/layout/shell';
+import { layoutOf, askRotate } from '../src/ui/layout/tier';
+import { formOf, FORMS, PANEL_EL, swipeCloses, drawersToClose, type PanelId } from '../src/ui/layout/shell';
 
 const root = path.join(__dirname, '..');
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
@@ -42,9 +42,41 @@ describe('A3-1 布局档位', () => {
 });
 
 describe('A3-3 外壳', () => {
-  it('A3-3 本期各档位各面板一律为侧栏；未实现的形态退回侧栏', () => {
-    for (const t of TIERS) for (const p of Object.keys(PANEL_EL) as PanelId[]) expect(formOf(p, t)).toBe('side');
-    expect(Object.keys(FORMS)).toEqual(['side']);
+  it('A3-3 wide、desk 各面板一律为侧栏；未实现的形态退回侧栏', () => {
+    for (const t of ['wide', 'desk'] as const) for (const p of Object.keys(PANEL_EL) as PanelId[]) expect(formOf(p, t)).toBe('side');
+    expect(Object.keys(FORMS).sort()).toEqual(['drawer', 'side']);
+    expect(formOf('city', 'phone')).toBe('side');
+  });
+  it('D1-2 tablet：城池面板为右侧抽屉，军情为左侧抽屉，政令台与军队栏不变', () => {
+    expect(formOf('city', 'tablet')).toBe('drawer');
+    expect(formOf('report', 'tablet')).toBe('drawer');
+    expect(formOf('dock', 'tablet')).toBe('side');
+    expect(formOf('armybar', 'tablet')).toBe('side');
+  });
+  it('D1-2 向抽屉所靠的一边横滑 ≥ 60px 收起，上下滚动不算', () => {
+    expect(swipeCloses('right', 80, 10)).toBe(true);
+    expect(swipeCloses('right', -80, 0)).toBe(false);
+    expect(swipeCloses('left', -90, 20)).toBe(true);
+    expect(swipeCloses('right', 50, 0)).toBe(false);
+    expect(swipeCloses('right', 80, 70)).toBe(false);
+  });
+  it('D1-3 宽 < 1200 时左右抽屉互斥；宽屏或非平板不收', () => {
+    expect(drawersToClose('report', ['city', 'report'], 'tablet', 1024)).toEqual(['city']);
+    expect(drawersToClose('city', ['city', 'report'], 'tablet', 1180)).toEqual(['report']);
+    expect(drawersToClose('city', ['city', 'report', 'dock'], 'tablet', 1366)).toEqual([]);
+    expect(drawersToClose('city', ['city', 'report'], 'desk', 1100)).toEqual([]);
+  });
+});
+
+describe('D 平板竖屏', () => {
+  it('D 触屏平板竖拿时提示横过来；关掉提示后按手机布局；鼠标窄窗口不提示', () => {
+    expect(askRotate(768, 1024, true)).toBe(true);
+    expect(askRotate(1024, 768, true)).toBe(false);
+    expect(askRotate(768, 1024, false)).toBe(false);
+    expect(askRotate(390, 844, true)).toBe(false);
+    expect(layoutOf(768, 1024, true)).toBe('tablet');
+    expect(layoutOf(768, 1024, true, true)).toBe('phone');
+    expect(layoutOf(1024, 768, true, true)).toBe('tablet');
   });
 });
 

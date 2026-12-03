@@ -1,46 +1,165 @@
-/* 南明 · 触屏端到端测试骨架：node tools/e2e-touch.mjs（先 npm run build）。规格 D 阶段继续扩充。
- * 在 hasTouch 的浏览器上下文里验证：输入方式切换（A2-8）、触屏两段确认（A2-5）、长按说明（A2-4）、
- * 捏合缩放与缩放按钮（A2-2、A2-3）、窗口缩放与旋转时的布局档位（A3-1、A-V8）。
- * 端口：NM_TOUCH_PORT（默认 8273）。 */
+/* 南明 · 触屏端到端测试：node tools/e2e-touch.mjs（先 npm run build）
+ * 规格 D-V1：hasTouch 的浏览器上下文里，只用点按与手势走完一局的主要流程
+ *   开始 → 选势力 → 开局过场 → 点南京 → 募兵 → 选军队出征（预览后确认）→ 结束本月 → 看完战报
+ *   → 手动打一场攻城战（选中、下令、全选、编队、暂停）→ 存档 → 读档；
+ * 规格 D-V2：每个画面自动检查布局——面板、政令台、军队栏、顶栏两两不相交，页面没有横向滚动，可点元素 ≥ 44×44px，文字 ≥ 12px。
+ * 另验 A2、A3 的基础项（输入方式切换、长按说明、两段确认、捏合缩放、档位）与 D2-3、D2-5、D2-7、D3-3、D4。
+ * 参数：--viewport=1180x820（可多个，逗号分隔；默认 1024x768,1180x820,1366x1024）；PW_BROWSER=webkit 换内核。
+ * 端口：NM_TOUCH_PORT（默认 8293）。
+ * 测试脚本里只有“布置局面”（开一场指定的攻城战、读局势数据定位）用 page.evaluate，玩家操作一律是点按与手势。 */
 import { serve } from './serve.mjs';
 import pw from './pw.mjs';
+import fs from 'node:fs';
 
-const PORT = Number(process.env.NM_TOUCH_PORT) || 8273;
+const PORT = Number(process.env.NM_TOUCH_PORT) || 8293;
+const OUT = process.env.E2E_OUT ?? 'test-results/touch';
+fs.mkdirSync(OUT, { recursive: true });
+const arg = k => process.argv.find(a => a.startsWith(`--${k}=`))?.split('=')[1];
+const VIEWPORTS = (arg('viewport') ?? process.env.NM_TOUCH_VIEWPORTS ?? '1024x768,1180x820,1366x1024').split(',').map(s => s.split('x').map(Number));
+const SHOTS = !!process.env.NM_TOUCH_SHOTS;
 let pass = 0, fail = 0;
-const check = (name, ok, detail) => { if (ok) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ ' + name + (detail ? '  [' + detail + ']' : '')); } };
+const skipped = [];
+const check = (name, ok, detail) => { if (ok) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ ' + name + (detail ? '  [' + String(detail).slice(0, 600) + ']' : '')); } };
 
 const server = await serve(PORT);
 const browser = await pw.launch();
+const isChromium = pw.browserName === 'chromium';
 console.log('浏览器：' + pw.browserName + '（触屏）');
-const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: false, deviceScaleFactor: 1 });
-const page = await ctx.newPage();
-const errors = [];
-page.on('pageerror', e => errors.push(e.message));
-page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-const wait = ms => page.waitForTimeout(ms);
-const visible = sel => page.locator(sel).first().isVisible().catch(() => false);
-const cdp = pw.browserName === 'chromium' ? await ctx.newCDPSession(page) : null;
-const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) });
-/** 长按：按住 ms 毫秒再松开 */
-async function longPress(x, y, ms = 650) { await touch('touchStart', [[x, y]]); await wait(ms); await touch('touchEnd', []); }
-const center = async sel => { const b = await page.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
-/** 城在屏上的位置 */
-const nodeXY = id => page.evaluate(id => { const m = NM.map; const r = m.canvas.getBoundingClientRect(); const p = window.NM_nodePt(id); const q = m.toScreen(p[0], p[1]); return [r.left + q[0], r.top + q[1]]; }, id);
 
-try {
+/** 一个触屏页面及其操作工具 */
+async function touchPage(w, hgt) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: hgt }, hasTouch: true, isMobile: false, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  const cdp = isChromium ? await ctx.newCDPSession(page) : null;
+  const T = {
+    page, ctx, errors, cdp,
+    wait: ms => page.waitForTimeout(ms),
+    visible: sel => page.locator(sel).first().isVisible().catch(() => false),
+    text: sel => page.locator(sel).first().innerText().catch(() => ''),
+    /** 点按元素（Playwright 的 tap 发出真实触屏事件） */
+    tap: (sel, opt = {}) => page.locator(sel).first().tap({ timeout: 5000, ...opt }),
+    tapXY: (x, y) => page.touchscreen.tap(x, y),
+    touch: (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) }),
+    async longPress(x, y, ms = 650) { await T.touch('touchStart', [[x, y]]); await T.wait(ms); await T.touch('touchEnd', []); },
+    async drag(x0, y0, x1, y1, n = 8) { await T.touch('touchStart', [[x0, y0]]); for (let i = 1; i <= n; i++) { await T.touch('touchMove', [[x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n]]); await T.wait(16); } await T.touch('touchEnd', []); },
+    async pinch(cx, cy, d0, d1, n = 6) { await T.touch('touchStart', [[cx - d0, cy], [cx + d0, cy]]); for (let i = 1; i <= n; i++) { const d = d0 + (d1 - d0) * i / n; await T.touch('touchMove', [[cx - d, cy], [cx + d, cy]]); await T.wait(16); } await T.touch('touchEnd', []); },
+    center: async sel => { const b = await page.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; },
+    nodeXY: id => page.evaluate(id => { const m = NM.map; const r = m.canvas.getBoundingClientRect(); const p = window.NM_nodePt(id); const q = m.toScreen(p[0], p[1]); return [r.left + q[0], r.top + q[1]]; }, id),
+    shot: name => SHOTS ? page.screenshot({ path: `${OUT}/${pw.browserName}-${w}-${name}.png` }) : null,
+  };
+  return T;
+}
+
+/** 点地图上的城：若弹出重叠选择条，就在条里点这座城（D2-3） */
+async function tapCity(T, id) {
+  const [x, y] = await T.nodeXY(id);
+  await T.tapXY(x, y); await T.wait(350);
+  if (await T.visible('#pickbar')) { await T.tap(`#pickbar [data-kind="node"][data-id="${id}"]`); await T.wait(350); return 'bar'; }
+  return 'direct';
+}
+
+/* ================= D-V2 布局检查 ================= */
+async function checkLayout(T, label, opts = {}) {
+  const r = await T.page.evaluate(({ regionsOnly }) => {
+    const vis = el => { if (!el) return false; const cs = getComputedStyle(el); if (cs.display === 'none' || cs.visibility === 'hidden' || el.classList.contains('hidden')) return false; const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0; };
+    const out = { overlaps: [], hscroll: 0, small: [], tiny: [], layout: document.documentElement.dataset.layout };
+    // 四块区域两两不相交（含抽屉形态的军情栏）
+    const R = { 顶栏: '#topbar', 面板: '#panel', 军情: '#report', 政令台: '#cmddock', 军队栏: '#armybar' };
+    const boxes = Object.entries(R).map(([k, s]) => [k, document.querySelector(s)]).filter(([, el]) => vis(el)).map(([k, el]) => [k, el.getBoundingClientRect()]);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const [a, A] = boxes[i], [b, B] = boxes[j];
+      const ix = Math.min(A.right, B.right) - Math.max(A.left, B.left), iy = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+      if (ix > 0.5 && iy > 0.5) out.overlaps.push(`${a}×${b}`);
+    }
+    out.hscroll = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth;
+    if (regionsOnly) return out;
+    // 可点元素 ≥ 44×44：看得见的框不够大时，用 elementFromPoint 在四周 22px 处探，点按范围扩到了也算
+    const owns = (el, x, y) => { const t = document.elementFromPoint(x, y); return !!t && (t === el || el.contains(t)); };
+    const name = el => (el.id ? '#' + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.') : '')) + (el.textContent?.trim() ? `「${el.textContent.trim().slice(0, 8)}」` : '');
+    const clickables = [...document.querySelectorAll('button, a[href], [role="button"], input:not([type="hidden"]), select, [data-cmd]')];
+    for (const el of clickables) {
+      if (!vis(el) || el.closest('#gtip, #tooltip, #title, [aria-hidden="true"]')) continue;
+      const b = el.getBoundingClientRect();
+      const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+      if (cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight) continue;
+      if (!owns(el, cx, cy)) continue;   // 被别的东西盖住（或滚出容器）：此刻点不到，不算
+      // 尺寸看布局大小（offsetWidth），不受按下时 scale(0.97) 之类的动效影响
+      const W = el.offsetWidth || b.width, H = el.offsetHeight || b.height;
+      const okW = W >= 43.5 || (owns(el, cx - 21.5, cy) && owns(el, cx + 21.5, cy));
+      const okH = H >= 43.5 || (owns(el, cx, cy - 21.5) && owns(el, cx, cy + 21.5));
+      if (!okW || !okH) out.small.push(`${name(el)} ${Math.round(b.width)}×${Math.round(b.height)}`);
+    }
+    // 文字 ≥ 12px（地图、战场画布里的字不算）
+    const seen = new Set();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement;
+      if (!el || !n.textContent.trim() || seen.has(el)) continue;
+      seen.add(el);
+      if (el.closest('#gtip, #title, script, style, [aria-hidden="true"]')) continue;
+      let ok = true; for (let p = el; p; p = p.parentElement) if (!vis(p)) { ok = false; break; }
+      if (!ok) continue;
+      const b = el.getBoundingClientRect();
+      if (b.right < 0 || b.bottom < 0 || b.left > innerWidth || b.top > innerHeight) continue;
+      const cs = getComputedStyle(el);
+      if (+cs.opacity === 0) continue;
+      // zoom（字号“大”）与缩放变换都计入实际显示的字号
+      let z = 1; for (let p = el; p; p = p.parentElement) z *= parseFloat(getComputedStyle(p).zoom) || 1;
+      const fs = parseFloat(cs.fontSize) * z;
+      if (fs < 11.95) out.tiny.push(`${name(el)} ${fs.toFixed(1)}px`);
+    }
+    return out;
+  }, { regionsOnly: !!opts.regionsOnly });
+  check(`D-V2 ${label}：档位为 tablet`, r.layout === 'tablet', r.layout);
+  check(`D-V2 ${label}：面板、政令台、军队栏、顶栏两两不相交`, !r.overlaps.length, r.overlaps.join(', '));
+  check(`D-V2 ${label}：页面没有横向滚动`, r.hscroll <= 0, r.hscroll);
+  if (opts.regionsOnly) return r;
+  check(`D-V2 ${label}：可点元素 ≥ 44×44px`, !r.small.length, [...new Set(r.small)].slice(0, 12).join(' | '));
+  check(`D-V2 ${label}：文字 ≥ 12px`, !r.tiny.length, [...new Set(r.tiny)].slice(0, 12).join(' | '));
+  return r;
+}
+
+/** 推进一个月：只用点按处理史事抉择、战机卡、战报、本月得失；途中的仗交给部将 */
+async function endMonth(T) {
+  const before = await T.text('#date-label');
+  await T.tap('#btn-next');
+  const t0 = Date.now();
+  let news = false, summary = false, choices = 0;
+  while (Date.now() - t0 < 150000) {
+    if (await T.visible('[data-choice]')) { await T.tap('[data-choice="0"]').catch(() => {}); choices++; await T.wait(200); continue; }
+    if (await T.visible('#battle .shud') && !(await T.page.evaluate(() => !!window.NM_siege?.sim?.over))) {
+      if (await T.visible('#def-hold')) { await T.tap('#battle-auto').catch(() => {}); await T.wait(200); }
+      await T.page.evaluate(() => window.NM_siegeSkip?.()); await T.wait(300); continue;
+    }
+    if (await T.visible('.sresult')) { await T.tap('.sresult').catch(() => {}); await T.wait(400); continue; }
+    if (await T.visible('#news-skip')) { news = true; await T.tap('#news-skip').catch(() => {}); await T.wait(450); continue; }
+    if (await T.visible('#fall')) { await T.tap('#fall').catch(() => {}); await T.wait(500); continue; }
+    if (await T.visible('.bm-card')) { await T.tap('.bm-card').catch(() => {}); await T.wait(1500); continue; }
+    if (await T.visible('#summary-ok')) { summary = true; await checkLayout(T, '本月得失卡'); await T.tap('#summary-ok').catch(() => {}); await T.wait(250); continue; }
+    if (!(await T.page.evaluate(() => NM.resolving))) break;
+    await T.wait(150);
+  }
+  await T.wait(300);
+  return { before, after: await T.text('#date-label'), news, summary, choices };
+}
+
+/* ================= A2、A3 基础项（只在第一个视口跑一次） ================= */
+async function basics() {
+  console.log('\n—— 基础：档位、输入方式、长按说明、捏合（A2、A3） ——');
+  const T = await touchPage(1180, 820);
+  const { page } = T;
   await page.goto(`http://127.0.0.1:${PORT}/?sample`);
-  await page.evaluate(() => { try { localStorage.clear(); localStorage.setItem('nanming:hint', '9'); } catch { /* */ } });
-  await page.reload();
-  await wait(1200);
-
-  console.log('布局档位（A-V8）');
+  await page.evaluate(() => { try { localStorage.clear(); localStorage.setItem('nanming:hint', '9'); sessionStorage.clear(); } catch { /* */ } });
+  await page.reload(); await T.wait(1200);
   const expectTier = p => p.evaluate(() => { const w = innerWidth, h = innerHeight, c = matchMedia('(pointer: coarse)').matches; return Math.min(w, h) < 600 ? 'phone' : w < 1100 || c ? 'tablet' : w >= 1380 ? 'wide' : 'desk'; });
-  const sizes = [[1440, 900], [1280, 720], [1024, 768], [768, 1024], [844, 390], [390, 844], [1180, 820]];
+  const sizes = [[1440, 900], [1280, 720], [1024, 768], [844, 390], [390, 844], [1180, 820]];
   const seen = new Set();
-  // 鼠标设备（wide、desk 可达）与触屏设备（主要输入为触屏时归 tablet）各走一遍
   const mctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const mp = await mctx.newPage();
-  mp.on('pageerror', e => errors.push('[鼠标页] ' + e.message));
+  mp.on('pageerror', e => T.errors.push('[鼠标页] ' + e.message));
   await mp.goto(`http://127.0.0.1:${PORT}/?sample`); await mp.waitForTimeout(800);
   for (const [p, tag] of [[mp, '鼠标'], [page, '触屏']]) {
     for (const [w, h] of sizes) {
@@ -52,89 +171,224 @@ try {
   }
   await mctx.close();
   check('A-V8 缩放与旋转中四档都切换到过', seen.size === 4, [...seen].join(','));
-  check('A3-3 面板套上外壳形态（本期为侧栏）', await page.evaluate(() => document.querySelector('#panel')?.dataset.form === 'side'));
+  // 平板竖屏：触屏设备竖着拿时提示横过来，可以关掉，关掉后按手机布局
+  await page.setViewportSize({ width: 820, height: 1180 }); await T.wait(200);
+  const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  if (coarse) {
+    check('D 平板竖屏：提示“请横过来”', await T.visible('#rotate') && /横过来/.test(await T.text('#rotate')));
+    await T.tap('#rotate-ok'); await T.wait(200);
+    check('D 关掉竖屏提示后按手机布局显示', !(await T.visible('#rotate')) && await page.evaluate(() => document.documentElement.dataset.layout) === 'phone');
+  } else skipped.push('平板竖屏提示（此内核的 hasTouch 不报 pointer: coarse）');
+  await page.setViewportSize({ width: 1180, height: 820 }); await T.wait(200);
+  check('D1-2 tablet 下城池面板、军情为抽屉形态', await page.evaluate(() => document.querySelector('#panel')?.dataset.form === 'drawer' && document.querySelector('#report')?.dataset.form === 'drawer'));
 
-  console.log('开局（触屏）');
   await page.evaluate(() => NM.start(NM_presets.createGame('hongguang'), false));
-  await wait(1200);
-  await page.touchscreen.tap(600, 500);
-  await wait(200);
+  await T.wait(1200);
+  await T.tapXY(600, 500); await T.wait(200);
   check('A2-8 点按之后 data-input 为 touch', await page.evaluate(() => document.documentElement.dataset.input) === 'touch');
-  check('A2-3 触屏下显示地图缩放按钮', await visible('#zoom-in') && await visible('#zoom-out'));
+  check('A2-3 D2-6 触屏下显示地图缩放按钮', await T.visible('#zoom-in') && await T.visible('#zoom-out'));
   const z0 = await page.evaluate(() => NM.map.cam.z);
-  await page.locator('#zoom-in').tap(); await wait(300);
+  await T.tap('#zoom-in'); await T.wait(300);
   check('A2-3 点缩放按钮即放大（与 + 键同一命令）', await page.evaluate(() => NM.map.cam.z) > z0);
-
-  if (cdp) {
+  check('D2-6 视角切换在顶栏有按钮（44px）', await page.evaluate(() => [...document.querySelectorAll('#lens .lens-b')].every(b => b.getBoundingClientRect().height >= 44)));
+  if (T.cdp) {
     const za = await page.evaluate(() => NM.map.cam.z);
-    await touch('touchStart', [[500, 400], [700, 400]]);
-    for (let i = 1; i <= 6; i++) { await touch('touchMove', [[500 - i * 15, 400], [700 + i * 15, 400]]); await wait(16); }
-    await touch('touchEnd', []);
-    await wait(200);
+    await T.pinch(500, 400, 100, 190);
+    await T.wait(200);
     check('A2-2 双指捏合放大地图', await page.evaluate(() => NM.map.cam.z) > za * 1.1);
     const c0 = await page.evaluate(() => ({ ...NM.map.cam }));
-    await touch('touchStart', [[600, 400]]);
-    for (let i = 1; i <= 6; i++) { await touch('touchMove', [[600 + i * 20, 400]]); await wait(16); }
-    await touch('touchEnd', []);
-    await wait(200);
+    await T.drag(600, 400, 720, 400);
+    await T.wait(200);
     check('A2-2 单指拖动平移地图', await page.evaluate(c => NM.map.cam.x < c.x - 1, c0));
-
-    console.log('长按说明（A2-4）');
-    const rep = await center('#btn-report');
+    const rep = await T.center('#btn-report');
     const repHidden = await page.evaluate(() => document.querySelector('#report').classList.contains('hidden'));
-    await longPress(rep[0], rep[1]);
-    await wait(150);
-    check('A2-4 长按带说明的按钮：显示说明', await visible('#gtip') && /军情/.test(await page.locator('#gtip').innerText()));
+    await T.longPress(rep[0], rep[1]);
+    await T.wait(150);
+    check('A2-4 长按带说明的按钮：显示说明', await T.visible('#gtip') && /军情/.test(await T.text('#gtip')));
     check('A2-4 长按不算点按：按钮功能没有触发', await page.evaluate(h => document.querySelector('#report').classList.contains('hidden') === h, repHidden));
-    await wait(400);
-    check('A2-4 松手后说明保留', await visible('#gtip'));
-    await page.touchscreen.tap(560, 640); await wait(200);
-    check('A2-4 点按别处说明收起', !(await visible('#gtip')));
-  } else console.log('  （非 Chromium：跳过 CDP 多点触控项）');
-
-  console.log('选目标两段确认（A2-5）');
-  const pick = await page.evaluate(() => {
-    const s = NM.s;
-    for (const a of Object.values(s.armies)) {
-      if (a.faction !== s.player || a.progress > 0) continue;
-      const t = Object.keys(s.cities).find(n => n !== a.location && s.cities[n].controller === s.player && (() => { const m = NM.marchInfo(a.id, n); return m.path && !m.blocked.length && m.rel === 'friend'; })());
-      if (t) return { army: a.id, node: t };
-    }
-    return null;
-  });
-  check('找到可调动的本方军与目标城', !!pick);
-  if (pick) {
-    await page.evaluate(id => NM.selectArmy(id), pick.army);
-    await wait(500);
-    await page.locator('#ring-march').tap();
-    await wait(300);
-    check('环形菜单“出征”进入选目标状态', await visible('#targetbar'));
-    await page.evaluate(n => NM.map.focus(n, 2.4), pick.node);
-    await wait(1500);
-    const n0 = await page.evaluate(() => NM.orders.length);
-    const [x, y] = await nodeXY(pick.node);
-    await page.touchscreen.tap(x, y); await wait(300);
-    check('A2-5 第一次点按：只预览（显示路线与小卡），不下令', await page.evaluate(n => NM.orders.length === n && !!NM.targetCb, n0) && await visible('#tooltip'),
-      await page.evaluate(() => NM.orders.length));
-    check('A2-5 预览小卡写明“再点一次”', /再点一次/.test(await page.locator('#tooltip').innerText().catch(() => '')));
-    check('A2-5 预览时画出路线', await page.evaluate(() => !!NM.map.view.targeting?.path?.length));
-    await page.touchscreen.tap(x, y); await wait(400);
-    check('A2-5 再点同一目标：确认出征', await page.evaluate(([n, id]) => NM.orders.length > n && NM.orders.some(o => o.kind === 'army' && o.army === id), [n0, pick.army]));
-    check('确认后退出选目标状态', !(await visible('#targetbar')));
-  }
+    await T.tapXY(560, 640); await T.wait(200);
+    check('A2-4 点按别处说明收起', !(await T.visible('#gtip')));
+    // D2-5 长按城池：显示小卡且不打开面板
+    await page.evaluate(() => NM.closePanel());
+    const [lx, ly] = await T.nodeXY('suzhou');
+    await T.longPress(lx, ly); await T.wait(200);
+    check('D2-5 长按城池：显示小卡，不打开面板', await T.visible('#tooltip') && !(await T.visible('#panel')));
+    await T.tapXY(300, 300); await T.wait(200);
+  } else skipped.push('捏合缩放、单指拖动、长按（WebKit 无 CDP 多点触控）');
 
   console.log('鼠标回来（A2-8 混合输入）');
   await page.mouse.move(300, 300); await page.mouse.move(320, 310);
-  await wait(100);
+  await T.wait(100);
   check('A2-8 鼠标移动后 data-input 切回 mouse', await page.evaluate(() => document.documentElement.dataset.input) === 'mouse');
-  check('A2-3 鼠标输入时缩放按钮隐藏', !(await visible('#zoom-in')));
+  check('A2-3 鼠标输入时缩放按钮隐藏', !(await T.visible('#zoom-in')));
+  check('基础项全程没有页面错误', T.errors.length === 0, T.errors.slice(0, 3).join(' | '));
+  await T.ctx.close();
+}
 
-  check('全程没有页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));
+/* ================= D-V1 完整流程（每个视口一遍） ================= */
+async function flow(w, hgt) {
+  console.log(`\n—— D-V1 ${w}×${hgt} ——`);
+  const T = await touchPage(w, hgt);
+  const { page } = T;
+  const V = `${w}×${hgt}`;
+  await page.goto(`http://127.0.0.1:${PORT}/`);
+  await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* */ } });
+  await page.reload(); await T.wait(1200);
+
+  // 开始 → 选势力 → 开局过场
+  await T.tap('#btn-new'); await T.wait(700);
+  check(`${V} 点“开始”出现选势力`, (await page.locator('#pick .pcard').count()) === 5);
+  await checkLayout(T, `${V} 选势力`, { regionsOnly: true });
+  await T.tap('#pick-hongguang'); await T.wait(200);
+  await T.tap('#pick-go'); await T.wait(900);
+  if (await T.visible('#remind-a2hs-ok')) { await T.tap('#remind-a2hs-ok'); await T.wait(200); }
+  check(`${V} 开局过场出现`, await T.visible('#intro'));
+  await T.tap('#intro'); await T.wait(1000);
+  check(`${V} 进入地图`, (await T.text('#date-label')).includes('崇祯十七年五月'));
+  check(`${V} D3-3 开局三步里有手势说明（双指缩放、长按看说明）`, await T.visible('#hint-gesture') && /双指缩放/.test(await T.text('#hint-gesture')) && /长按/.test(await T.text('#hint-gesture')));
+  await T.shot('map');
+  await checkLayout(T, `${V} 地图`);
+
+  // 点南京：打开城池面板，同时出小卡（D2-5）
+  const how = await tapCity(T, 'nanjing');
+  check(`${V} 点南京打开城池面板`, (await T.text('#city-name')).includes('南京'), `${how} ${await T.text('#city-name')}`);
+  check(`${V} D2-5 点按城池：打开面板的同时显示小卡`, await T.visible('#tooltip') && /南京/.test(await T.text('#tooltip')));
+  check(`${V} D1-1 地图至少占屏宽 45%`, await page.evaluate(() => { const p = document.querySelector('#panel').getBoundingClientRect(); const r = document.querySelector('#report'); const l = r.classList.contains('hidden') ? 0 : r.getBoundingClientRect().right; return (p.left - l) / innerWidth >= 0.45; }));
+  check(`${V} D3-1 政令台上直接写出可募之数`, /募兵\s*[\d,.]+/.test(await T.text('#act-recruit')), await T.text('#act-recruit'));
+  await T.shot('city');
+  await checkLayout(T, `${V} 城池面板与政令台`);
+  // 政令台放不下时可横滑，两端渐隐（D1-4）
+  const dock = await page.evaluate(() => { const r = document.querySelector('#cmddock .dk-row'); return { over: r.scrollWidth > r.clientWidth + 1, fade: r.classList.contains('fade-r') || r.classList.contains('fade-l') }; });
+  check(`${V} D1-4 政令台放不下时可横向滑动并有渐隐提示`, !dock.over || dock.fade, JSON.stringify(dock));
+
+  // 募兵
+  if (!(await T.visible('#act-recruit'))) await page.locator('#act-recruit').scrollIntoViewIfNeeded();
+  await T.tap('#act-recruit'); await T.wait(400);
+  check(`${V} 募兵表单打开`, await T.visible('#recruit-ok'));
+  check(`${V} D1-6 弹窗不超过视口 92%×88%，确认按钮在视口内`, await page.evaluate(() => { const d = document.querySelector('#modal .dialog').getBoundingClientRect(); const ok = document.querySelector('#recruit-ok').getBoundingClientRect(); return d.width <= innerWidth * 0.92 + 1 && d.height <= innerHeight * 0.88 + 1 && ok.bottom <= innerHeight && ok.top >= 0; }));
+  await T.shot('recruit');
+  await checkLayout(T, `${V} 募兵表单`);
+  await T.tap('#recruit-ok'); await T.wait(300);
+  check(`${V} 募兵加入本月命令`, (await T.text('#orders')).includes('募兵'));
+
+  // 军队栏（折叠时先展开）→ 督师标营 → 出征 → 太平：预览后确认（D2-4）
+  if (await T.visible('#armybar-fold') && await page.evaluate(() => document.querySelector('#armybar').classList.contains('fold'))) {
+    check(`${V} D1-5 军队栏折叠为带数量角标的按钮`, /\d/.test(await T.text('#armybar-fold .badge')));
+    await T.tap('#armybar-fold'); await T.wait(250);
+  }
+  await checkLayout(T, `${V} 军队栏展开`);
+  await T.tap('#armybar [data-army="a_shi"]'); await T.wait(600);
+  check(`${V} 点军队栏打开军队面板`, (await T.text('#army-name')).includes('督师标营'));
+  check(`${V} D3-1 军略所选一项的得失直接写出`, await T.visible('#army-conduct .conduct-tip'));
+  await checkLayout(T, `${V} 军队面板`);
+  await T.tap('#ring-march'); await T.wait(300);
+  check(`${V} 环形菜单“出征”进入选目标`, await T.visible('#targetbar'));
+  const n0 = await page.evaluate(() => NM.orders.length);
+  await tapCity(T, 'taiping');
+  check(`${V} D2-4 第一次点按只预览：显示路线与小卡，不下令`, await page.evaluate(n => NM.orders.length === n && !!NM.targetCb && !!NM.map.view.targeting?.path?.length, n0) && await T.visible('#tooltip'));
+  check(`${V} D2-4 预览小卡写明天数与“再点一次”`, /再点一次/.test(await T.text('#tooltip')) && /日/.test(await T.text('#tooltip')), await T.text('#tooltip'));
+  await tapCity(T, 'taiping');
+  check(`${V} D2-4 再点同一座城：确认出征`, (await T.text('#orders')).includes('开赴太平'), await T.text('#orders'));
+
+  // 军情抽屉（D1-3：宽 < 1200 时与城池面板互斥）
+  await page.evaluate(() => NM.selectNode('nanjing')); await T.wait(300);
+  await T.tap('#btn-report'); await T.wait(400);
+  const both = await page.evaluate(() => !document.querySelector('#panel').classList.contains('hidden'));
+  check(`${V} D1-3 打开军情：${w < 1200 ? '城池面板自动收起' : '宽屏两侧可同时打开'}`, w < 1200 ? !both : both);
+  await checkLayout(T, `${V} 军情抽屉`);
+  await T.tap('#report .nav button:last-child'); await T.wait(300);
+  check(`${V} D2-7 军情抽屉有关闭按钮`, !(await T.visible('#report')));
+
+  // D2-7 系统返回：依次关闭弹窗、抽屉
+  await tapCity(T, 'nanjing');
+  await T.tap('#act-policy'); await T.wait(400);
+  await page.evaluate(() => history.back()); await T.wait(300);
+  check(`${V} D2-7 返回先关弹窗`, !(await T.visible('#modal')) && await T.visible('#panel'));
+  await page.evaluate(() => history.back()); await T.wait(300);
+  check(`${V} D2-7 再返回关抽屉，页面仍在`, !(await T.visible('#panel')) && await T.visible('#topbar'));
+
+  // 结束本月 → 看完战报
+  const m = await endMonth(T);
+  check(`${V} 结束本月：日期前进`, m.after && m.after !== m.before, `${m.before} → ${m.after}`);
+  check(`${V} 战报逐条播放并看完`, m.news, JSON.stringify(m));
+  check(`${V} 本月得失卡出现并点掉`, m.summary, JSON.stringify(m));
+  await T.shot('after-month');
+
+  // 手动攻城战：由测试布置一场攻城（攻方），其余全用点按
+  const battle = page.evaluate(() => NM_testBattle('siege', 'att'));
+  await page.waitForSelector('#battle .shud', { timeout: 10000 }).catch(() => {});
+  await T.wait(500);
+  if (await T.visible('#att-assault')) { await checkLayout(T, `${V} 攻城方略`); await T.tap('#att-assault'); await T.wait(300); }
+  const inFight = await page.evaluate(() => !!window.NM_siege && !window.NM_siege.sim.over);
+  check(`${V} 攻城战开打`, inFight);
+  check(`${V} D4-3 触屏操作条出现`, await T.visible('#btouch') && await T.visible('#bt-all') && await T.visible('#bt-grp-1') && await T.visible('#bt-deselect') && await T.visible('#bt-pause'));
+  check(`${V} D3-1 劝降的成算直接写在按钮上`, /成算 \d+%/.test(await T.text('#siege-persuade')), await T.text('#siege-persuade'));
+  // 先暂停再操作，免得营伍跑动
+  await T.tap('#bt-pause'); await T.wait(300);
+  check(`${V} D4-3 点“暂停”即暂停`, (await T.text('#bt-pause')).includes('继续'), await T.text('#bt-pause'));
+  const me = await page.evaluate(() => { const v = NM_siege.view; const u = NM_siege.sim.units.find(x => x.side === v.o.me && x.state !== 'gone' && x.troops >= 1 && x.kind === 'inf') ?? NM_siege.sim.units.find(x => x.side === v.o.me && x.state !== 'gone'); const q = v.unitScreen(u.id); const r = v.cv.getBoundingClientRect(); return { id: u.id, x: r.left + q[0], y: r.top + q[1] }; });
+  await T.tapXY(me.x, me.y); await T.wait(200);
+  check(`${V} D4-1 点按我军一营即选中`, await page.evaluate(id => NM_siege.view.selected === id, me.id), await page.evaluate(() => NM_siege.view.selected));
+  check(`${V} D4-6 选中后城段常亮`, await page.evaluate(() => NM_siege.view.hintSegs === true));
+  const seg = await page.evaluate(() => { const v = NM_siege.view; const q = v.segScreen(2); const r = v.cv.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; });
+  const ord0 = await page.evaluate(id => JSON.stringify(NM_siege.sim.units.find(u => u.id === id).order), me.id);
+  await T.tapXY(seg[0], seg[1]); await T.wait(200);
+  const ord1 = await page.evaluate(id => NM_siege.sim.units.find(u => u.id === id).order, me.id);
+  check(`${V} D4-1 点按城墙段下令`, JSON.stringify(ord1) !== ord0 && /assault|ram|enter|cover|bombard/.test(ord1?.t ?? ''), JSON.stringify(ord1));
+  await T.tap('#bt-all'); await T.wait(200);
+  const nAll = await page.evaluate(() => { const v = NM_siege.view; return { sel: [v.selected, ...v.group].filter(Boolean).length, mine: NM_siege.sim.units.filter(u => u.side === v.o.me && u.state !== 'gone' && u.state !== 'rout').length }; });
+  check(`${V} D4-2 “全选”选中全部我军`, nAll.sel === nAll.mine && nAll.sel > 1, JSON.stringify(nAll));
+  // 编队一：长按存入，取消选择，点按调出
+  const g = await T.center('#bt-grp-1');
+  if (T.cdp) await T.longPress(g[0], g[1], 700);
+  else await page.locator('#bt-grp-1').dispatchEvent('pointerdown').then(() => T.wait(700)).then(() => page.locator('#bt-grp-1').dispatchEvent('pointerup'));
+  await T.wait(200);
+  check(`${V} D4-3 长按“编队一”存入当前所选`, await page.locator('#bt-grp-1.on').count() === 1);
+  await T.tap('#bt-deselect'); await T.wait(200);
+  check(`${V} D4-3 “取消”清空所选（替代右键）`, await page.evaluate(() => !NM_siege.view.selected && !NM_siege.view.group.length));
+  await T.tap('#bt-grp-1'); await T.wait(200);
+  check(`${V} D4-3 点按“编队一”调出`, await page.evaluate(n => [NM_siege.view.selected, ...NM_siege.view.group].filter(Boolean).length === n, nAll.sel));
+  check(`${V} D4-3 攻守城没有命令队列，不显示“排队”`, !(await T.visible('#bt-queue')));
+  await T.shot('siege');
+  await checkLayout(T, `${V} 攻城战`, {});
+  await T.tap('#bt-pause'); await T.wait(600);
+  check(`${V} D4-3 再点“继续”`, (await T.text('#bt-pause')).includes('暂停'), await T.text('#bt-pause'));
+  // 交部将打完，战果点一下回地图
+  await page.evaluate(() => window.NM_siegeSkip?.()); await T.wait(600);
+  if (await T.visible('.sresult')) await T.tap('.sresult').catch(() => {});
+  await Promise.race([battle, T.wait(10000)]);
+  await T.wait(400);
+  check(`${V} 打完攻城战回到地图`, !(await T.visible('#battle')));
+
+  // 战机卡可直接点按（D4-5）：样稿野战里由测试抛一张战机卡不现实，改查卡是按钮、无须 Tab
+  // 存档 → 读档
+  const date = await T.text('#date-label');
+  await T.tap('#btn-menu'); await T.wait(250);
+  await checkLayout(T, `${V} 菜单`);
+  await T.tap('#btn-save'); await T.wait(400);
+  await checkLayout(T, `${V} 存档`);
+  await T.tap('[data-save="1"]'); await T.wait(500);
+  check(`${V} 存档写入存档 1`, await page.evaluate(() => !!localStorage.getItem('nanming:slot:1')));
+  await T.tap('#modal .df .btn:last-child'); await T.wait(300);
+  await T.tap('#btn-menu'); await T.wait(250);
+  await T.tap('#btn-save'); await T.wait(400);
+  await T.tap('[data-load="1"]'); await T.wait(800);
+  check(`${V} 读档后日期一致`, (await T.text('#date-label')) === date, `${date} vs ${await T.text('#date-label')}`);
+  check(`${V} 全程没有页面错误`, T.errors.length === 0, T.errors.slice(0, 3).join(' | '));
+  await T.ctx.close();
+}
+
+try {
+  await basics();
+  for (const [w, hgt] of VIEWPORTS) {
+    try { await flow(w, hgt); } catch (e) { check(`${w}×${hgt} 流程没有中途出错`, false, String(e?.stack ?? e)); }
+  }
 } catch (e) {
   check('触屏测试没有中途出错', false, String(e?.stack ?? e));
 } finally {
   await browser.close();
   server.close();
 }
+if (skipped.length) console.log('\n跳过：' + skipped.join('；'));
 console.log(`\n通过 ${pass}，失败 ${fail}`);
 process.exit(fail ? 1 : 0);

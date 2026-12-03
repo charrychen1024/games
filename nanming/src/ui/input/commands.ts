@@ -44,6 +44,7 @@ export const COMMANDS: Command[] = [
   C('battle', 'b.grpSet', '编队', 'army', 'Ctrl+5～9', /^[5-9]$/, { ctrl: true }),
   C('battle', 'b.grpGet', '唤回编队', 'army', '5～9', /^[5-9]$/),
   C('battle', 'b.next', '下一营', 'target', 'Tab', /^Tab$/),
+  C('battle', 'b.all', '全选', 'army', 'A', /^[aA]$/),
   C('battle', 'b.deselect', '取消选择', 'close', 'Esc / 右键', /^Escape$/),
   C('battle', 'b.pause', '暂停', 'hourglass', '空格', /^ $/),
   C('battle', 'b.speed', '速度', 'next', '1 / 2 / 4', /^[124]$/),

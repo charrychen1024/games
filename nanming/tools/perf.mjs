@@ -4,7 +4,9 @@
  *   地图静止时每秒重画次数（标准画质 / 节能画质）、平移时单帧耗时（中位数、95 分位）、战斗中的帧率。
  * 结果写入 test-results/perf.json（PERF_OUT 可改）；PERF_LABEL 给这次测量起名，便于前后对比。
  * 端口：NM_PERF_PORT，默认 8252。
- * 限速模式（C-V3）：PERF_NET=fast4g（或 slow4g）只量首次、再次打开到标题可点击的时间，见下。 */
+ * 限速模式（C-V3）：PERF_NET=fast4g（或 slow4g）只量首次、再次打开到标题可点击的时间，见下。
+ * 平板替代指标（规格 D5-2）：PERF_VIEWPORT=1180x820 PERF_CPU=4 PERF_TOUCH=1 PERF_BATTLE=siege PERF_GATE=d5
+ *   视口、CPU 降速倍数（CDP Emulation.setCPUThrottlingRate）、触屏上下文（平板档位）、量攻城战而非野战；门槛为平移 95 分位 ≤ 16ms、战场 ≥ 50fps。 */
 import { serve } from './serve.mjs';
 import pw from './pw.mjs';
 import fs from 'node:fs';
@@ -63,10 +65,13 @@ if (process.env.PERF_NET) {
   server.close();
   process.exit(process.env.PERF_GATE && !(ok1 && ok2) ? 1 : 0);
 }
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+const [VW, VH] = (process.env.PERF_VIEWPORT ?? '1280x720').split('x').map(Number);
+const CPU = Number(process.env.PERF_CPU ?? 1);
+const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, hasTouch: !!process.env.PERF_TOUCH });
 // 外网字体会拖住 load 事件，且与本项目代码无关：一律拦掉
 await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
 const page = await ctx.newPage();
+if (CPU > 1) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 const wait = ms => page.waitForTimeout(ms);
@@ -114,27 +119,32 @@ const idleEco = await idleRate();
 await setQuality('standard');
 
 /* ---------- 平移：每帧挪镜头，量 render 的耗时 ---------- */
-const pan = await page.evaluate(() => new Promise(res => {
+const pan = await page.evaluate(touch => new Promise(res => {
   const m = NM.map; m.target = null;
   const x0 = m.cam.x; let k = 0;
   // 先预热几帧，再量 180 帧
   window.__perf.ms = [];
   const step = () => {
     k++;
-    m.cam.x = x0 + Math.sin(k / 30) * 260; m.cam.y += Math.cos(k / 30) * 1.5;
+    // 与手指拖动同一入口（map.pan）：按屏幕像素挪镜头
+    if (touch) { const nx = x0 + Math.sin(k / 30) * 260; m.pan((m.cam.x - nx) * m.cam.z, -Math.cos(k / 30) * 1.5 * m.cam.z); }
+    else { m.cam.x = x0 + Math.sin(k / 30) * 260; m.cam.y += Math.cos(k / 30) * 1.5; }
     m.invalidate?.();
     if (k === 20) window.__perf.ms = [];
     if (k < 200) requestAnimationFrame(step); else res(window.__perf.ms.slice());
   };
   requestAnimationFrame(step);
-}));
+}), !!process.env.PERF_TOUCH);
 
 /* ---------- 战斗：野战一场，量 3 秒帧率 ---------- */
 let battleFps = null;
 try {
-  await page.evaluate(() => { window.__b = NM_testBattle('field', 'def'); });
-  await page.waitForSelector('#battle .shud', { state: 'visible', timeout: 15000 });
+  const kind = process.env.PERF_BATTLE === 'siege' ? 'siege' : 'field';
+  await page.evaluate(k => { window.__b = NM_testBattle(k, k === 'siege' ? 'att' : 'def'); }, kind);
+  await page.waitForSelector('#battle .shud', { state: 'visible', timeout: 30000 });
   await wait(1500);
+  // 攻城：开战前有方略卡，点“亲自攻城”开打，再点全军进攻让营伍动起来
+  if (kind === 'siege') { await page.click('#att-assault').catch(() => {}); await wait(500); await page.click('#all-assault').catch(() => {}); await wait(1500); }
   battleFps = await page.evaluate(() => new Promise(res => {
     let n = 0; const a = performance.now(); const gaps = []; let last = a;
     const f = (t) => { n++; gaps.push(t - last); last = t; if (t - a < 3000) requestAnimationFrame(f); else res({ fps: +(n / ((t - a) / 1000)).toFixed(1), longFrames: gaps.filter(g => g > 33).length }); };
@@ -144,7 +154,7 @@ try {
 } catch (e) { errors.push('battle: ' + e.message); }
 
 const result = {
-  label: LABEL, at: new Date().toISOString(), viewport: '1280x720@2',
+  label: LABEL, at: new Date().toISOString(), viewport: `${VW}x${VH}@2`, cpuThrottle: CPU, touch: !!process.env.PERF_TOUCH, battleKind: process.env.PERF_BATTLE === 'siege' ? 'siege' : 'field',
   firstLoad: { files: critical, jsRaw: js.raw, jsGzip: js.gz, cssGzip: css.gz, loadedBeforeInteractive: firstLoad.filter(f => /\.(js|css)$/.test(f)), jsGzipBeforeInteractive: early.gz },
   allJs,
   titleInteractiveMs: titleMs,
@@ -170,7 +180,13 @@ console.log(`南明性能 · ${LABEL}
 await browser.close();
 server.close();
 // A-V7 门槛：PERF_GATE=1 时不达标即非零退出
-if (process.env.PERF_GATE) {
+if (process.env.PERF_GATE === 'd5') {
+  const bad = [];
+  if (result.panFrameMs.p95 > 16) bad.push(`平移 95 分位 ${result.panFrameMs.p95}ms > 16`);
+  if (!battleFps || battleFps.fps < 50) bad.push(`战场 ${battleFps?.fps ?? '—'}fps < 50`);
+  if (bad.length) { console.log('  D5-2 未达标：' + bad.join('；')); process.exit(1); }
+  console.log('  D5-2 达标');
+} else if (process.env.PERF_GATE) {
   const bad = [];
   if (idleEco > 2) bad.push(`静止重画 ${idleEco}/s > 2`);
   if (result.panFrameMs.p95 > 12) bad.push(`平移 95 分位 ${result.panFrameMs.p95}ms > 12`);
