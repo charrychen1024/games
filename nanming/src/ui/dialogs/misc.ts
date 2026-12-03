@@ -14,6 +14,8 @@ import { nodeName } from '../../core/state';
 import { monthSummary, type Delta } from '../../core/summary';
 import type { App } from '../app';
 import { ic } from '../common';
+import type { Party, Hat } from '../scene';
+import { polityOf } from '../../core/regime';
 
 export const miscDialog = {
   /* ================= 弹窗 ================= */
@@ -141,5 +143,13 @@ export const miscDialog = {
       gsap.from(el, { opacity: 0, y: -10, duration: 0.25 });
     }
     if (this.s) this.renderTop();
+  },
+
+  /** 某势力在小场景里的样子：旗色、字号、冠帽 */
+  party(this: App, fid: string | undefined): Party {
+    const s = this.s!, f = fid ? s.factions[fid] : undefined;
+    if (!f) return { color: '#7d7466', hat: 'plain' };
+    const hat: Hat = f.polity === 'qing' ? 'qing' : f.polity === 'shun' || f.polity === 'xi' ? 'shun' : f.polity === 'ming' ? 'ming' : 'plain';
+    return { color: f.color, mark: polityOf(s, f.polity).mark || f.short, hat };
   },
 };

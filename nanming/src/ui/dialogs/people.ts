@@ -4,7 +4,7 @@ import { h, signed } from '../dom';
 import gsap from 'gsap';
 import { click } from '../audio';
 import { hashKeys } from '../../core/rng';
-import type { SceneKind, Party, Hat } from '../scene';
+import type { SceneKind } from '../scene';
 import { traitsOf, TRAITS } from '../../core/people';
 import { shortDate } from '../../core/calendar';
 import { isReduced } from '../motion';
@@ -112,11 +112,4 @@ export const peopleDialog = {
         : h('span', { class: 'pr-b', role: 'button', id: 'pr-open-' + c.id, onclick: open }, ic('prisoner'), '处置'));
   },
 
-  /** 某势力在小场景里的样子：旗色、字号、冠帽 */
-  party(this: App, fid: string | undefined): Party {
-    const s = this.s!, f = fid ? s.factions[fid] : undefined;
-    if (!f) return { color: '#7d7466', hat: 'plain' };
-    const hat: Hat = f.polity === 'qing' ? 'qing' : f.polity === 'shun' || f.polity === 'xi' ? 'shun' : f.polity === 'ming' ? 'ming' : 'plain';
-    return { color: f.color, mark: polityOf(s, f.polity).mark || f.short, hat };
-  },
 };

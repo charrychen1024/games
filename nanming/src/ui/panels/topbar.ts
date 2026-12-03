@@ -12,6 +12,7 @@ import { polityOf } from '../../core/regime';
 import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type Tone, type StoreTier } from '../../render/lens';
 import type { App } from '../app';
 import { VOL_NAME, ic, shade } from '../common';
+import { unificationProgress } from '../lazy';
 
 export const topbar = {
   renderTop(this: App) {
@@ -145,5 +146,12 @@ export const topbar = {
         if (b && r.width) lg.style.setProperty('--lg-arrow', `${Math.round(r.right - (b.left + b.width / 2) - 6)}px`);
       });
     }
+  },
+
+  /** 统一进度的一句话：阵营进度、剩余对手、本方直辖贡献与是否主导 */
+  unityLine(this: App): string {
+    const s = this.s!, u = unificationProgress(s);
+    if (u.vassalOf) return `本方奉${s.factions[u.vassalOf]?.short ?? ''}号令，须先自立，方能一统 · 本方及所属 ${u.held}/${u.total}`;
+    return `本方及所属 ${u.held}/${u.total}${u.rivals.length ? ` · 尚有对手 ${u.rivals.length} 家（盟友亦是对手）` : ''} · 天下只归一家`;
   },
 };

@@ -26,18 +26,14 @@ import { topbar } from './panels/topbar';
 import { cityPanel } from './panels/city';
 import { armyPanel } from './panels/army';
 import { dock } from './panels/dock';
-import { cityForms } from './forms/city';
-import { peopleForms } from './forms/people';
-import { envoyForms } from './forms/envoy';
-import { armyForms } from './forms/army';
-import { diplomacyDialog } from './dialogs/diplomacy';
-import { peopleDialog } from './dialogs/people';
 import { savesDialog } from './dialogs/saves';
 import { miscDialog } from './dialogs/misc';
 import { reportPanel } from './panels/report';
 import { newsFx } from './fx/news';
 import { turnFlow } from './flow/turn';
 import { hintFlow } from './flow/hint';
+import type * as Lazy from './lazyDialogs';
+import { deferMethods } from './deferred';
 export { ic, face, splitReport } from './common';
 
 export class App implements Ctx {
@@ -207,6 +203,15 @@ export class App implements Ctx {
 }
 
 /* —— 各模块的方法挂到 App 上（规格 A1-2）：方法体里的 this 就是 App —— */
-type Mixins = typeof titleScreen & typeof endScreen & typeof tips & typeof mapInput & typeof orderFlow & typeof topbar & typeof cityPanel & typeof armyPanel & typeof dock & typeof cityForms & typeof peopleForms & typeof envoyForms & typeof armyForms & typeof diplomacyDialog & typeof peopleDialog & typeof savesDialog & typeof miscDialog & typeof reportPanel & typeof newsFx & typeof turnFlow & typeof hintFlow;
-export interface App extends Mixins {}
-Object.assign(App.prototype, titleScreen, endScreen, tips, mapInput, orderFlow, topbar, cityPanel, armyPanel, dock, cityForms, peopleForms, envoyForms, armyForms, diplomacyDialog, peopleDialog, savesDialog, miscDialog, reportPanel, newsFx, turnFlow, hintFlow);
+type Mixins = typeof titleScreen & typeof endScreen & typeof tips & typeof mapInput & typeof orderFlow & typeof topbar & typeof cityPanel & typeof armyPanel & typeof dock & typeof savesDialog & typeof miscDialog & typeof reportPanel & typeof newsFx & typeof turnFlow & typeof hintFlow;
+type LazyMix = typeof Lazy.cityForms & typeof Lazy.peopleForms & typeof Lazy.envoyForms & typeof Lazy.armyForms & typeof Lazy.diplomacyDialog & typeof Lazy.peopleDialog;
+export interface App extends Mixins, LazyMix {}
+Object.assign(App.prototype, titleScreen, endScreen, tips, mapInput, orderFlow, topbar, cityPanel, armyPanel, dock, savesDialog, miscDialog, reportPanel, newsFx, turnFlow, hintFlow);
+/* 表单与外交、人物弹窗按需加载：先挂占位，首屏空闲时预取（见 deferred.ts） */
+const LAZY = ['formPolicy', 'formRaise', 'formTrade', 'formLoan', 'formRecruit', 'formTransfer', 'formDisband', 'formEvacuate',
+  'freeChars', 'charPicker', 'traitChips', 'formSeek', 'formAppoint', 'formPersuade', 'formPrisoner', 'formGift', 'formEnvoy', 'formReward',
+  'formCommand', 'formReinforce', 'openTransit', 'openDiplomacy', 'openFactions', 'openChars', 'openChar', 'prisonerBtns'] as const satisfies readonly (keyof LazyMix)[];
+/** 漏登记的方法会在这里报类型错 */
+type Assert<T extends true> = T;
+export type LazyComplete = Assert<[Exclude<keyof LazyMix, typeof LAZY[number]>] extends [never] ? true : false>;
+export const loadDialogs = deferMethods(App.prototype as any, LAZY, () => import('./lazyDialogs').then(m => Object.values(m)), (app: App) => app.toast('界面载入失败，请刷新页面后继续（读“自动存档”即可接着玩）', 'info', 'alert'));
