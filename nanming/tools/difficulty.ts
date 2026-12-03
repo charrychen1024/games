@@ -72,11 +72,17 @@ export function metrics(gs: Game[], lastYear = 1662) {
 }
 type M = ReturnType<typeof metrics>;
 
-/** B2-3 档位：按代玩两年存活率与统一率取星级（两者不一致时取较难的一档，即星多者） */
+/** B2-3 档位（2026-12-03 第一轮后修订）：千局代玩无一统一，统一率分不出档，改看代玩的两年存活、中位存活年、都城保有与扩张。
+ *  ★ 两年存活≥95%、中位存活到剧本终了、终局城数多于开局≥50%；★★ 两年存活≥95%、中位存活年≥1660、扩张≥25%；
+ *  ★★★ 两年存活≥90%、中位存活年≥1658、都城保有≥75%；★★★★ 两年存活≥80%、中位存活年≥1654；其余 ★★★★★。统一率≥1% 时再按原表取较易的一档。 */
 export function starsOf(m: M): number {
-  const bySurv = m.survive2y >= 95 ? 1 : m.survive2y >= 85 ? 2 : m.survive2y >= 65 ? 3 : m.survive2y >= 40 ? 4 : 5;
+  let st = 5;
+  if (m.survive2y >= 80 && m.medianFallYear >= 1654) st = 4;
+  if (m.survive2y >= 90 && m.medianFallYear >= 1658 && m.capital2y >= 75) st = 3;
+  if (m.survive2y >= 95 && m.medianFallYear >= 1660 && m.grow >= 25) st = 2;
+  if (m.survive2y >= 95 && m.medianFallYear >= 1662 && m.grow >= 50) st = 1;
   const byUni = m.unifyRate >= 30 ? 1 : m.unifyRate >= 15 ? 2 : m.unifyRate >= 5 ? 3 : m.unifyRate >= 1 ? 4 : 5;
-  return Math.max(bySurv, byUni);
+  return Math.min(st, byUni);
 }
 
 function arg(name: string, def: string): string {
