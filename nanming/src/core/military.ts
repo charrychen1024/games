@@ -143,9 +143,12 @@ export function moveArmies(s: GameState): Contact[] {
       }
       const city = s.cities[next];
       if (city && hostile(s, a.faction, city.controller) && (city.garrison > 0 || next !== (a.order.kind !== 'hold' ? a.order.target : ''))) {
-        // 敌城挡路：必须停下（攻城或绕行由下月命令决定）
+        // 敌城挡路：必须停下（攻城或绕行由下月命令决定）。不攻城之令、或围攻他城之令在此止步，本方须知道（B1-1c-4）
         a.path = [];
         stopped.add(a.id);
+        const going = a.order.kind !== 'hold' ? a.order.target : '';
+        if (mineSide(s, a.faction) && going && going !== next && !(a.order.kind === 'move' && a.order.attack) && a.order.kind !== 'siege')
+          report(s, { cat: '军报', act: 'march', from: a.faction, node: next, text: `${a.name}往${nodeName(going)}途中为${nodeName(next)}（${factionName(s, city.controller)}）所阻，未奉攻城之令，止步待命。`, src: { kind: 'order', ref: a.id } });
       } else if (city && a.path.length && mineSide(s, a.faction) && !friendly(s, a.faction, city.controller) && !hostile(s, a.faction, city.controller)) {
         report(s, { cat: '军报', act: 'march', from: a.faction, node: next, text: `${a.name}借道${nodeName(next)}（${factionName(s, city.controller)}），过境而去。`, src: { kind: 'order', ref: a.id } });
       }
@@ -167,6 +170,15 @@ export function moveArmies(s: GameState): Contact[] {
         if (then && mineSide(s, a.faction)) report(s, { cat: '军报', act: 'march', from: a.faction, node: a.location, text: `${a.name}开往${nodeName(then)}，为${nodeName(a.location)}所阻，先攻${nodeName(a.location)}；拿下后接着开往${nodeName(then)}。`, src: { kind: 'order', ref: a.id } });
       }
       else if (a.location === a.order.target) a.order = { kind: 'hold' };
+    } else if (a.order.kind === 'siege' && a.order.target !== a.location && a.path.length === 0 && a.progress === 0) {
+      // 围攻他城途中为敌城所阻：先照原令（强攻或围困）对付此城，拿下后接着去围原定之城——
+      // 否则路已断、令未改，奉号令之军整月乃至数月原地不动（B1-1c-4）
+      const city = s.cities[a.location];
+      if (city && hostile(s, a.faction, city.controller)) {
+        const then = a.order.target;
+        a.order = { kind: 'siege', target: a.location, assault: a.order.assault, then, thenSiege: true };
+        if (mineSide(s, a.faction)) report(s, { cat: '军报', act: 'march', from: a.faction, node: a.location, text: `${a.name}往${nodeName(then)}途中为${nodeName(a.location)}所阻，先${a.order.assault ? '攻' : '围'}${nodeName(a.location)}；拿下后接着往${nodeName(then)}。`, src: { kind: 'order', ref: a.id } });
+      }
     }
   }
   // 同处一地的敌对军队（都未移动）也要交战
@@ -738,11 +750,13 @@ export function followOdds(s: GameState, f: string, to: string): number {
   return yes + no === 0 ? 1 : yes / (yes + no);
 }
 
-/** 围攻之城已不再是敌城（攻下、献城、归附）：途中受阻的接着开往原定目标，否则驻扎 */
+/** 围攻之城已不再是敌城（攻下、献城、归附）：途中受阻的接着开往原定目标，否则驻扎。
+ *  原定目标不论敌友都接着去——号令是开往那里，途中先拔一城不改去处（B1-1c-4：开往中立之城途中先攻挡路敌城，攻下后原地驻扎） */
 export function siegeDone(s: GameState, a: Army) {
   if (a.order.kind !== 'siege') return;
   const then = a.order.then;
-  if (then && s.cities[then] && hostile(s, a.faction, s.cities[then].controller) && setArmyOrder(s, a, { kind: 'move', target: then, attack: true })) {
+  const resume: ArmyOrder = a.order.thenSiege ? { kind: 'siege', target: then ?? '', assault: a.order.assault } : { kind: 'move', target: then ?? '', attack: true };
+  if (then && s.cities[then] && then !== a.location && (!a.order.thenSiege || hostile(s, a.faction, s.cities[then].controller)) && setArmyOrder(s, a, resume)) {
     if (mineSide(s, a.faction)) report(s, { cat: '军报', act: 'march', from: a.faction, node: a.location, text: `${a.name}已过${nodeName(a.location)}，接着开往${nodeName(then)}。`, src: { kind: 'order', ref: a.id } });
   } else a.order = { kind: 'hold' };
 }
