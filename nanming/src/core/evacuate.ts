@@ -9,6 +9,7 @@ import { dispatchConvoy } from './economy';
 import type { GameState } from './types';
 import { bump, report, nodeName, troopsText } from './state';
 import { supplyRoute } from './route';
+import { TOTAL_TURNS } from './calendar';
 
 export interface EvacPlan {
   error?: string;
@@ -68,6 +69,6 @@ export function applyEvacuate(s: GameState, f: string, o: { id: string; node: st
   if (isPlayer) {
     const what = [p.troops ? `兵 ${troopsText(p.troops)}` : '', p.silver ? `银 ${troopsText(p.silver)} 两` : '', p.grain ? `粮 ${troopsText(p.grain)} 石` : '', p.pop ? `百姓约 ${p.pop} 万口` : ''].filter(Boolean).join('、');
     const left = p.burnt ? '带不走的仓粮府库付之一炬，城防拆毁，留给敌人一座空城' : [p.leftGrain >= 1000 ? `仓粮 ${troopsText(p.leftGrain)} 石` : '', p.leftSilver >= 1000 ? `府库 ${troopsText(p.leftSilver)} 两` : ''].filter(Boolean).join('、') + (p.leftGrain >= 1000 || p.leftSilver >= 1000 ? '留在城中，敌至即得' : '城中所余无几');
-    report(s, { cat: '急报', urgent: true, node: o.node, text: `${p.besieged ? '突围' : '撤离'}${nodeName(o.node)}：${what}退往${nodeName(o.to)}，路程 ${p.days} 日${p.months > 1 ? `，约 ${p.months} 个月后到` : '，本月到'}。${left}。${nodeName(o.node)}已成空城，敌至即入。`, src });
+    report(s, { cat: '急报', urgent: true, node: o.node, text: `${p.besieged ? '突围' : '撤离'}${nodeName(o.node)}：${what}退往${nodeName(o.to)}，路程 ${p.days} 日${p.months > 1 ? `，约 ${p.months} 个月后到` : '，本月到'}。${s.turn + p.months - 1 >= TOTAL_TURNS ? '剧本终了前等不到运到。' : ''}${left}。${nodeName(o.node)}已成空城，敌至即入。`, src });
   }
 }
