@@ -6,6 +6,8 @@ import { resolveTap, AMBIG_PX, PICK_MAX, type Cand } from '../src/ui/panels/pick
 import { createGesture, type PtrEv } from '../src/ui/input/gesture';
 import { preferUnit } from '../src/ui/battleTouch';
 import { topLayer } from '../src/ui/input/back';
+import { pxOf, scopeSelector } from '../src/ui/layout/fontFloor';
+import { pixelRatio, quality } from '../src/render/quality';
 
 const N = (id: string, d: number): Cand => ({ kind: 'node', id, d });
 const A = (id: string, d: number): Cand => ({ kind: 'army', id, d });
@@ -52,6 +54,23 @@ describe('D-V3 手势', () => {
     expect(tap.map(x => x.type)).toContain('tap');
     expect(pan.map(x => x.type)).not.toContain('tap');
     expect(pan.map(x => x.type)).toContain('pan');
+  });
+});
+
+describe('D1-7 字号下限', () => {
+  it('D1-7 只认像素字号；选择器逐项加上 tablet 档位前缀', () => {
+    expect(pxOf('11px')).toBe(11);
+    expect(pxOf('0.8em')).toBeNull();
+    expect(scopeSelector('.a small, #b .c')).toBe('html[data-layout="tablet"] .a small, html[data-layout="tablet"] #b .c');
+    expect(scopeSelector(':root .x')).toBe('html[data-layout="tablet"] .x');
+  });
+});
+
+describe('D5-1 平板画质', () => {
+  it('D5-1 默认标准画质，像素倍率上限为 2', () => {
+    expect(quality()).toBe('standard');
+    expect(pixelRatio(3)).toBe(2);
+    expect(pixelRatio(2)).toBe(2);
   });
 });
 
