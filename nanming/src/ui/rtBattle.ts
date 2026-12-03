@@ -5,8 +5,8 @@
 import type { GameState } from '../core/types';
 import type { BattleState } from '../core/battle';
 import { cardArt } from './cards';
-import { createSiege, stepSiege, aiCommands, command, drum, defDecision, attWithdraw, toBattleResult, runSiege, endSiegeAtLimit, legal, segName, persuade, persuadeOdds, momentS, autoMomentS, autoPickS, SEGMENTS, GATE_SEG, WALL_Y, type SUnit, type SOrder } from '../core/siege';
-import { createField, stepField, aiField, commandF, drumF, legalF, toFieldResult, runField, KIND_NAME, DUSK, momentF, autoMomentF, autoPick, useSkill, skillBlock, setFormation, SKILLS, FORMATIONS, type FUnit, type FOrder, type Formation } from '../core/field';
+import { createSiege, stepSiege, aiCommands, command, drum, defDecision, attWithdraw, toBattleResult, runSiege, endSiegeAtLimit, legal, segName, persuade, persuadeOdds, autoMomentS, autoPickS, SEGMENTS, GATE_SEG, WALL_Y, type SUnit, type SOrder } from '../core/siege';
+import { createField, stepField, aiField, commandF, drumF, legalF, toFieldResult, runField, KIND_NAME, DUSK, autoMomentF, autoPick, useSkill, skillBlock, setFormation, SKILLS, FORMATIONS, type FUnit, type FOrder, type Formation } from '../core/field';
 import { SiegeView } from './siegeView';
 import { FieldView } from './fieldView';
 import { lookOf } from './battle';
@@ -19,8 +19,7 @@ import { setScene, setIntensity, click, gong, battleSfx } from './audio';
 import { barkLine } from './barks';
 import { isReduced } from './motion';
 import { scene, type SceneKind, type Party } from './scene';
-import { lossesOf } from '../core/battle';
-import { autoResolve } from '../core/resolve';
+import { quickTrials, liveBattle, liveTick, type LivePolicy } from '../core/resolve';
 import gsap from 'gsap';
 import { bindBattlePointer, battleTouchBar } from './input/battleInput';
 import { dispatchKey, cmdAttr, type Handlers } from './input/commands';
@@ -86,7 +85,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   };
   let phase: 'deploy' | 'fight' | 'end' = 'deploy';
   let paused = true, speed = 1, autoMe = false, manual = false;
-  let raf = 0, last = performance.now(), acc = 0, aiNext = 0, lastEv = 0, sfxNext = 0;
+  let raf = 0, last = performance.now(), acc = 0, lastEv = 0, sfxNext = 0;
   const colorOf = (f: string) => s.factions[f]?.color ?? '#777';
   const myUnits = () => units().filter(u => controls(u) && u.troops >= 1 && (u.state !== 'gone' || phase === 'end'));
   const selUnit = () => units().find(u => u.id === view.selected && controls(u) && u.state !== 'gone');
@@ -227,8 +226,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const ratio = siegeRatioText(ssim!.att.start / Math.max(1, ssim!.def.start));
       const need = 1.6 + wall / 40;   // 约需几比一（墙六十约三比一）
       // 代价：按本场兵力、士气、编成、城防由部将快算五局，写明胜几局、平均折多少；建议与推荐按钮都以此为准（2026-11-28 第三轮审查：写“足以强攻”而快算 0/5）
-      const trials = [1, 2, 3, 4, 5].map(k => autoResolve({ ...b0, seed: (b0.seed * 31 + k * 7919) >>> 0 }));
-      const tWin = trials.filter(r => r.winner === 'att').length, tLoss = Math.round(trials.reduce((n, r) => n + lossesOf(r, 'att'), 0) / trials.length);
+      const q = quickTrials(b0), tWin = q.wins, tLoss = q.avgLoss;
       const cost = `部将快算五局：胜 ${tWin}，我军平均折 ${wan(tLoss)}`;
       const advice = tWin <= 1 ? '强攻多半折兵而无功，宜先围困断粮，或增兵再攻' : tWin <= 3 ? '胜负难料：先炮击、擂鼓，城门一破再全军登城' : '兵力足以强攻：全军撞门登城，宜速战';
       void need;
@@ -505,18 +503,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       acc += dtReal * speed;
       while (acc >= 0.1 && !sim.over) {
         acc -= 0.1;
-        // 下令次序与快算相同：攻方先、守方后（我方仅在部将代打时由电脑下令）
-        if (sim.t >= aiNext) {
-          for (const sd of ['att', 'def'] as const) {
-            if (sd === foe || autoMe) ai(sd);
-            else if (relief && ssim) aiCommands(ssim, sd, { mayOrder: u => !controls(u) });
-          }
-          aiNext = sim.t + 2;
-        }
-        step(0.1);
-        view.harvest(now);
-        // 战机：与快算同一拍、同一次序检查——敌方的由敌将自择，我方的停下请你定夺（部将代打则代你择）
-        if (momentsAfterStep()) break;
+        // 一拍的次序（下令、推进、战机）在 core 的 liveTick，与快算、入口一致性测试同一份
+        frameNow = now;
+        if (liveTick(drive, policy)) break;
       }
       for (; lastEv < sim.events.length; lastEv++) onEvent(sim.events[lastEv]);
       if (now > sfxNext) { sfxNext = now + 1100; ambientSfx(); }
@@ -573,23 +562,18 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   }
   let momentEl: HTMLElement | null = null;
   let momentPick: ((i: number) => void) | null = null;
-  /** 每拍之后：攻方、守方依次看有无战机。返回真表示停下等我方择策 */
-  function momentsAfterStep(from = 0): boolean {
-    const order = ['att', 'def'] as const;
-    for (let i = from; i < 2; i++) {
-      const sd = order[i];
-      if (sim.over) return false;
-      if (sd === side && !relief) {
-        const m = ssim ? momentS(ssim, sd) : momentF(fsim!, sd);
-        if (m) { showMoment(m as unknown as { title: string; text: string; icon?: string; options: MOpt[] }, () => { momentsAfterStep(i + 1); }); return true; }
-      } else {
-        const keepPlayerOrders = sd === side && relief && !autoMe;
-        const r = ssim ? autoMomentS(ssim, sd, keepPlayerOrders ? u => !controls(u) : undefined) : autoMomentF(fsim!, sd);
-        if (r) say(`${sd === side ? '守将' : '敌军'}${r.m.title}：${r.m.options[r.k].label}${r.r ? (r.r.ok ? ' · 得手' : ' · 失手') : ''}`, (sd === side) === (r.r?.ok ?? true) ? 'good' : 'bad');
-      }
-    }
-    return false;
-  }
+  /** 逐拍推进（core/resolve.ts 的 liveTick）：我方下令只在部将代打时由电脑代下（援军守城另由城主守将指挥城中守军）；
+   *  敌方的战机由敌将自择，我方的停下请你定夺（部将代打则代你择） */
+  let frameNow = 0;
+  const drive = liveBattle(b0, sim);
+  const policy: LivePolicy = {
+    order: sd => { if (sd === foe || autoMe) ai(sd); else if (relief && ssim) aiCommands(ssim, sd, { mayOrder: u => !controls(u) }); },
+    ask: sd => sd === side && !relief,
+    onAsk: (m, resume) => showMoment(m as unknown as { title: string; text: string; icon?: string; options: MOpt[] }, resume),
+    mayAuto: sd => sd === side && relief && !autoMe ? u => !controls(u) : undefined,
+    onAuto: (sd, r) => say(`${sd === side ? '守将' : '敌军'}${r.m.title}：${r.m.options[r.k].label}${r.r ? (r.r.ok ? ' · 得手' : ' · 失手') : ''}`, (sd === side) === (r.r?.ok ?? true) ? 'good' : 'bad'),
+    afterStep: () => view.harvest(frameNow),
+  };
   type MOpt = { label: string; desc: string; icon?: string; odds?: number; apply: (x: never) => { ok: boolean; text: string } | void };
   /** 战机：一手卡牌，每张一个对策，卡面写成算；选定后翻牌揭晓得手与否 */
   function showMoment(m: { title: string; text: string; icon?: string; options: MOpt[] }, after?: () => void) {
