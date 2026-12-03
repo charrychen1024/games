@@ -21,6 +21,9 @@ import { titleScreen } from './screens/title';
 import { endScreen } from './screens/end';
 import { tips } from './tips';
 import { mapInput } from './input/mapInput';
+import { trackInput } from './input/bind';
+import { watchLayout } from './layout/tier';
+import { applyShell } from './layout/shell';
 import { orderFlow } from './flow/orders';
 import { topbar } from './panels/topbar';
 import { cityPanel } from './panels/city';
@@ -58,13 +61,13 @@ export class App implements Ctx {
   targetArmy: ((foe: string) => void) | null = null;
   /** 选目标的用途：行军（默认）或改粮台（悬停提示改写支粮之数与谁家出钱） */
   targetMode: 'march' | 'supply' = 'march';
-  drag: { x: number; y: number; moved: boolean } | null = null;
 
   constructor() {
     const canvas = $('#map') as HTMLCanvasElement;
     this.map = new MapRenderer(canvas);
     this.map.resize();
     window.addEventListener('resize', () => { this.map.resize(); this.map.clamp(); });
+    trackInput(); watchLayout(t => applyShell(t));   // 输入方式与布局档位（规格 A2-8、A3）
     this.bindMap(canvas);
     // 钱粮图层与城池账页同看排令之后的预计数
     this.map.econSource = () => (this.s && this.orders.length && !this.resolving ? this.proj() : null);

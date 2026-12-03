@@ -18,7 +18,26 @@
   --serif: "Noto Serif SC", "Songti SC", "STSong", serif;
   --brush: "Ma Shan Zheng", "Noto Serif SC", "STKaiti", serif;
   --panel-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 220, 150, 0.08);
+  /* 布局变量（规格 A3-2）：各档位只改这些值。下列为 wide 档；desk 见下方 1380 断点；tablet、phone 由规格 D、E 填写 */
+  --panel-w: 360px;
+  --report-w: 380px;
+  --armybar-w: 214px;
+  --hit: 42px;
+  --fs-body: 14px;
+  --gap: 8px;
+  --top-y: 82px;
+  /* 安全区（规格 A3-4）：刘海与底部横条；电脑上为 0 */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
 }
+/* desk 档的数值沿用原来的 1380 断点（含 1380 本身），与改造前一致 */
+@media (max-width: 1380px) {
+  :root { --panel-w: 330px; --report-w: 330px; --hit: 38px; }
+}
+/* 页面自身不随双指缩放、双击放大（规格 A3-5）：地图与战场自己处理手势；面板照常上下左右滚动 */
+html { touch-action: pan-x pan-y; }
 * { box-sizing: border-box; }
 /* 滚动条：铜色细条，不用系统样式 */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -29,7 +48,8 @@
 @supports (-moz-appearance: none) { * { scrollbar-width: thin; scrollbar-color: #8c6a35 rgba(0, 0, 0, 0.25); } }
 ::selection { background: rgba(200, 53, 42, 0.6); color: #fff; }
 button:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0f0c09; color: var(--text); font: 14px/1.45 var(--serif); }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0f0c09; color: var(--text); font: var(--fs-body)/1.45 var(--serif); }
+body { height: 100vh; height: 100dvh; }
 button { font: inherit; color: inherit; cursor: pointer; }
 #app { position: fixed; inset: 0; }
 #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
@@ -49,7 +69,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .hud::before { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(217, 173, 91, 0.18); border-radius: 8px; pointer-events: none; }
 
 /* ---------- 顶栏 ---------- */
-#topbar { position: absolute; top: 8px; left: 8px; right: 8px; height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 10px; z-index: 10; }
+#topbar { position: absolute; top: calc(var(--gap) + var(--safe-t)); left: calc(var(--gap) + var(--safe-l)); right: calc(var(--gap) + var(--safe-r)); height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 10px; z-index: 10; }
 .emblem { width: 48px; height: 48px; border-radius: 10px; background: radial-gradient(circle at 35% 30%, var(--red-2), #7d1a12); border: 2px solid var(--gold); display: grid; place-items: center;
   font-family: var(--brush); font-size: 28px; color: #fff3d9; box-shadow: 0 0 12px rgba(200, 53, 42, 0.5); flex: none; }
 .datebox { display: flex; align-items: center; gap: 8px; padding-right: 12px; border-right: 1px solid rgba(217, 173, 91, 0.25); }
@@ -67,7 +87,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pill { white-space: nowrap; }
 .pill small { color: var(--dim); font-size: 11px; }
 .spacer { flex: 1; }
-.ibtn { width: 42px; height: 42px; border-radius: 9px; border: 1px solid rgba(217, 173, 91, 0.35); background: linear-gradient(180deg, #3a2c21, #241a13); display: grid; place-items: center; position: relative; color: var(--gold-2); flex: none; }
+.ibtn { width: var(--hit); height: var(--hit); border-radius: 9px; border: 1px solid rgba(217, 173, 91, 0.35); background: linear-gradient(180deg, #3a2c21, #241a13); display: grid; place-items: center; position: relative; color: var(--gold-2); flex: none; }
 .ibtn .ic { width: 24px; height: 24px; }
 .ibtn:hover, .ibtn:focus-visible { border-color: var(--gold); box-shadow: 0 0 10px rgba(217, 173, 91, 0.35); outline: none; color: #fff3d9; }
 .ibtn.on { background: linear-gradient(180deg, #5a3a1f, #3a2412); border-color: var(--gold); }
@@ -82,7 +102,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [data-tip] { position: relative; }
 
 /* ---------- 右侧卡片 ---------- */
-#panel { position: absolute; top: 82px; right: 8px; bottom: 8px; width: 360px; overflow-y: auto; z-index: 9; padding: 0 0 14px; }
+#panel { position: absolute; top: calc(var(--top-y) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); width: var(--panel-w); overflow-y: auto; z-index: 9; padding: 0 0 14px; }
 .banner { position: relative; padding: 14px 16px 12px; border-radius: 9px 9px 0 0; overflow: hidden; }
 .banner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.55)); pointer-events: none; }
 .banner > * { position: relative; z-index: 1; }
@@ -152,7 +172,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .flagline { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); margin-top: 6px; }
 
 /* ---------- 左侧军情 ---------- */
-#report { position: absolute; top: 82px; left: 8px; bottom: 8px; width: 380px; display: flex; flex-direction: column; z-index: 9; }
+#report { position: absolute; top: calc(var(--top-y) + var(--safe-t)); left: calc(var(--gap) + var(--safe-l)); bottom: calc(var(--gap) + var(--safe-b)); width: var(--report-w); display: flex; flex-direction: column; z-index: 9; }
 #report .top { padding: 12px 14px 8px; border-bottom: 1px solid rgba(217, 173, 91, 0.2); }
 #report .top h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-family: var(--brush); font-weight: 400; font-size: 28px; color: var(--gold-2); }
 #report .top h2 .ic { width: 28px; height: 28px; }
