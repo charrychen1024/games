@@ -32,6 +32,7 @@ import { reportPanel } from './panels/report';
 import { newsFx } from './fx/news';
 import { turnFlow } from './flow/turn';
 import { hintFlow } from './flow/hint';
+import { remindA2HS } from './flow/remind';
 import type * as Lazy from './lazyDialogs';
 import { deferMethods } from './deferred';
 export { ic, face, splitReport } from './common';
@@ -137,6 +138,7 @@ export class App implements Ctx {
       if (state.reports.some(r => r.turn === state.turn - (state.ended ? 0 : 1))) { this.reportTurn = state.turn - (state.ended ? 0 : 1); this.openReport(); }
     }
     if (fresh) this.autoSave();
+    remindA2HS();   // iOS 浏览器首次进入地图：提示添加到主屏幕（C2-4）
     // 读到已结束的局势：重新打开结局面板，按结局允许的操作继续
     if (state.ended) this.showEnd();
   }
