@@ -12,6 +12,7 @@ import { lunarOf } from '../core/calendar';
 import { friendly, nodeName } from '../core/state';
 import { orderBudget } from '../core/orders';
 import { browserKV } from './storage';
+import type { Ctx } from './ctx';
 import { yangzhouSiegeState } from '../data/presets';
 import { createGame } from '../data/scenario1644';
 import type { LensId } from '../render/lens';
@@ -39,7 +40,7 @@ import { turnFlow } from './flow/turn';
 import { hintFlow } from './flow/hint';
 export { ic, face, splitReport } from './common';
 
-export class App {
+export class App implements Ctx {
   s: GameState | null = null;
   orders: Order[] = [];
   map: MapRenderer;
@@ -164,7 +165,11 @@ export class App {
     setTimeout(() => el.remove(), kind === 'alert' ? 3700 : 3300);
   }
 
-  /* ================= 顶栏 ================= */
+  /* Ctx 接口（A1-4）：面板与表单经由这几个名字下令、取数 */
+  issue(o: Order) { this.addOrder(o); }
+  revoke(id: string) { this.removeOrder(id); }
+  select(node: string) { this.selectNode(node); }
+  refresh() { this.renderAll(); }
   renderAll() { this.renderTop(); this.renderOrders(); this.refreshPanel(); this.updatePlanned(); this.renderArmyBar(); this.renderLens(); }
 
   /** 地图图层：顶栏里三枚分段按钮，位置固定、不随右侧弹窗移动；敌我、钱粮两层在按钮下方垂一条图例横签（向左展开，不压右侧弹窗）；L 键轮换 */
@@ -195,13 +200,10 @@ export class App {
   /** 弹窗关闭时回调一次（本月得失卡用来等玩家看完） */
   modalDone?: () => void;
 
-  /** 每月开头的要闻：最多四条 */
-  /** 本月战报：镜头逐一飞到出事之地，插画卡片讲一句话，自动翻页；可上一条、下一条、全部跳过 */
   /** 战报播放偏好：all 择要播放；major 只播与我方相关的要紧事（易主、急报） */
   newsMode: 'all' | 'major' = (() => { try { return localStorage.getItem('nanming:news') === 'major' ? 'major' : 'all'; } catch { return 'all'; } })();
-
+  /** 存储不可用的提醒只说一次 */
   warnedVolatile = false;
-
 }
 
 /* —— 各模块的方法挂到 App 上（规格 A1-2）：方法体里的 this 就是 App —— */
