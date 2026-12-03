@@ -123,3 +123,11 @@ html.reduced *:not(#toast, #toast *), html.reduced *:not(#toast, #toast *)::befo
 .bm-result { margin-top: 8px; text-align: center; font-size: 12px; color: var(--dim); min-height: 18px; }
 .bm-result.ok { color: #ffe08a; font-size: 15px; font-weight: 900; } .bm-result.bad { color: #ff9a8a; font-size: 15px; font-weight: 900; }
 @media (max-width: 560px) { .bm-card { width: 31%; min-width: 96px; } .bm-art { height: 56px; } }
+
+/* 触屏专用的命令按钮（规格 A2-3）：快捷键在触屏上的对应按钮；鼠标输入时不显示，电脑网页画面不变 */
+#mapctl, .btouch { display: none; }
+html[data-input="touch"] #mapctl { position: absolute; right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); z-index: 7; display: flex; flex-direction: column; gap: 6px; }
+#mapctl .ibtn b { position: absolute; right: 3px; bottom: 0; font-size: 15px; font-weight: 900; color: #fff3d9; text-shadow: 0 1px 2px #000; }
+html[data-input="touch"] .btouch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; pointer-events: auto; }
+.btouch .bt-b { display: flex; align-items: center; gap: 4px; min-width: var(--hit); height: var(--hit); padding: 0 10px; border-radius: 9px; border: 1px solid rgba(217, 173, 91, 0.35); background: linear-gradient(180deg, #3a2c21, #241a13); color: var(--gold-2); font-weight: 900; }
+.btouch .bt-b.on { color: #fff3d9; border-color: var(--gold); background: linear-gradient(180deg, #c23a2b, #6e170f); }

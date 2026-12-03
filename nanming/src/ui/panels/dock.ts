@@ -10,6 +10,7 @@ import { friendly, hostile } from '../../core/state';
 import { orderBudget, ordersUsed, recruitLeft } from '../../core/orders';
 import type { App } from '../app';
 import { ic } from '../common';
+import { cmdAttr } from '../input/commands';
 
 export const dock = {
   /** 政令台：选中城池时浮在地图下方，与右侧看板分开。按 1—7 也可下令 */
@@ -62,7 +63,7 @@ export const dock = {
     const row = h('div', { class: 'dk-row' });
     // 政令用尽：要占政令的按钮变暗、标“令尽”，点了只提醒，不再打开选择窗（已下过的可改，调兵不占政令）
     const full = used >= bud.total;
-    cmds.forEach((m, i) => { const spent = full && !m.done && !m.free; row.append(h('button', { class: 'dk-btn' + (m.done ? ' done' : '') + (m.primary && !spent ? ' primary' : '') + (spent ? ' spent' : ''), id: m.id, 'data-tip': spent ? `本月政令已用尽（${used}/${bud.total}）· ${m.tip}` : m.tip, 'data-key': String(i + 1), onclick: () => { if (spent) { this.warnBudget(); return; } click(); m.fn(); } },
+    cmds.forEach((m, i) => { const spent = full && !m.done && !m.free; row.append(h('button', { class: 'dk-btn' + (m.done ? ' done' : '') + (m.primary && !spent ? ' primary' : '') + (spent ? ' spent' : ''), id: m.id, 'data-tip': spent ? `本月政令已用尽（${used}/${bud.total}）· ${m.tip}` : m.tip, 'data-key': String(i + 1), ...cmdAttr('dock', String(i + 1)), onclick: () => { if (spent) { this.warnBudget(); return; } click(); m.fn(); } },
       h('span', { class: 'dk-medal' }, ic(m.icon), m.done ? h('span', { class: 'dk-ok' }, ic('ok')) : spent ? h('span', { class: 'dk-spent' }, '令尽') : null), h('b', null, m.label), h('kbd', null, String(i + 1)))); });
     dock.append(row);
     if (!isReduced() && dock.dataset.city !== id) gsap.fromTo(row.children, { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, stagger: 0.03, ease: 'back.out(1.7)' });

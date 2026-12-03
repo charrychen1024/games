@@ -21,6 +21,8 @@ import { isReduced } from './motion';
 import { scene, type SceneKind, type Party } from './scene';
 import { autoResolve, lossesOf } from '../core/battle';
 import gsap from 'gsap';
+import { bindBattlePointer, battleTouchBar } from './input/battleInput';
+import { dispatchKey, cmdAttr, type Handlers } from './input/commands';
 
 const ic = (name: string) => { const sp = h('span', { style: { display: 'contents' } }); sp.innerHTML = iconSvg(name); return sp; };
 const KIND_ICON: Record<string, string> = { inf: 'inf', cav: 'cav', gun: 'gun', art: 'bombard', fire: 'fire' };
@@ -267,17 +269,17 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     if (phase === 'deploy') {
       // 只有守城大计在开战前（见上）
     } else if (phase === 'fight') {
-      const S = (id: string, label: string, on: boolean, fn: () => void, tip: string) => h('button', { class: 'spd' + (on ? ' on' : ''), id, title: tip, onclick: () => { click(); fn(); } }, label);
+      const S = (id: string, label: string, on: boolean, fn: () => void, tip: string, attrs: Record<string, string>) => h('button', { class: 'spd' + (on ? ' on' : ''), id, title: tip, ...attrs, onclick: () => { click(); fn(); } }, label);
       const cd = sim.drum[side === 'att' ? 'cdAtt' : 'cdDef'];
       const allOrder = siege
         ? (side === 'att' ? A('all-assault', '全军进攻', 'storm', () => allCmd('attack'), false, '炮营轰最弱一段，火器压制，步营登城、撞门，骑营待缺口') : A('all-hold', relief ? '援军固守' : '全军死守', 'hold', () => allCmd('hold'), false, '各营守住城段，预备增援最危一段'))
         : A('all-assault', '全军进击', 'attack', () => allCmd('attack'), false, '步营压向当面之敌，骑兵寻敌火器与侧背，火器推进射击');
       all.append(
         h('div', { class: 'speed' },
-          S('siege-pause', paused ? '▶' : '⏸', paused, () => { paused = !paused; renderUi(); }, '暂停 / 继续（空格）'),
-          S('siege-x1', '1×', !paused && speed === 1, () => { speed = 1; paused = false; renderUi(); }, '一倍速（1）'),
-          S('siege-x2', '2×', !paused && speed === 2, () => { speed = 2; paused = false; renderUi(); }, '两倍速（2）'),
-          S('siege-x4', '4×', !paused && speed === 4, () => { speed = 4; paused = false; renderUi(); }, '四倍速（4）')),
+          S('siege-pause', paused ? '▶' : '⏸', paused, () => { paused = !paused; renderUi(); }, '暂停 / 继续（空格）', cmdAttr('b.pause')),
+          S('siege-x1', '1×', !paused && speed === 1, () => { speed = 1; paused = false; renderUi(); }, '一倍速（1）', cmdAttr('b.speed', '1')),
+          S('siege-x2', '2×', !paused && speed === 2, () => { speed = 2; paused = false; renderUi(); }, '两倍速（2）', cmdAttr('b.speed', '2')),
+          S('siege-x4', '4×', !paused && speed === 4, () => { speed = 4; paused = false; renderUi(); }, '四倍速（4）', cmdAttr('b.speed', '4'))),
         h('div', { class: 'atiles' },
           allOrder,
           ...(!siege ? [A('all-hold', '全军固守', 'hold', () => allCmd('hold'), false, '各营原地结阵，正面来敌少伤一成半，火器原地射击；久守不动会挨炮、被各个击破')] : []),
@@ -299,7 +301,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
             A('def-surrender2', '投降', 'persuade', () => { manual = true; defDecision(ssim!, 'surrender'); }, false, '开城投降：城与驻军一并归敌', 'warn')]) : [
             A('battle-retreat', '鸣金', 'withdraw', () => { manual = true; if (ssim) command(ssim, { unit: 'all', side, order: { t: 'retreat' } }); else commandF(fsim!, { unit: 'all', side, order: { t: 'retreat' } }); say('鸣金收兵，各营撤回。'); renderUi(); }, false, siege ? '全军撤出，结果为“未克”，围城照旧' : '全军撤出战场，保全兵力', 'warn')])));
     }
-    ui.append(h('div', { class: 'su-body' }, cards, all));
+    ui.append(h('div', { class: 'su-body' }, cards, all), touchBar());
     renderTray();
   }
   /** 所选诸营：主选一营（view.selected）加框选、编组带上的（view.group） */
@@ -356,8 +358,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     if (u.kind === 'cav') return { t: 'enter' };   // 骑兵攀不得城：城下待命，门开或墙破即冲入
     return seg === GATE_SEG ? { t: 'ram' } : { t: 'assault', seg };
   }
-  view.cv.addEventListener('pointermove', e => {
-    const r = view.cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
+  function hoverAt(sx: number, sy: number) {
     const sel = selUnit();
     if (sview) {
       const p = sview.pick(sx, sy);
@@ -367,18 +368,16 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       view.cv.style.cursor = sel && seg !== undefined ? 'crosshair' : pu && controls(pu) ? 'pointer' : 'default';
     }
     if (fview) { const p = fview.pick(sx, sy); const u = p.unit ? units().find(x => x.id === p.unit) : undefined; fview.hoverUnit = u && (u.side === side || sel) ? u.id : null; view.cv.style.cursor = u && u.side === foe && sel ? 'crosshair' : u ? 'pointer' : sel ? 'cell' : 'default'; }
-  });
-  view.cv.addEventListener('contextmenu', e => { e.preventDefault(); if (view.selected) selectUnit(null); });
+  }
   /** 按下地面：松开时若拖动过即框选，否则照常下令（移阵等） */
   let drag: { sx: number; sy: number; moved: boolean; act: () => void } | null = null;
   const beginDrag = (sx: number, sy: number, act: () => void) => { drag = { sx, sy, moved: false, act }; };
-  view.cv.addEventListener('pointermove', e => {
-    if (!drag || !(e.buttons & 1)) return;
-    const r = view.cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
-    if (!drag.moved && Math.hypot(sx - drag.sx, sy - drag.sy) > 8) drag.moved = true;
-    if (drag.moved) view.box = [Math.min(drag.sx, sx), Math.min(drag.sy, sy), Math.max(drag.sx, sx), Math.max(drag.sy, sy)];
-  });
-  window.addEventListener('pointerup', onUp);
+  /** 拖过 8px（输入层判定）即框选 */
+  function dragTo(sx: number, sy: number) {
+    if (!drag) return;
+    drag.moved = true;
+    view.box = [Math.min(drag.sx, sx), Math.min(drag.sy, sy), Math.max(drag.sx, sx), Math.max(drag.sy, sy)];
+  }
   function onUp() {
     if (!drag) return;
     const d = drag; drag = null;
@@ -392,11 +391,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     view.box = null;
     d.act();
   }
-  view.cv.addEventListener('pointerdown', e => {
-    if (e.button === 2) return;
+  function pressAt(sx: number, sy: number, shift: boolean) {
     if (phase === 'end') { done(); return; }
-    const r = view.cv.getBoundingClientRect(); const sx = e.clientX - r.left, sy = e.clientY - r.top;
-    queueNext = e.shiftKey && !!fsim;
+    queueNext = (shift || queueSticky) && !!fsim;
     if (phase !== 'fight') {
       // 布阵时也能点选、框选看看各营
       if (phase === 'deploy') { const pk = sview ? sview.pick(sx, sy).unit : fview!.pick(sx, sy).unit; const pu = pk ? units().find(x => x.id === pk) : undefined; if (pu && pu.side === side) selectUnit(pu.id); else beginDrag(sx, sy, () => {}); }
@@ -448,39 +445,39 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const [x, y] = p.ground;
       beginDrag(sx, sy, () => { click(); issue(sel, { t: 'move', x: Math.max(30, Math.min(970, x)), y: Math.max(30, Math.min(970, y)) }); });
     }
-  });
-  const onKey = (e: KeyboardEvent) => {
-    if (phase === 'end') { if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') { e.preventDefault(); done(); } return; }
-    if (momentPick && /^[1-9]$/.test(e.key)) { e.preventDefault(); momentPick(Number(e.key) - 1); return; }
+  }
+  const unbindPointer = bindBattlePointer(view.cv, { press: pressAt, drag: dragTo, release: onUp, hover: hoverAt, secondary: () => { if (view.selected) selectUnit(null); }, cancel: () => { drag = null; view.box = null; } });
+  /* ---------- 快捷键与按钮：经命令注册表（规格 A2-3） ---------- */
+  let queueSticky = false, grpArm = false;
+  const live = () => phase !== 'end' && !momentEl;
+  const keyCmds: Handlers<KeyboardEvent> = {
+    'b.done': { when: () => phase === 'end', run: (_k, e) => { e?.preventDefault(); done(); } },
+    'b.moment': { when: () => phase !== 'end' && !!momentPick, run: (k, e) => { e?.preventDefault(); momentPick!(Number(k) - 1); } },
     // 战机卡在时：Tab 在卡之间移焦点，其余战场按键一概不理（不改选背后的部队）
-    if (momentEl) {
-      if (e.key === 'Tab') { e.preventDefault(); const cards = [...momentEl.querySelectorAll<HTMLElement>('.bm-card')]; const i = cards.indexOf(document.activeElement as HTMLElement); cards[(i + (e.shiftKey ? cards.length - 1 : 1)) % cards.length]?.focus(); }
-      else if (e.key === 'Enter' && (document.activeElement as HTMLElement)?.classList.contains('bm-card')) { e.preventDefault(); (document.activeElement as HTMLElement).click(); }
-      return;
-    }
-    if (e.key === ' ' && (e.target as HTMLElement)?.closest('.ucard')) return;
+    'b.focus': { when: () => phase !== 'end' && !!momentEl, run: (k, e) => {
+      if (k === 'Tab') { e?.preventDefault(); const cards = [...momentEl!.querySelectorAll<HTMLElement>('.bm-card')]; const i = cards.indexOf(document.activeElement as HTMLElement); cards[(i + (e?.shiftKey ? cards.length - 1 : 1)) % cards.length]?.focus(); }
+      else if ((document.activeElement as HTMLElement)?.classList.contains('bm-card')) { e?.preventDefault(); (document.activeElement as HTMLElement).click(); }
+    } },
     // 编组：Ctrl（⌘）+5～9 记下所选诸营，5～9 唤回
-    if (/^[5-9]$/.test(e.key)) {
-      e.preventDefault();
-      if (e.ctrlKey || e.metaKey) { const ids = selected(); if (ids.length) { groups[e.key] = ids; say(`已编为第 ${e.key} 队（${ids.length} 营）`); } }
-      else { const ids = (groups[e.key] ?? []).filter(id => myUnits().some(u => u.id === id && u.state !== 'gone')); if (ids.length) { setSelection(ids); say(`唤回第 ${e.key} 队`); } }
-      return;
-    }
-    if (e.key === 'Tab') {
-      e.preventDefault();
+    'b.grpSet': { when: live, run: (k, e) => { e?.preventDefault(); const ids = selected(); if (ids.length) { groups[k] = ids; say(`已编为第 ${k} 队（${ids.length} 营）`); renderUi(); } } },
+    'b.grpGet': { when: live, run: (k, e) => { e?.preventDefault(); const ids = (groups[k] ?? []).filter(id => myUnits().some(u => u.id === id && u.state !== 'gone')); if (ids.length) { setSelection(ids); say(`唤回第 ${k} 队`); } } },
+    'b.next': { when: live, run: (_k, e) => {
+      e?.preventDefault();
       const list = myUnits(); if (!list.length) return;
       const i = list.findIndex(u => u.id === view.selected);
-      const next = (i + (e.shiftKey ? list.length - 1 : 1)) % list.length;
-      setSelection([list[next].id]);
+      setSelection([list[(i + (e?.shiftKey ? list.length - 1 : 1)) % list.length].id]);
       ui.querySelector<HTMLButtonElement>('button.ucard.on')?.focus({ preventScroll: true });
-      return;
-    }
-    if (e.key === 'Escape') { setSelection([]); return; }
-    if (phase !== 'fight') return;
-    if (e.key === ' ') { e.preventDefault(); paused = !paused; renderUi(); }
-    else if (e.key === '1') { speed = 1; paused = false; renderUi(); }
-    else if (e.key === '2') { speed = 2; paused = false; renderUi(); }
-    else if (e.key === '4') { speed = 4; paused = false; renderUi(); }
+    } },
+    'b.deselect': { when: live, run: () => setSelection([]) },
+    'b.pause': { when: () => live() && phase === 'fight', run: (_k, e) => { e?.preventDefault(); paused = !paused; renderUi(); } },
+    'b.speed': { when: () => live() && phase === 'fight', run: k => { speed = Number(k); paused = false; renderUi(); } },
+    'b.queue': { when: () => !!fsim, run: () => { queueSticky = !queueSticky; say(queueSticky ? '排队下令：新令排在当前之令后面' : '排队下令已关'); renderUi(); } },
+  };
+  const runCmd = (id: string, arg = '') => { const c = keyCmds[id]; if (c && (c.when?.() ?? true)) { click(); c.run(arg); } };
+  const touchBar = () => battleTouchBar({ run: runCmd, queue: queueSticky, arm: grpArm, setArm: v => { grpArm = v; renderUi(); }, groups });
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === ' ' && live() && (e.target as HTMLElement)?.closest('.ucard')) return;
+    dispatchKey('battle', e, keyCmds);
   };
   window.addEventListener('keydown', onKey);
   const onResize = () => view.resize();
@@ -628,7 +625,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       h('div', { class: 'bm-cards' }, ...m.options.map((o, i) => {
         const certain = o.odds === undefined || o.odds >= 1;
         const p = certain ? 100 : Math.round((o.odds ?? 0) * 100);
-        return h('button', { class: 'bm-card' + (certain ? ' sure' : p >= 60 ? ' hi' : p < 35 ? ' lo' : ''), 'data-moment': String(i), 'data-tip': o.desc, onclick: () => pick(i) },
+        return h('button', { class: 'bm-card' + (certain ? ' sure' : p >= 60 ? ' hi' : p < 35 ? ' lo' : ''), 'data-moment': String(i), ...cmdAttr('b.moment', String(i + 1)), 'data-tip': o.desc, onclick: () => pick(i) },
           h('div', { class: 'bm-art' }, h('img', { src: cardArt(o.icon ?? 'attack', certain ? '#6d6f75' : p >= 60 ? '#8c6a35' : p < 35 ? '#7d1a12' : '#b0702a', i), alt: '', draggable: 'false' }), h('i', { class: 'bm-key' }, String(i + 1))),
           h('b', { class: 'bm-label' }, o.label),
           h('div', { class: 'bm-odds' }, certain ? '必行' : `成算 ${p}%`),
@@ -698,7 +695,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     const sk: SceneKind = ssim ? (oc === 'breach' ? 'siege' : oc === 'surrender' || oc === 'collapse' || oc === 'abandon' ? 'surrender' : 'siege') : naval ? 'naval' : 'battle';
     const scn = scene(sk, { a: pty(b0.att.faction), b: pty(b0.def.faction), seed: b0.seed, hold: !!ssim && sk === 'siege' && oc !== 'breach' });
     scn.el.classList.add('sr-scene');
-    const card = h('div', { class: 'sresult ' + r.tone }, scn.el, h('b', null, r.big), h('p', null, r.text),
+    const card = h('div', { class: 'sresult ' + r.tone, ...cmdAttr('b.done') }, scn.el, h('b', null, r.big), h('p', null, r.text),
       h('small', null, `历时 ${Math.floor(sim.t / 60)} 分 ${Math.round(sim.t % 60)} 秒 · 我军伤亡 ${wan(lost(side))} · 敌军伤亡 ${wan(lost(foe))}`),
       h('i', { class: 'sr-timer' }), h('em', { class: 'sr-auto' }, '片刻后自回地图 · 点一下即走'));
     stage.append(card);
@@ -721,7 +718,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     clearTimeout(exitTimer);
     cancelAnimationFrame(raf);
     window.removeEventListener('keydown', onKey);
-    window.removeEventListener('pointerup', onUp);
+    unbindPointer();
     window.removeEventListener('resize', onResize);
     resolveFn(finish(ssim ? toBattleResult(b0, ssim) : toFieldResult(b0, fsim!), manual));
   }

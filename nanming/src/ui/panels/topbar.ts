@@ -13,6 +13,7 @@ import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type
 import type { App } from '../app';
 import { VOL_NAME, ic, shade } from '../common';
 import { unificationProgress } from '../lazy';
+import { cmdAttr } from '../input/commands';
 
 export const topbar = {
   renderTop(this: App) {
@@ -29,8 +30,8 @@ export const topbar = {
     if (s.scenario === 'trial' && s.turnLimit) for (let i = 0; i < s.turnLimit; i++) pips.append(h('i', { class: i < s.turn ? 'on' : i === s.turn ? 'now' : '' }));
     // 完整剧本不显示进度条：不一上来就告诉玩家最多能玩多久，只显示当下的年月
     const unread = s.reports.filter(r => r.turn === s.turn - 1 && r.urgent && (!r.faction || r.faction === s.player)).length;
-    const ib = (id: string, icon: string, tip: string, onclick: () => void, extra?: { on?: boolean; badge?: number }) =>
-      h('button', { class: 'ibtn' + (extra?.on ? ' on' : ''), id, 'data-tip': tip, 'aria-label': tip, onclick: () => { click(); onclick(); } }, ic(icon), extra?.badge ? h('span', { class: 'badge' }, String(extra.badge)) : null);
+    const ib = (id: string, icon: string, tip: string, onclick: () => void, extra?: { on?: boolean; badge?: number; attrs?: Record<string, string> }) =>
+      h('button', { class: 'ibtn' + (extra?.on ? ' on' : ''), id, 'data-tip': tip, 'aria-label': tip, ...extra?.attrs, onclick: () => { click(); onclick(); } }, ic(icon), extra?.badge ? h('span', { class: 'badge' }, String(extra.badge)) : null);
     const pill = (icon: string, val: string, label: string, tip: string, raw?: number) => {
       const fmt = (v: number) => (icon === 'city' ? String(Math.round(v)) : wan(v));
       const key = 'pill:' + icon;
@@ -67,7 +68,7 @@ export const topbar = {
       ),
       h('div', { class: 'spacer' }),
       this.lensEl,
-      ib('btn-report', 'report', '军情（R）', () => this.toggleReport(), { badge: unread }),
+      ib('btn-report', 'report', '军情（R）', () => this.toggleReport(), { badge: unread, attrs: cmdAttr('report') }),
       ib('btn-transit', 'hourglass', '在途：运送、出使、行军', () => this.openTransit(), { badge: transitOf(s).length }),
       ib('btn-diplomacy', 'envoy', '外交：结盟 · 借道 · 互市 · 离间', () => this.openDiplomacy()),
       ib('btn-factions', 'factions', '天下', () => this.openFactions()),
@@ -134,7 +135,7 @@ export const topbar = {
         ? (['ample', 'ok', 'low', 'crit'] as StoreTier[]).map(t => h('span', { class: 'lg-i' }, h('i', { style: { background: TIER_COLOR[t] } }), TIER_NAME[t])).concat([h('span', { class: 'lg-i' }, h('i', { class: 'sup' }), '粮台')])
         : null;
     el.append(h('div', { class: 'lens-row', role: 'radiogroup', 'aria-label': '地图图层' }, ...LENSES.map(l => h('button', {
-      class: 'lens-b' + (l.id === this.lens ? ' on' : ''), 'data-lens': l.id, role: 'radio', 'aria-checked': String(l.id === this.lens), 'data-tip': l.tip, 'aria-label': l.name + '图层',
+      class: 'lens-b' + (l.id === this.lens ? ' on' : ''), 'data-lens': l.id, ...cmdAttr('lens', l.id), role: 'radio', 'aria-checked': String(l.id === this.lens), 'data-tip': l.tip, 'aria-label': l.name + '图层',
       onclick: () => this.setLens(l.id),
     }, ic(l.icon), h('span', null, l.name)))));
     if (legend) {

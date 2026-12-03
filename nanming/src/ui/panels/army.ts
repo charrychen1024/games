@@ -11,6 +11,7 @@ import { daysLeft } from '../../core/military';
 import { supplyRoute } from '../../core/route';
 import type { App } from '../app';
 import { ic, face, meter, mcol, pct } from '../common';
+import { cmdAttr } from '../input/commands';
 
 export const armyPanel = {
   /* ================= 军队卡 ================= */
@@ -126,10 +127,10 @@ export const armyPanel = {
     if (!a || !this.isMineOrVassal(a.faction) || this.resolving) { this.hideRing(); return; }
     const vassal = a.faction !== s.player;
     const here = s.cities[a.location];
-    const B = (bid: string, icon: string, label: string, key: string, fn: () => void) => h('button', { class: 'rbtn', id: bid, 'data-tip': `${label}${key ? `（${key}）` : ''}`, onclick: (e: Event) => { e.stopPropagation(); click(); fn(); } }, ic(icon), h('span', null, label));
+    const B = (bid: string, icon: string, label: string, key: string, fn: () => void, attrs?: Record<string, string>) => h('button', { class: 'rbtn', id: bid, 'data-tip': `${label}${key ? `（${key}）` : ''}`, ...attrs, onclick: (e: Event) => { e.stopPropagation(); click(); fn(); } }, ic(icon), h('span', null, label));
     const btns: HTMLElement[] = [
-      B('ring-march', 'move', vassal ? '开赴' : '出征', 'M', () => this.targetCb ? this.endTarget() : this.beginTarget(id, `点选${a.name}要去的城或要截击的敌军`, n => this.issueMarch(id, n), foe => this.issueIntercept(id, foe))),
-      B('ring-hold', 'hold', '驻扎', 'H', () => vassal ? this.formCommand(id, { kind: 'hold' }) : this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'hold' } })),
+      B('ring-march', 'move', vassal ? '开赴' : '出征', 'M', () => this.targetCb ? this.endTarget() : this.beginTarget(id, `点选${a.name}要去的城或要截击的敌军`, n => this.issueMarch(id, n), foe => this.issueIntercept(id, foe)), cmdAttr('march')),
+      B('ring-hold', 'hold', '驻扎', 'H', () => vassal ? this.formCommand(id, { kind: 'hold' }) : this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'hold' } }), cmdAttr('hold')),
     ];
     if (!vassal && a.progress === 0 && here && hostile(s, s.player, here.controller)) {
       btns.push(B('ring-storm', 'storm', '攻城', '', () => this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'siege', target: a.location, assault: true } })));

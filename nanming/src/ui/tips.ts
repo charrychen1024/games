@@ -9,6 +9,11 @@ import { marchRoute, paceOf } from '../core/military';
 import { routeNotes } from '../core/route';
 import type { App } from './app';
 import { ic } from './common';
+import { createGesture, LONG_MS, type Gesture, type Intent } from './input/gesture';
+import { inputKind } from './input/bind';
+
+/** 确认操作的说法：鼠标“左键”，触屏“再点一次”（规格 A2-5） */
+const act = () => (inputKind() === 'touch' ? '再点一次' : '左键');
 
 export const tips = {
   /** 提示气泡：统一用游戏样式，不用浏览器自带的 title 小黄条 */
@@ -16,21 +21,47 @@ export const tips = {
     const tip = h('div', { id: 'gtip', class: 'hidden' });
     document.body.append(tip);
     let cur: HTMLElement | null = null;
-    document.addEventListener('pointerover', e => {
-      const el = (e.target as HTMLElement).closest?.('[data-tip], [title]') as HTMLElement | null;
-      if (el && el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title')!; el.removeAttribute('title'); }
-      if (!el || !el.dataset.tip || el.id === 'map') { tip.classList.add('hidden'); cur = null; return; }
-      if (el === cur) return;
+    const show = (el: HTMLElement) => {
       cur = el;
-      tip.textContent = el.dataset.tip;
+      tip.textContent = el.dataset.tip!;
       tip.classList.remove('hidden');
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight;
       let x = r.left + r.width / 2 - w / 2, y = r.bottom + 8;
       if (y + hh > window.innerHeight - 6) y = r.top - hh - 8;
       x = Math.max(6, Math.min(window.innerWidth - w - 6, x));
       tip.style.left = x + 'px'; tip.style.top = y + 'px';
+    };
+    const tipEl = (t: EventTarget | null) => {
+      const el = (t as HTMLElement)?.closest?.('[data-tip], [title]') as HTMLElement | null;
+      if (el && el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title')!; el.removeAttribute('title'); }
+      return el && el.dataset.tip && el.id !== 'map' ? el : null;
+    };
+    // 鼠标：悬停即显示（触屏的 pointerover 不算悬停）
+    document.addEventListener('pointerover', e => {
+      if (e.pointerType !== 'mouse') return;
+      const el = tipEl(e.target);
+      if (!el) { tip.classList.add('hidden'); cur = null; return; }
+      if (el !== cur) show(el);
     });
-    document.addEventListener('pointerdown', () => { tip.classList.add('hidden'); cur = null; });
+    // 触屏（规格 A2-4）：长按显示，松手后保留，直到点按别处；长按之后的那一下点击不算点按钮
+    let press: { g: Gesture; el: HTMLElement; id: number; timer: number } | null = null;
+    let eatClick = false;
+    const end = () => { if (press) clearTimeout(press.timer); press = null; };
+    document.addEventListener('pointerdown', e => {
+      tip.classList.add('hidden'); cur = null; end(); eatClick = false;
+      if (e.pointerType === 'mouse') return;
+      this.hideTip();   // 地图上长按出的小卡：点按别处收起
+      const el = tipEl(e.target);
+      if (!el) return;
+      const g = createGesture();
+      const fire = (xs: Intent[]) => { if (press && xs.some(x => x.type === 'longPress')) { show(press.el); eatClick = true; end(); } };
+      g.feed({ type: 'down', id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'touch' });
+      press = { g, el, id: e.pointerId, timer: window.setTimeout(() => fire(g.tick(performance.now())), LONG_MS + 5) };
+    }, true);
+    document.addEventListener('pointermove', e => { if (press && e.pointerId === press.id) { press.g.feed({ type: 'move', id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'touch' }); if (press.g.due === null) end(); } }, true);
+    document.addEventListener('pointerup', end, true);
+    document.addEventListener('pointercancel', end, true);
+    document.addEventListener('click', e => { if (eatClick) { eatClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
   },
 
   showTip(this: App, p: { kind: 'node' | 'army'; id: string } | null, x: number, y: number) {
@@ -63,7 +94,7 @@ export const tips = {
           tip.append(h('div', { class: 'tt-r' }, ic('grain'), h('b', null, `每月支粮 ${wan(g)} 石`)), h('div', { class: 'tt-r' }, ic('silver'), h('b', null, `饷银 ${wan(v)} 两`)));
           if (leg?.days) tip.append(h('div', { class: 'tt-r' }, ic('transfer'), `转运 ${leg.days} 日到军中，途耗约 ${Math.round((1 - leg.keep) * 100)}%（已算在支粮内）`));
           tip.append(h('div', { class: c.controller === a.faction ? 'tt-r' : 'mc-warn' }, ic('factions'), c.controller === a.faction ? `出自本方${n.name}府库（现存粮 ${wan(c.grain)} 石、银 ${wan(c.silver)} 两）` : `出自${f.name}府库：驻在此城才由其就地支应`));
-          tip.append(h('div', { class: 'mc-act' }, p.id === a.supply ? '现为粮台' : '左键：设为粮台'));
+          tip.append(h('div', { class: 'mc-act' }, p.id === a.supply ? '现为粮台' : `${act()}：设为粮台`));
         }
       } else if (this.map.view.targeting) {
         const mi = this.marchInfo(this.map.view.targeting.army, p.id);
@@ -85,7 +116,7 @@ export const tips = {
           if (mi.via.length) tip.append(h('div', { class: 'mc-warn' }, ic('factions'), `借道${mi.via.map(v => `${nodeName(v)}（${s.factions[s.cities[v].controller]?.short ?? ''}）`).join('、')}：未交战之地，过境不停`));
           if (mi.land) tip.append(h('div', { class: 'mc-warn' }, ic('navy'), `须在${nodeName(mi.land)}舍舟登岸，水师改为步卒`));
           if (mi.rel === 'neutral') tip.append(h('div', { class: 'mc-warn' }, ic('war'), `与${s.factions[c.controller].short}未交战，进攻须宣战`));
-          tip.append(h('div', { class: 'mc-act' }, mi.rel === 'war' ? '左键：进攻' : mi.rel === 'friend' ? '左键：开赴' : '左键：宣战或开赴'));
+          tip.append(h('div', { class: 'mc-act' }, `${act()}：${mi.rel === 'war' ? '进攻' : mi.rel === 'friend' ? '开赴' : '宣战或开赴'}`));
         }
       }
     } else {
@@ -95,7 +126,7 @@ export const tips = {
       const seen = mine || friendly(s, s.player, a.faction);
       tip.append(h('div', { class: 'tt-h' }, a.name), row('person', charName(s, a.commander)), row('troops', mine ? troopsText(a.troops) : roughTroops(a.troops)), row('move', seen ? armyOrderText(a.order) : a.progress > 0 ? '行军中，去向不明' : '驻扎'));
       if (this.map.view.targeting && this.targetArmy && !mine) {
-        tip.append(h('div', { class: 'mc-act' }, hostile(s, s.player, a.faction) ? `左键：开赴${nodeName(a.location)}截击` : '未交战，不能截击'));
+        tip.append(h('div', { class: 'mc-act' }, hostile(s, s.player, a.faction) ? `${act()}：开赴${nodeName(a.location)}截击` : '未交战，不能截击'));
       }
     }
     tip.classList.remove('hidden');
