@@ -19,8 +19,7 @@ import { setScene, setIntensity, click, gong, battleSfx } from './audio';
 import { barkLine } from './barks';
 import { isReduced } from './motion';
 import { scene, type SceneKind, type Party } from './scene';
-import { lossesOf } from '../core/battle';
-import { autoResolve } from '../core/resolve';
+import { quickTrials } from '../core/resolve';
 import gsap from 'gsap';
 import { bindBattlePointer, battleTouchBar } from './input/battleInput';
 import { dispatchKey, cmdAttr, type Handlers } from './input/commands';
@@ -227,8 +226,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const ratio = siegeRatioText(ssim!.att.start / Math.max(1, ssim!.def.start));
       const need = 1.6 + wall / 40;   // 约需几比一（墙六十约三比一）
       // 代价：按本场兵力、士气、编成、城防由部将快算五局，写明胜几局、平均折多少；建议与推荐按钮都以此为准（2026-11-28 第三轮审查：写“足以强攻”而快算 0/5）
-      const trials = [1, 2, 3, 4, 5].map(k => autoResolve({ ...b0, seed: (b0.seed * 31 + k * 7919) >>> 0 }));
-      const tWin = trials.filter(r => r.winner === 'att').length, tLoss = Math.round(trials.reduce((n, r) => n + lossesOf(r, 'att'), 0) / trials.length);
+      const q = quickTrials(b0), tWin = q.wins, tLoss = q.avgLoss;
       const cost = `部将快算五局：胜 ${tWin}，我军平均折 ${wan(tLoss)}`;
       const advice = tWin <= 1 ? '强攻多半折兵而无功，宜先围困断粮，或增兵再攻' : tWin <= 3 ? '胜负难料：先炮击、擂鼓，城门一破再全军登城' : '兵力足以强攻：全军撞门登城，宜速战';
       void need;

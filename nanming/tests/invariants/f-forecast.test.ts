@@ -10,6 +10,9 @@ import { neighbors } from '../../src/data/geography';
 import { forAll, TIMEOUT, pick } from './run';
 import { baseState, PLAYABLE, randomOrders } from './gen';
 import { makeRng } from '../../src/core/rng';
+import { autoResolve, quickTrials } from '../../src/core/resolve';
+import { lossesOf } from '../../src/core/battle';
+import { genSmooth, smoothBattle, type SmoothParams } from './smooth';
 
 const stats = { compared: 0 };
 const foeNear = (s: GameState, id: string) => Object.values(s.armies).some(a => hostile(s, a.faction, s.cities[id].controller) && (a.location === id || neighbors(id).some(n => n.to === a.location)));
@@ -125,6 +128,19 @@ describe('B1-1f 预告一致', () => {
   it('B1-1f-3 守军缺粮急报的原因与实情相符（被围、市面额度已尽、银子不够）', () => {
     forAll('B1-1f 缺粮原因', (rng): FParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 1, 2, 4, 6, 9, 12]), orders: Math.floor(rng.next() * 4), k: Math.floor(rng.next() * 1e6), starve: 1 + Math.floor(rng.next() * 4), quota: 1 + Math.floor(rng.next() * 3) }), checkF, { seed: 603, quick: 24, deep: 2000 });
     expect(causeSeen.quota + causeSeen.silver).toBeGreaterThan(3);
+  }, TIMEOUT);
+
+  it('B1-1f-4 攻城建议的快算五局与实际结算同一口径：实际胜负与折损落在五局之内', () => {
+    // 交部将攻城、菜单快进都按本场种子结算（B1-1b）；快算五局须把这一局算在内，写“五局全负”时实际不得攻下，折损不出五局的范围
+    const check = (sp: SmoothParams): string | null => {
+      const b = smoothBattle({ ...sp, kind: 'siege' }, sp.a2, sp.seed);
+      const q = quickTrials(b), r = autoResolve(b), loss = lossesOf(r, 'att');
+      if (q.wins === 0 && r.winner === 'att') return `快算五局全负，实际却攻下（种子 ${b.seed}）`;
+      if (q.wins === 5 && r.winner !== 'att') return `快算五局全胜，实际却未攻下（种子 ${b.seed}）`;
+      if (loss < q.minLoss || loss > q.maxLoss) return `实际折损 ${loss}，不在快算五局 ${q.minLoss}～${q.maxLoss} 之内`;
+      return null;
+    };
+    forAll('B1-1f 快算五局', (rng) => ({ ...genSmooth(rng), kind: 'siege' as const }), check, { seed: 604, quick: 16, deep: 1000, shrink: () => [] });
   }, TIMEOUT);
 
   it('B1-1f-2 反例：驻军欠饷不足五成也逃散了人，须有急报', () => {
