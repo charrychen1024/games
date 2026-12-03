@@ -101,6 +101,7 @@ async function nextMonth(manualBattle = false, probe = null) {
 }
 
 /** C-V5：Service Worker 生效后断网刷新，游戏仍能打开并读档（用主流程留下的自动存档） */
+let serverDown = false;
 async function offlineCheck() {
   console.log('离线（Service Worker）');
   const auto = await page.evaluate(() => localStorage.getItem('nanming:slot:auto'));
@@ -115,7 +116,9 @@ async function offlineCheck() {
   await p.reload();
   await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
   check('C3-4 刷新后页面由 Service Worker 接管', await p.evaluate(() => !!navigator.serviceWorker.controller));
-  await ctx.setOffline(true);
+  // Playwright 的 WebKit 在离线模拟下导航直接报内部错误、不经 Service Worker，改为停掉本地服务器来模拟“断网”
+  if (pw.browserName === 'webkit') { server.closeAllConnections?.(); await new Promise(r => server.close(r)); serverDown = true; }
+  else await ctx.setOffline(true);
   await p.reload();
   await p.waitForTimeout(1500);
   check('C-V5 断网刷新，标题页仍能打开', await p.locator('#btn-new').first().isVisible().catch(() => false));
@@ -803,5 +806,5 @@ check('C-V1 构建产物里没有 Google 域名', !fs.readdirSync('dist', { recu
 check('全程没有页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 console.log(`\n通过 ${pass}，失败 ${fail}`);
 await browser.close();
-server.close();
+if (!serverDown) server.close();
 process.exit(fail ? 1 : 0);
