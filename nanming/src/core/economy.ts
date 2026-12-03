@@ -244,7 +244,8 @@ export const LOAN_COOLDOWN = 6;
 
 /* ---------- 欠饷 ----------
  * 所有实欠都入账。欠发超过全军本月应领饷银的一成，重欠月数加一。欠一两月只压低士气上限（每月 −3）；
- * 连欠满四月起就所驻本方城池索饷（民心 −3、吏治 −1）；索不到而本方本可发饷（有可设为粮台的城存银够三个月，却不改粮台、不调银），每月逃散 1%，逐月加重，至多 4%，按所欠比例折算。粮台有余银即补发旧欠，补清则军心回升。 */
+ * 连欠满四月起就所驻本方城池索饷（民心 −3、吏治 −1）；索不到而本方本可发饷（有可设为粮台的城存银两至三个月饷之间渐次算作挪饷），每月逃散 1%，逐月加重，至多 4%，按欠过一成的部分连续折算。粮台有余银即补发旧欠，补清则军心回升。 */
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 export const arrearsPenalty = (a: { unpaid?: number }) => Math.min(24, (a.unpaid ?? 0) * 3);
 export function payArrears(s: GameState, a: import('./types').Army, owed: number, from?: string) {
   const need = Math.round(a.troops * SILVER_PER_FIELD_SOLDIER);
@@ -266,8 +267,11 @@ export function payArrears(s: GameState, a: import('./types').Army, owed: number
       // 索不到的部分：本方府库有银而不发（挪饷）则士卒逃散，欠得越久越多，按所欠比例折算；
       // 举镇皆穷者只压士气、扰地方，不另逃散
       a.arrears = Math.round((a.arrears ?? 0) + left);
-      const neglect = payableSilver(s, a) >= need * 3;
-      const lost = !neglect ? 0 : Math.round(a.troops * Math.min(0.04, 0.01 * (a.unpaid - 3)) * Math.min(1, left / Math.max(1, need)));
+      // 逃散按欠饷比例连续变化：一成以内（不记重欠的那部分）不逃，此上按超出之数折算；
+      // 挪饷之责按本方可发之银在两至三月饷之间渐次加重（B1-1a-5：欠饷恰过一成、可发之银恰够三月处差一两银多逃八十人）
+      const blame = clamp01((payableSilver(s, a) - need * 2) / Math.max(1, need));
+      const share = clamp01((left - need * 0.1) / Math.max(1, need * 0.9));
+      const lost = Math.round(a.troops * Math.min(0.04, 0.01 * (a.unpaid - 3)) * share * blame);
       if (lost > 0) {
         a.troops -= lost;
         a.morale = Math.max(0, a.morale - 2);
@@ -465,7 +469,8 @@ export function runEconomy(s: GameState) {
     }
     // 驻军欠饷：按缺饷比例逃散（至多半成）、吏治下降（2026-11-28 复核：实发零两与足饷结果相同）
     const unpaid = garrisonPay.get(c.id) ?? 0;
-    if (unpaid > 0.01 && c.garrison > 0) {
+    // 欠多少逃多少：不设起逃门槛（B1-1a-5：缺饷一分处差一两银多逃百人）
+    if (unpaid > 0 && c.garrison > 0) {
       const lost = Math.round(c.garrison * 0.05 * unpaid);
       if (lost > 0) bump(s, c.id, 'garrison', -lost, `欠饷 ${Math.round(unpaid * 100)}%，士卒逃散`, { kind: 'upkeep', ref: 'garrison' });
       bump(s, c.id, 'order', -Math.round(2 * unpaid * 10) / 10, '驻军欠饷，营伍骚动', { kind: 'upkeep', ref: 'garrison' });

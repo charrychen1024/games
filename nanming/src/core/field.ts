@@ -403,7 +403,7 @@ function moveAll(sim: FieldSim, dt: number) {
     u.run = u.state === 'move' ? u.run + dt : 0;
     if (u.state === 'idle' || u.state === 'shoot') u.stamina = Math.min(100, u.stamina + 0.35 * dt);
   }
-  // 同侧之营不叠在一起：挤开（接战中的营挪得少）。几营围攻一营时自然分到它的两侧、背后
+  // 同侧之营不叠在一起：挤开（接战中的营挪得少；按人数分让，大营少挪——一两人的小哨推不动七千人的中军，B1-1a-4）。几营围攻一营时自然分到它的两侧、背后
   const list = sim.units.filter(u => alive(u) && u.state !== 'rout');
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const a = list[i], b = list[j];
@@ -411,7 +411,8 @@ function moveAll(sim: FieldSim, dt: number) {
     const d = dist(a, b);
     if (d < SPACING && d > 0.01) {
       const p = (SPACING - d) * 0.2, nx = (a.x - b.x) / d, ny = (a.y - b.y) / d;
-      const wa = a.state === 'melee' ? 0.3 : 1, wb = b.state === 'melee' ? 0.3 : 1;
+      const ma = a.troops / (a.troops + b.troops);
+      const wa = (a.state === 'melee' ? 0.3 : 1) * 2 * (1 - ma), wb = (b.state === 'melee' ? 0.3 : 1) * 2 * ma;
       a.x += nx * p * wa; a.y += ny * p * wa; b.x -= nx * p * wb; b.y -= ny * p * wb;
     } else if (d <= 0.01) { a.x -= 3; b.x += 3; }
   }
