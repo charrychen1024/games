@@ -1,0 +1,142 @@
+/* 标题、择一方、开局过场 */
+import { h, $, clear, wan } from '../dom';
+import gsap from 'gsap';
+import { click, isMuted, setMuted, setScene, introSfx, hoverPluck } from '../audio';
+import { eraYear, monthName, lunarOf } from '../../core/calendar';
+import { POLITIES } from '../../data/factions';
+import { nodeName, citiesOf } from '../../core/state';
+import { loadFrom } from '../../core/save';
+import { yangzhouSiegeState } from '../../data/presets';
+import { createGame } from '../../data/scenario1644';
+import { polityOf } from '../../core/regime';
+import type { App } from '../app';
+import { PICK, ic } from '../common';
+
+export const titleScreen = {
+  showTitle(this: App) {
+    const t = $('#title');
+    t.classList.remove('gone');
+    clear(t);
+    $('#pick')?.remove(); $('#intro')?.remove();
+    this.s = null;
+    this.runId++; this.resolving = false;
+    gsap.killTweensOf('#title'); t.style.opacity = '';
+    this.endTarget();
+    this.map.view.state = createGame('hongguang', 1);
+    this.map.view.selected = null; this.map.view.highlight = null; this.map.view.beacon = null;
+    this.map.focus('wuchang', 1.1);
+    for (const id of ['#panel', '#report', '#hint', '#legend', '#menu', '#armybar', '#ring']) $(id)?.classList.add('hidden');
+    clear($('#orders'));
+    clear($('#topbar')).className = '';
+    setScene('title');
+    // 背景地图缓缓巡游
+    const tour = ['nanjing', 'yangzhou', 'beijing', 'xian', 'chengdu', 'wuchang', 'fuzhou', 'guangzhou', 'kunming'];
+    let ti = 0;
+    clearInterval(this.titleTimer);
+    this.map.flyTo(tour[0], 1.5);
+    this.titleTimer = window.setInterval(() => { if (this.s) { clearInterval(this.titleTimer); return; } ti = (ti + 1) % tour.length; this.map.flyTo(tour[ti], 1.3 + (ti % 3) * 0.25); }, 4200);
+    const auto = loadFrom(this.kv, 'auto');
+    const sample = loadFrom(this.kv, 'sample');
+    // 样稿入口只供开发与自动测试：网址带 ?sample 才出现
+    const dev = new URLSearchParams(location.search).has('sample');
+    const embers = h('div', { class: 'embers' });
+    for (let k = 0; k < 28; k++) embers.append(h('i', { style: { left: (Math.random() * 100) + '%', animationDelay: (Math.random() * 8) + 's', animationDuration: (6 + Math.random() * 6) + 's', transform: `scale(${0.5 + Math.random()})` } }));
+    const round = (id: string, icon: string, tip: string, onclick: () => void) => h('button', { class: 'tbtn', id, 'data-tip': tip, 'aria-label': tip, onclick: () => { click(); onclick(); } }, ic(icon));
+    t.append(embers, h('div', { class: 'title-in' },
+      h('div', { class: 'logo' }, h('div', { class: 't' }, h('span', { class: 'ch' }, '南'), h('span', { class: 'ch red' }, '明')), h('div', { class: 'seal' }, '甲申以后'), h('div', { class: 'years' }, '一六四四 — 一六六二')),
+      h('div', { class: 'title-actions' },
+        h('button', { class: 'big-start', id: 'btn-new', onclick: () => { click(); this.showPick(); } }, h('span', { class: 'glow' }), h('b', null, '开 始')),
+        auto ? h('button', { class: 'cont', id: 'btn-continue', onclick: () => { click(); this.start(auto.state, false); } }, ic('play'), h('div', null, h('b', null, '继续'), h('small', null, auto.label))) : null,
+        sample && dev ? h('button', { class: 'linkish', id: 'btn-continue-sample', onclick: () => { click(); this.start(sample.state, false); } }, `继续样稿 · ${sample.label}`) : null,
+        h('div', { class: 'title-icons' },
+          round('btn-load', 'load', '读档', () => this.openSaves(true)),
+          round('btn-about', 'help', '玩法', () => this.openAbout()),
+          round('btn-sound-t', isMuted() ? 'mute' : 'sound', '声音', () => { setMuted(!isMuted()); this.showTitle(); }))),
+      h('div', { class: 'credit' }, '一尾小石斑 作', dev ? ' · ' : null, dev ? h('button', { class: 'linkish', id: 'btn-sample', onclick: () => this.start(yangzhouSiegeState(), false, 'yangzhou') }, '地图样稿：扬州被围') : null),
+    ));
+    const tl = gsap.timeline({ defaults: { clearProps: 'transform,filter' } });
+    tl.from('#title .ch', { opacity: 0, y: 40, scale: 1.4, filter: 'blur(12px)', duration: 0.9, stagger: 0.25, ease: 'power3.out' })
+      .from('#title .seal', { opacity: 0, scale: 2.4, rotate: -25, duration: 0.45, ease: 'back.out(2.5)' }, '-=0.2')
+      .from('#title .years', { opacity: 0, y: 10, duration: 0.5 }, '-=0.1')
+      .from('#title .big-start', { opacity: 0, scale: 0.6, duration: 0.6, ease: 'back.out(1.8)' }, '-=0.2')
+      .from('#title .cont, #title .tbtn, #title .credit', { opacity: 0, y: 14, duration: 0.35, stagger: 0.06 }, '-=0.3');
+  },
+
+  /* ================= 择一方 ================= */
+  showPick(this: App) {
+    const st = createGame('hongguang', 1);
+    this.map.view.state = st;
+    clearInterval(this.titleTimer);
+    setScene('pick');
+    gsap.to('#title .title-in', { opacity: 0, y: -20, duration: 0.3 });
+    let chosen = '';
+    const goLabel = h('span', { class: 'lbl' }, '开 局');
+    const go = h('button', { class: 'pick-go', id: 'pick-go', disabled: true, onclick: () => { if (chosen) begin(chosen); } }, ic('next'), goLabel) as HTMLButtonElement;
+    const begin = (id: string) => { click(); el.remove(); $('#title').classList.add('gone'); this.start(createGame(id, Date.now() % 100000), true); };
+    const cards = h('div', { class: 'pick-cards' });
+    for (const info of PICK) {
+      const f = st.factions[info.id];
+      const pol = POLITIES[f.polity];
+      const leader = st.chars[f.leader];
+      const n = citiesOf(st, info.id).length;
+      const troops = citiesOf(st, info.id).reduce((m, c) => m + c.garrison, 0) + Object.values(st.armies).filter(a => a.faction === info.id).reduce((m, a) => m + a.troops, 0);
+      // 择一方卡片：素净的墨底金边，不按势力上色（2026-11-26 玩家要求复原）
+      const card = h('button', { class: 'pcard', id: 'pick-' + info.id,
+        onclick: () => { click(); chosen = info.id; cards.querySelectorAll('.pcard').forEach(c => c.classList.toggle('on', c === card)); go.disabled = false; goLabel.textContent = `以${f.short}开局`; },
+        ondblclick: () => begin(info.id),
+        onmouseenter: () => { hoverPluck(PICK.indexOf(info)); this.map.view.highlight = info.id; this.map.flyTo(f.capital, info.z); } },
+      h('div', { class: 'pseal' }, h('i', null, pol.mark || f.short)),
+      h('div', { class: 'pname' }, info.name),
+      h('div', { class: 'plead' }, `${leader?.name ?? ''} · ${nodeName(f.capital)}`),
+      h('div', { class: 'pstars', 'aria-label': `难度 ${info.stars}` }, ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < info.stars ? 'on' : '' }))),
+      h('div', { class: 'pline' }, info.line),
+      h('div', { class: 'pstat' }, h('span', null, ic('city'), `${n} 城`), h('span', null, ic('troops'), wan(troops))));
+      cards.append(card);
+    }
+    const el = h('div', { id: 'pick' },
+      h('div', { class: 'pick-h' }, h('h1', null, '择 一 方'), h('small', null, '甲申年五月 · 北京失守的消息传到南京')),
+      cards,
+      h('div', { class: 'pick-f' }, h('button', { class: 'pick-back', onclick: () => { el.remove(); this.map.view.highlight = null; this.showTitle(); } }, ic('exit'), '返回'), go));
+    $('#app').append(el);
+    gsap.from('#pick .pick-h', { opacity: 0, y: -20, duration: 0.4 });
+    gsap.from('#pick .pcard', { opacity: 0, y: 60, rotateX: -35, duration: 0.55, stagger: 0.08, ease: 'back.out(1.5)', delay: 0.1, clearProps: 'transform,opacity' });
+    gsap.from('#pick .pick-f', { opacity: 0, y: 20, duration: 0.4, delay: 0.5 });
+  },
+
+  /** 开局过场：年月、势力印、一句处境 */
+  playIntro(this: App): Promise<void> {
+    return new Promise(resolve => {
+      const s = this.s!;
+      const me = s.factions[s.player];
+      const pol = polityOf(s, me.polity);
+      const info = PICK.find(p => p.id === s.player);
+      const el = h('div', { id: 'intro' },
+        h('div', { class: 'bar top' }), h('div', { class: 'bar bot' }),
+        h('div', { class: 'intro-in' },
+          h('div', { class: 'i-date' }, `${eraYear(pol, s.turn)}${monthName(lunarOf(s.turn))}`),
+          h('div', { class: 'i-seal', style: { background: me.color } }, pol.mark || me.short),
+          h('div', { class: 'i-name' }, me.name),
+          h('div', { class: 'i-line' }, info?.situation ?? ''),
+          h('div', { class: 'i-goal' }, ic('goal'), info?.goal ?? '统一天下'),
+          me.overlord && s.factions[me.overlord] ? h('div', { class: 'i-line', id: 'intro-vassal' }, `开局奉${s.factions[me.overlord].name}号令：天下只归一家，须先自立，方能一统`) : null,
+          h('div', { class: 'i-skip' }, '点击继续')));
+      let done = false;
+      const end = () => { if (done) return; done = true; gsap.to(el, { opacity: 0, duration: 0.5, onComplete: () => { el.remove(); resolve(); } }); this.map.flyTo(me.capital, 2.1); };
+      el.onclick = end;
+      $('#app').append(el);
+      introSfx();
+      this.map.focus(me.capital, 0.9);
+      gsap.from('#intro .bar.top', { yPercent: -100, duration: 0.6, ease: 'power3.out' });
+      gsap.from('#intro .bar.bot', { yPercent: 100, duration: 0.6, ease: 'power3.out' });
+      gsap.from('#intro .i-date', { opacity: 0, letterSpacing: '1em', scale: 1.4, duration: 1.1, ease: 'power3.out', delay: 0.2 });
+      gsap.from('#intro .i-seal', { opacity: 0, scale: 3, rotate: -30, duration: 0.5, ease: 'back.out(2)', delay: 0.9 });
+      gsap.from('#intro .i-name, #intro .i-line, #intro .i-goal', { opacity: 0, y: 16, duration: 0.5, stagger: 0.25, delay: 1.2 });
+      gsap.from('#intro .i-skip', { opacity: 0, duration: 0.6, delay: 2.2 });
+      setTimeout(end, 5200);
+    });
+  },
+
+  confirmTitle(this: App) {
+    this.modal('exit', '回到标题', '进度每月自动存档', [], [this.cancelBtn(), { label: '回到标题', icon: 'exit', primary: true, id: 'title-ok', onclick: () => this.showTitle() }]);
+  },
+};

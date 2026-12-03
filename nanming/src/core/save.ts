@@ -16,21 +16,6 @@ export function memoryKV(): KV {
   return { get: k => m.get(k) ?? null, set: (k, v) => { m.set(k, v); return true; }, remove: k => void m.delete(k), keys: () => [...m.keys()] };
 }
 
-/** 浏览器本地存储；不可用时退回内存（隐私模式等），此时 volatile 为真，界面应告知玩家刷新即失 */
-export function browserKV(prefix = 'nanming:'): KV & { volatile?: boolean } {
-  try {
-    const ls = globalThis.localStorage;
-    const probe = prefix + '__probe';
-    ls.setItem(probe, '1'); ls.removeItem(probe);
-    return {
-      get: k => { try { return ls.getItem(prefix + k); } catch { return null; } },
-      set: (k, v) => { try { ls.setItem(prefix + k, v); return true; } catch { return false; /* 存储已满或被禁用 */ } },
-      remove: k => { try { ls.removeItem(prefix + k); } catch { /* ignore */ } },
-      keys: () => { try { return Object.keys(ls).filter(k => k.startsWith(prefix)).map(k => k.slice(prefix.length)); } catch { return []; } },
-    };
-  } catch { return { ...memoryKV(), volatile: true }; }
-}
-
 export function serialize(state: GameState, label: string): string {
   const f: SaveFile = { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), label, state };
   return JSON.stringify(f);
