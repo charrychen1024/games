@@ -694,13 +694,17 @@ export function arriveConvoys(s: GameState) {
         const alt = Object.values(s.cities).filter(c => c.controller === v.faction && !s.sieges[c.id] && c.id !== v.to)
           .map(c => ({ c, leg: supplyRoute(s, v.faction, prev.node, c.id) })).filter(x => !x.leg.reason)
           .sort((a, b) => a.leg.days - b.leg.days || a.c.id.localeCompare(b.c.id))[0];
-        if (mine) report(s, { cat: '急报', urgent: true, node: alt?.c.id ?? prev.node, text: `运往${nodeName(original)}的${convoyCargo(v)}行至${nodeName(prev.node)}一带，前路受阻（${cause}），${alt ? `转投${nodeName(alt.c.id)}，途中散失三成` : '无处可投，在途散失'}。`, src });
+        // 停在本方城中（未上路，或正好歇在一城）即就地入库，不算途中散失（B1-1d）
+        const stay = !!alt && alt.c.id === prev.node && prev.progress === 0;
+        if (mine) report(s, { cat: '急报', urgent: true, node: alt?.c.id ?? prev.node, text: `运往${nodeName(original)}的${convoyCargo(v)}${stay ? `尚在${nodeName(prev.node)}` : `行至${nodeName(prev.node)}一带`}，前路受阻（${cause}），${stay ? `就地入库` : alt ? `转投${nodeName(alt.c.id)}，途中散失三成` : '无处可投，在途散失'}。`, src });
         if (!alt) continue;
         v.to = alt.c.id;
         leg = alt.leg;
-        v.grain = Math.round(v.grain * 0.7); v.silver = Math.round(v.silver * 0.7);
-        if (v.troops) v.troops = Math.round(v.troops * 0.7);
-        if (v.pop) v.pop = Math.round(v.pop * 0.7 * 10000) / 10000;
+        if (!stay) {
+          v.grain = Math.round(v.grain * 0.7); v.silver = Math.round(v.silver * 0.7);
+          if (v.troops) v.troops = Math.round(v.troops * 0.7);
+          if (v.pop) v.pop = Math.round(v.pop * 0.7 * 10000) / 10000;
+        }
       }
     }
     const progress = leg.path[0] === prev.path[0] ? prev.progress : 0;
