@@ -15,7 +15,8 @@ import { spreadApart, fanSlots, nearestHit, calloutOffsets } from './declutter';
 import { friendly } from '../core/state';
 import { routeBetween, neighbors, shortestPath } from '../data/geography';
 import { supplyRoute } from '../core/route';
-import land from '../data/geo-land.json';
+// 海岸线数据不进首屏脚本，与地形晕渲一样随后取来（规格 A4-6）
+import landUrl from '../data/geo-land.json?url';
 import { ICONS } from '../ui/icons';
 import { emblem, flagAnchor, drawWavingFlag, type EmblemType } from './emblems';
 import { decorOn, pixelRatio, capScale, canvasCap, onQuality } from './quality';
@@ -121,10 +122,16 @@ export class MapRenderer {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
-    for (const ring of (land as any).rings as Pt[][]) {
-      ring.forEach(([lon, lat], i) => { const [x, y] = P(lon, lat); i ? this.landPath.lineTo(x, y) : this.landPath.moveTo(x, y); });
-      this.landPath.closePath();
-    }
+    fetch(landUrl).then(r => r.json()).then(j => {
+      const p = new Path2D();
+      for (const ring of j.rings as Pt[][]) {
+        ring.forEach(([lon, lat], i) => { const [x, y] = P(lon, lat); i ? p.lineTo(x, y) : p.moveTo(x, y); });
+        p.closePath();
+      }
+      this.landPath = p;
+      this.base = this.buildBase(this.relief);
+      this.invalidate();
+    }).catch(err => console.warn('land', err));
     this.buildCells();
     this.buildWater(null);
     this.base = this.buildBase(null);

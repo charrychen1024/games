@@ -38,8 +38,11 @@ await page.waitForFunction(() => !!window.NM);
 const titleMs = Date.now() - t0;
 const firstLoad = [...new Set(loaded)];
 const sizeOf = f => { try { const b = fs.readFileSync(path.join(DIST, f)); return { raw: b.length, gz: zlib.gzipSync(b, { level: 9 }).length }; } catch { return { raw: 0, gz: 0 }; } };
-const sum = (ext) => firstLoad.filter(f => f.endsWith(ext)).reduce((m, f) => { const s = sizeOf(f); return { raw: m.raw + s.raw, gz: m.gz + s.gz }; }, { raw: 0, gz: 0 });
-const js = sum('.js'), css = sum('.css');
+// 首屏必需：index.html 引用的入口脚本、modulepreload 与样式（空闲时预取的分包不算）
+const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+const critical = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="\.?\/?([^"]+\.(?:js|css))"/g)].map(m => m[1]);
+const sum = (list, ext) => list.filter(f => f.endsWith(ext)).reduce((m, f) => { const s = sizeOf(f); return { raw: m.raw + s.raw, gz: m.gz + s.gz }; }, { raw: 0, gz: 0 });
+const js = sum(critical, '.js'), css = sum(critical, '.css'), early = sum(firstLoad, '.js');
 const allJs = fs.readdirSync(path.join(DIST, 'assets')).filter(f => f.endsWith('.js')).map(f => ({ f, ...sizeOf('assets/' + f) }));
 
 /* ---------- 开局：固定局面 ---------- */
@@ -98,7 +101,7 @@ try {
 
 const result = {
   label: LABEL, at: new Date().toISOString(), viewport: '1280x720@2',
-  firstLoad: { files: firstLoad.filter(f => /\.(js|css)$/.test(f)), jsRaw: js.raw, jsGzip: js.gz, cssGzip: css.gz },
+  firstLoad: { files: critical, jsRaw: js.raw, jsGzip: js.gz, cssGzip: css.gz, loadedBeforeInteractive: firstLoad.filter(f => /\.(js|css)$/.test(f)), jsGzipBeforeInteractive: early.gz },
   allJs,
   titleInteractiveMs: titleMs,
   idleRedrawsPerSec: { standard: idleStd, eco: idleEco },
@@ -113,7 +116,7 @@ prev[LABEL] = result; prev.latest = LABEL;
 fs.writeFileSync(OUT, JSON.stringify(prev, null, 2));
 const kb = n => (n / 1024).toFixed(1) + 'KB';
 console.log(`南明性能 · ${LABEL}
-  首屏 JS  ${kb(js.raw)}（gzip ${kb(js.gz)}）  CSS gzip ${kb(css.gz)}
+  首屏 JS  ${kb(js.raw)}（gzip ${kb(js.gz)}）  CSS gzip ${kb(css.gz)}  （标题可交互前实际取到 JS gzip ${kb(early.gz)}，含空闲预取）
   标题可交互  ${titleMs}ms
   静止重画  标准 ${idleStd}/s  节能 ${idleEco}/s
   平移单帧  中位 ${result.panFrameMs.median}ms  95分位 ${result.panFrameMs.p95}ms

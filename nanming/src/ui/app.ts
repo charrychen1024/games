@@ -6,17 +6,16 @@ import { iconSvg } from './icons';
 import { gameSelect, stepper, closeSelects, type SelOpt } from './widgets';
 import gsap from 'gsap';
 gsap.config({ nullTargetWarn: false });   // 弹窗里某类元素没有时，入场动画安静跳过
-import { playBattle } from './battle';
+import { loadBattle, loadTurn, unificationProgress, portrait, scene, newsArt } from './lazy';   // 战斗与月末结算按需加载（A4-6）
 import type { BattleState } from '../core/battle';
 import { newsSfx, eventSfx, resultSfx, marchSfx, chime, alarm, click, isMuted, setMuted, setScene, setIntensity, audioState, getVolumes, setVolume, paper, scroll, stampSfx, orderSfx, endTurnSfx, monthSfx, captureSfx, distantBattle, choiceSfx, successSfx, denySfx, introSfx, hoverPluck, gong } from './audio';
 import { dangerOf, eraOf } from './musicTheory';
-import { portrait } from './portrait';
 import { cardHand, cardArt, type GameCard, type Chip } from './cards';
-import { newsArt, type ArtCat } from './newsArt';
+import type { ArtCat } from './newsArt';
 import { hashKeys } from '../core/rng';
-import { scene, type SceneKind, type SceneOpts, type Party, type Hat } from './scene';
+import type { SceneKind, SceneOpts, Party, Hat } from './scene';
 import { traitsOf, TRAITS, govEffects, governorOf, prisonerOdds, ransomOf, ransomError, SEEK_SILVER, SEEK_COOLDOWN } from '../core/people';
-import { resolveMonth, unificationProgress, type Answer } from '../core/turn';
+import type { Answer } from '../core/turn';
 import { dateLabel, eraYear, monthName, lunarOf, shortDate, TOTAL_TURNS, ganzhi as ganzhiOf } from '../core/calendar';
 import { POLITIES } from '../data/factions';
 import { isReduced, setReducedMotion, reducedSystem } from './motion';
@@ -163,7 +162,7 @@ export class App {
         mix: navy ? { inf: 0.4, cav: 0, gun: 0.2, navy: 0.4 } : { inf: 0.6, cav: 0.25, gun: 0.15, navy: 0 }, stratagems: 2, armies: [], garrison: kind === 'siege', troops: t, morale: 70 });
       const b = createBattle({ id: 'test', kind, node: 'zhenjiang', nodeName: '镇江', terrain: kind === 'naval' ? 'water' : kind === 'siege' ? 'city' : terrain ?? 'plain', weather: weather ?? 'wind',
         att: sd('qing', 'duoduo', 30000, kind === 'naval' ? 1 : 0), def: sd(s.player, s.factions[s.player].leader, 26000, kind === 'naval' ? 1 : 0), wall: 70, seed: 11 });
-      return playBattle(s, b, side, false);
+      return (await loadBattle()).playBattle(s, b, side, false);
     };
   }
 
@@ -2633,7 +2632,7 @@ export class App {
     $('#hint').classList.add('hidden');
     this.renderTop();
     const before = this.s;
-    const gen = resolveMonth(before, this.orders);
+    const gen = (await loadTurn()).resolveMonth(before, this.orders);
     const approached = new Set<string>();
     let r = gen.next();
     try {
@@ -2643,7 +2642,7 @@ export class App {
         if (it.type === 'battle') {
           await this.approach(before, it.battle, approached);
           if (!live()) return;
-          const res = await playBattle(it.state, it.battle, it.side, this.autoBattle);
+          const res = await (await loadBattle()).playBattle(it.state, it.battle, it.side, this.autoBattle);
           ans = { type: 'battle', result: res.result, manual: res.manual };
         } else ans = { type: 'choice', index: await this.choose(it.choice) };
         if (!live()) return;
