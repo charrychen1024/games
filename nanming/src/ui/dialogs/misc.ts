@@ -120,6 +120,10 @@ export const miscDialog = {
     [{ label: '开始', icon: 'ok', primary: true, onclick: () => {} }]);
   },
 
+  /** 设置与“关于”按需加载（规格 C6-1、C6-3） */
+  openSettings(this: App) { void import('./settings').then(m => m.openSettings(this), () => this.toast('界面载入失败，请刷新页面后继续', 'info', 'alert')); },
+  openInfo(this: App) { void import('./settings').then(m => m.openInfo(this), () => this.toast('界面载入失败，请刷新页面后继续', 'info', 'alert')); },
+
   /* ================= 图例 ================= */
   toggleLegend(this: App, force?: boolean) {
     const el = $('#legend');
