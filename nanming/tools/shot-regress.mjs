@@ -48,6 +48,8 @@ async function shot(name) {
 await page.goto(`http://127.0.0.1:${PORT}/`);
 // 等底图载入只用真实时间，不推假时钟：每次拍摄的假时间轴从同一刻起步
 for (let t = 0; t < 20000 && !(await page.evaluate(() => !!window.NM?.map?.reliefReady).catch(() => false)); t += 100) await new Promise(r => setTimeout(r, 100));
+// 冻结装饰时钟：行军虚线的流动相位、旗帜摆动等不随拍照时刻变化，同一份构建连拍两次差异近于 0
+await page.evaluate(() => { NM.map.freezeDeco = 0; NM.map.invalidate(); });
 await run(3500);
 await shot('title');
 

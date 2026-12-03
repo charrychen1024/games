@@ -289,6 +289,8 @@ export class MapRenderer {
   lastTime = 0;
   /** 装饰动画用的时钟：节能画质下停住，旗帜、水波、云影、光圈随之静止 */
   decoT = 0;
+  /** 冻结装饰时钟（画面回归拍照用）：非 null 时 decoT 固定为此值，行军虚线、旗帜等不再随时间变相位 */
+  freezeDeco: number | null = null;
   dirty = true;
   urgentUntil = 0;
   lastSig = '';
@@ -314,7 +316,8 @@ export class MapRenderer {
   target: { x: number; y: number; z: number } | null = null;
   render(time: number) {
     this.lastTime = time;
-    if (decorOn()) this.decoT = time;
+    if (this.freezeDeco !== null) this.decoT = this.freezeDeco;
+    else if (decorOn()) this.decoT = time;
     const dt = this.decoT;
     if (this.target) {
       const t = this.target;
