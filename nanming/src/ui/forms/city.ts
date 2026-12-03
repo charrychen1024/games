@@ -2,7 +2,7 @@
 import type { GameState, Policy } from '../../core/types';
 import { h, clear, fmt, wan } from '../dom';
 import { gameSelect, stepper, type SelOpt } from '../widgets';
-import { portrait } from '../portrait';
+import { portrait } from '../lazy';
 import { cardHand, cardArt, type GameCard, type Chip } from '../cards';
 import { NODE, neighbors } from '../../data/geography';
 import { friendly, nodeName } from '../../core/state';

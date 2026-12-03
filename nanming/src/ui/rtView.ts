@@ -1,6 +1,7 @@
 /* 即时战斗画面的共用底层：纵深透视、小兵贴图、飘字、弹道、军心泛红。
  * 攻城（siegeView.ts）与野战、水战（fieldView.ts）都从这里派生。画面只读模拟状态，不改它。 */
 import { ink, tint, paper, mountains, mkRnd, puff, splatter, agedEdges, grass, rock, bush } from './ink';
+import { pixelRatio } from '../render/quality';
 /** 一方的样貌：旗色、头盔式样、旗号 */
 export interface SideLook { color: string; helmet: 'ming' | 'qing' | 'shun' | 'xi' | 'plain'; flag: string; mark: string }
 /** 颜色加深（k<0）或提亮（k>0） */
@@ -52,7 +53,7 @@ export abstract class RtView {
   }
   resize() {
     const r = this.cv.parentElement!.getBoundingClientRect();
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = pixelRatio();   // 像素倍率按画质封顶（A4-4）
     this.W = Math.max(320, r.width); this.H = Math.max(240, r.height);
     this.cv.width = Math.round(this.W * this.dpr); this.cv.height = Math.round(this.H * this.dpr);
     this.cv.style.width = this.W + 'px'; this.cv.style.height = this.H + 'px';

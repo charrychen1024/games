@@ -19,12 +19,22 @@ const USE = {
   menu: 'hamburger-menu', star: 'round-star', goal: 'flag-objective', calendar: 'calendar', pointing: 'pointing', emperor: 'imperial-crown', ruins: 'castle-ruins', winner: 'podium-winner',
   load: 'open-book', newgame: 'crown', map: 'compass', help: 'info', battle: 'sword-clash', port: 'anchor', pass: 'temple-gate', ferry: 'sailboat',
 };
+// 路径坐标保留一位小数（512 见方的图标画成几十像素，看不出差别；首屏 JS 少约 10KB，规格 A4-6）
+// SVG 里 “1.5.5” 是两个数：取整后不能让相邻的数粘连（前数无小数点而后数以点起头、或后数不再以点起头）
+const num = (m, at, d) => {
+  let v = (+m).toFixed(1).replace(/\.0$/, '').replace(/^(-?)0\./, '$1.');
+  if (v === '-0') v = '0';
+  if (/[\d.]$/.test(d[at - 1] ?? '') && !/^[-.]/.test(v)) v = ' ' + v;
+  if (!v.includes('.') && d[at + m.length] === '.') v += '.0';
+  return v;
+};
+const trim = body => body.replace(/ d="([^"]+)"/g, (_, d) => ` d="${d.replace(/-?\d*\.\d+/g, (m, at) => num(m, at, d))}"`);
 const out = {};
 for (const [k, name] of Object.entries(USE)) {
   const ic = data.icons[name];
   if (!ic) throw new Error('missing icon ' + name);
   // 去掉 game-icons 自带的黑底方块，只留图形
-  out[k] = ic.body.replace(/<path d="M0 0h512v512H0z"\/>/, '').replace(/fill="#fff"/g, 'fill="currentColor"').replace(/fill="#000"/g, 'fill="currentColor"');
+  out[k] = trim(ic.body).replace(/<path d="M0 0h512v512H0z"\/>/, '').replace(/fill="#fff"/g, 'fill="currentColor"').replace(/fill="#000"/g, 'fill="currentColor"');
 }
 const src = `/* 自动生成：node tools/build-icons.mjs。图标来自 game-icons.net（作者 Lorc、Delapouite 等），CC BY 3.0。 */
 export const ICONS: Record<string, string> = ${JSON.stringify(out, null, 0).replace(/","/g, '",\n  "')};

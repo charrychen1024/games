@@ -2,7 +2,7 @@
 import { h, $, clear, fmt, wan } from '../dom';
 import gsap from 'gsap';
 import { click } from '../audio';
-import { portrait } from '../portrait';
+import { portrait } from '../lazy';
 import { friendly, hostile, roughTroops, nodeName } from '../../core/state';
 import { describeOrder, armyOrderText } from '../../core/orders';
 import { daysLeft } from '../../core/military';

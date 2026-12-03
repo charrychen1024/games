@@ -1,7 +1,7 @@
 /* 交涉表单：赠礼、遣使、赏赐下属 */
 import type { EnvoyAim } from '../../core/types';
 import { h, clear, fmt, wan } from '../dom';
-import { portrait } from '../portrait';
+import { portrait } from '../lazy';
 import { cardHand, cardArt, type GameCard, type Chip } from '../cards';
 import { stance, treasuryOf } from '../../core/state';
 import { giftBonus, pactOn, passOn, aimError, AIM_NAME, envoyMonths, envoyScore } from '../../core/orders';

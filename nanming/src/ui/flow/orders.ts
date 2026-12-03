@@ -3,7 +3,7 @@ import type { GameState, Order, NodeId } from '../../core/types';
 import { h, $, clear } from '../dom';
 import gsap from 'gsap';
 import { click, stampSfx, orderSfx } from '../audio';
-import { portrait } from '../portrait';
+import { portrait } from '../lazy';
 import { cardArt } from '../cards';
 import { isReduced } from '../motion';
 import { hostile, nodeName } from '../../core/state';

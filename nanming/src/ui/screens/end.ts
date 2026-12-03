@@ -1,7 +1,7 @@
 /* 结局 */
 import { h, wan } from '../dom';
 import gsap from 'gsap';
-import { unificationProgress } from '../../core/turn';
+import { unificationProgress } from '../lazy';
 import { TOTAL_TURNS } from '../../core/calendar';
 import { citiesOf } from '../../core/state';
 import { polityOf } from '../../core/regime';

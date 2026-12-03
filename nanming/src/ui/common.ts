@@ -2,7 +2,7 @@
 import type { GameState, Order, Policy, ReportEntry, ReportCat } from '../core/types';
 import { h } from './dom';
 import { iconSvg } from './icons';
-import { portrait } from './portrait';
+import { portrait } from './lazy';
 import { NODE } from '../data/geography';
 
 /** 从玩家一方看对方：stance(玩家, 对方) 为 overlord 表示玩家是对方的上级，对方即“下属” */

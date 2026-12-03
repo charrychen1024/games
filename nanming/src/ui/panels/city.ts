@@ -3,7 +3,7 @@ import type { Policy, LedgerEntry, Character } from '../../core/types';
 import { h, $, clear, fmt, wan, signed } from '../dom';
 import gsap from 'gsap';
 import { paper } from '../audio';
-import { portrait } from '../portrait';
+import { portrait } from '../lazy';
 import { traitsOf, TRAITS, govEffects } from '../../core/people';
 import { shortDate } from '../../core/calendar';
 import { POLITIES } from '../../data/factions';

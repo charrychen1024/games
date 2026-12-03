@@ -1,8 +1,8 @@
 /* 外交与天下诸势力 */
 import { h, wan } from '../dom';
-import { portrait } from '../portrait';
+import { portrait } from '../lazy';
 import { cardHand, cardArt, type GameCard, type Chip } from '../cards';
-import { unificationProgress } from '../../core/turn';
+import { unificationProgress } from '../lazy';
 import { POLITIES } from '../../data/factions';
 import { VICTORY_AREAS } from '../../data/geography';
 import { friendly, stance, roughTroops } from '../../core/state';

@@ -4,15 +4,14 @@ import { MapRenderer, nodePt, armyPt, roadPts, legFrac } from '../render/map';
 import { h, $, clear, wan } from './dom';
 import gsap from 'gsap';
 gsap.config({ nullTargetWarn: false });   // 弹窗里某类元素没有时，入场动画安静跳过
-import { playBattle } from './battle';
+import { loadBattle, loadTurn, portrait, scene, newsArt } from './lazy';   // 战斗与月末结算按需加载（A4-6）
 import type { BattleState } from '../core/battle';
 import { newsSfx, eventSfx, resultSfx, marchSfx, chime, alarm, setScene, setIntensity, audioState, endTurnSfx, monthSfx, captureSfx, distantBattle, choiceSfx, successSfx, denySfx, gong } from './audio';
 import { dangerOf, eraOf } from './musicTheory';
-import { portrait } from './portrait';
 import { cardArt } from './cards';
-import { newsArt, type ArtCat } from './newsArt';
-import { scene, type SceneKind, type SceneOpts } from './scene';
-import { resolveMonth, type Answer } from '../core/turn';
+import type { ArtCat } from './newsArt';
+import type { SceneKind, SceneOpts } from './scene';
+import type { Answer } from '../core/turn';
 import { eraYear, monthName, lunarOf, shortDate, TOTAL_TURNS, ganzhi as ganzhiOf } from '../core/calendar';
 import { isReduced } from './motion';
 import { planNews, groupNews, type NewsPlan, type NewsGroup } from './newsFx';
@@ -79,10 +78,12 @@ export class App {
     this.map.econSource = () => (this.s && this.orders.length && !this.resolving ? this.proj() : null);
     window.addEventListener('keydown', e => this.onKey(e));
     try { this.hintStep = Number(localStorage.getItem(HINT_KEY) ?? 0) >= 4 ? 9 : 0; } catch { this.hintStep = 0; }
-    // 战斗画面铺满全屏时地图被挡住，不必每帧重画
+    // 战斗画面铺满全屏时地图被挡住，不必重画；地图按需渲染（A4-1），页面在后台时停掉循环（A4-5）
     const battle = $('#battle');
-    const loop = (t: number) => { if (battle.classList.contains('hidden')) { this.map.render(t); this.placeRing(); } else this.map.lastTime = t; requestAnimationFrame(loop); };
-    requestAnimationFrame(loop);
+    let raf = 0;
+    const loop = (t: number) => { if (battle.classList.contains('hidden')) { if (this.map.tick(t)) this.placeRing(); } else this.map.lastTime = t; raf = document.hidden ? 0 : requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf) { this.map.invalidate(); raf = requestAnimationFrame(loop); } });
     this.bindTips();
     document.addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault(); });
     document.addEventListener('pointerdown', e => { if (!$('#menu').classList.contains('hidden') && !(e.target as HTMLElement).closest('#menu, #btn-menu')) this.toggleMenu(false); });
@@ -103,7 +104,7 @@ export class App {
         mix: navy ? { inf: 0.4, cav: 0, gun: 0.2, navy: 0.4 } : { inf: 0.6, cav: 0.25, gun: 0.15, navy: 0 }, stratagems: 2, armies: [], garrison: kind === 'siege', troops: t, morale: 70 });
       const b = createBattle({ id: 'test', kind, node: 'zhenjiang', nodeName: '镇江', terrain: kind === 'naval' ? 'water' : kind === 'siege' ? 'city' : terrain ?? 'plain', weather: weather ?? 'wind',
         att: sd('qing', 'duoduo', 30000, kind === 'naval' ? 1 : 0), def: sd(s.player, s.factions[s.player].leader, 26000, kind === 'naval' ? 1 : 0), wall: 70, seed: 11 });
-      return playBattle(s, b, side, false);
+      return (await loadBattle()).playBattle(s, b, side, false);
     };
   }
 
@@ -718,7 +719,7 @@ export class App {
     $('#hint').classList.add('hidden');
     this.renderTop();
     const before = this.s;
-    const gen = resolveMonth(before, this.orders);
+    const gen = (await loadTurn()).resolveMonth(before, this.orders);
     const approached = new Set<string>();
     let r = gen.next();
     try {
@@ -728,7 +729,7 @@ export class App {
         if (it.type === 'battle') {
           await this.approach(before, it.battle, approached);
           if (!live()) return;
-          const res = await playBattle(it.state, it.battle, it.side, this.autoBattle);
+          const res = await (await loadBattle()).playBattle(it.state, it.battle, it.side, this.autoBattle);
           ans = { type: 'battle', result: res.result, manual: res.manual };
         } else ans = { type: 'choice', index: await this.choose(it.choice) };
         if (!live()) return;

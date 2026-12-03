@@ -1,7 +1,7 @@
 /* 用人表单：招贤、任命、劝降、处置俘虏 */
 import type { Order, Character } from '../../core/types';
 import { h, fmt } from '../dom';
-import { portrait } from '../portrait';
+import { portrait } from '../lazy';
 import { cardHand, cardArt, type GameCard, type Chip } from '../cards';
 import { traitsOf, TRAITS, govEffects, governorOf, prisonerOdds, ransomOf, ransomError, SEEK_SILVER, SEEK_COOLDOWN } from '../../core/people';
 import { nodeName, charName } from '../../core/state';
