@@ -105,6 +105,21 @@
 9. 部署先传 assets 再传入口页，默认不删旧资源（`NM_DEPLOY_PRUNE=1` 才清理）。
 10. Playwright WebKit 的离线模拟会绕过 SW 直接报错，WebKit 下改为停掉本地服务器模拟断网。WebKit 内核手动解压安装在 `~/Library/Caches/ms-playwright/webkit-2248`。Firefox 内核未安装，`e2e:firefox` 尚未实际运行。
 
+### C-界面（2026-12-03，代理 C-界面）
+1. **画布预算合为一套。** `render/canvasBudget.ts` 并入 `render/quality.ts`：单画布面积上限（`MAX_CANVAS_AREA` = `IOS_CANVAS_PX`）、总内存预算（160MB）、`fitCanvas`、`capScale`（即 `fitCanvas(...).scale`）、记账式 `sharedCanvasBudget`。地图底图记作 `map:base`，2.5D 两张平面画布记作 `map:flat0/1`；预算内倍率原样返回，画面不变（画面回归 11 幅通过）。
+2. **双写接入。** main.ts 先建地图（地形图同时开始加载）、按需 `import('./ui/persist')` 校对两处，校对完再画标题页，“继续”读得到从 IndexedDB 补回的存档；IndexedDB 打开超时 3 秒时退回只用 localStorage。`DualKV` 新增 `settle(key)`：存档提示等写入落定才报——localStorage 写满而 IndexedDB 收下照常报“已存入”，两处都没留住才报“未能保存”，并退回上一份确实留住的值。首次留住后才调用 `requestPersist`。
+3. **设置的存放。** 画质、字号、战斗存 `nanming:settings`（`ui/prefs.ts`，首屏只含这个小模块）；音量、静音、演出沿用原来各自的键。设置面板与“关于”在 `ui/dialogs/settings.ts`，按需加载。菜单里原有的战斗、声音、三条音量、演出几行并入“设置”一行，另加“关于”一行；标题页加“设置”“导入存档”两个圆钮。网址带 `?quality=` 时以网址为准（测量工具用）。
+4. **字号“大”。** 根上加 `font-large` class 与 `--ui-font-scale: 1.15`，先只对读字为主的面板（城池卡、军情、弹窗、菜单、提示、图例、提示条）用 `zoom` 放大；平板、手机细节留给 D、E。
+5. **战斗默认委任部将。** 接到原有的 `app.autoBattle`（结束本月时传给 `playBattle` 的 `fast`，即部将快算直接出结果）；“每次询问”即开战前照常给出“亲自指挥 / 交部将”的选择。
+6. **出错处理。** `ui/errors.ts` 捕获 `error` 与 `unhandledrejection`，同时只出一张卡（再出错只加计数）；忽略 `ResizeObserver loop`、跨域 `Script error.` 等噪声。记录存 `nanming:errors`（与存档分开，不进双写），只留最近 20 条，不上传。导出：对局中导出当前局势，标题页导出全部存档。月末结算里被接住的异常也记一笔（动态分包失效的除外，那是“新版上线”提示）。
+7. **版本号。** `vite.config.ts` 以 define 注入 package.json 版本、`git rev-parse --short HEAD`、构建日期；不在仓库里时提交号写 `dev`。存档写入可选字段 `app`（如 `0.1.0+abc1234`），SAVE_VERSION 不变，读档不看它。
+8. **月末导出提醒。** 第一次见到只记起点，此后满 12 个游戏月在月末提醒一次；读了更早的档就从那里重新起算；申请到持久存储或点过“不再提醒”就不再提。状态存 `nanming:remind:export`。
+9. **添加到主屏幕。** 认 iPhone/iPad/iPod 与“冒充 Mac 且多点触控”的 iPadOS；主屏幕打开（standalone）时不提示；只提示一次（`nanming:remind:a2hs`）。
+10. **加载进度。** `index.html` 自带内联的深色底、“南明”二字与不定进度条（样式、脚本到之前就有，不白屏）；标题页画出后换成五步进度（程序、存档、字体、海岸、地形），全部到齐后淡出。地形图未到时标题照常可点。
+11. **迁站。** `NM_MOVED_TO=<新网址> npm run build` 构建旧站版：标题页显示公告、新网址链接与“一键导出存档”（全部槽位打包成一个 `nanming-saves` 文件）；新站标题页“导入存档”既认这种打包文件（坏槽跳过），也认单个存档文件。
+12. **C-V3 限速。** `PERF_NET=fast4g node tools/perf.mjs`，采用 Chrome 开发者工具“快速 4G”预设（下行 9Mbps、上行 1.5Mbps、往返 165ms）。本机实测首次 1.6 秒、再次 0.46 秒（SW 已接管）。首屏 JS gzip 242.3KB（≤ 250KB）。
+13. **不做匿名统计（C6-5）。**
+
 ## 变更记录
 
 - 2026-12-02：初稿。
