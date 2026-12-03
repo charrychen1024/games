@@ -3,6 +3,7 @@
  * 全部 Canvas 自绘，与战斗画面同一套水墨画法（ink.ts）。元素离开页面即自行停止；减少动态效果时只画最要紧的一帧。 */
 import { ink, tint, paper, mountains, mkRnd, puff, splatter, eave, tree, agedEdges, type Rnd } from './ink';
 import { isReduced } from './motion';
+import { pixelRatio } from '../render/quality';
 
 export type SceneKind = 'parley' | 'siege' | 'surrender' | 'battle' | 'war' | 'court' | 'throne' | 'death' | 'disaster' | 'march' | 'econ' | 'appoint' | 'recruit' | 'prison' | 'study' | 'naval';
 export type Hat = 'ming' | 'qing' | 'shun' | 'plain' | 'crown';
@@ -39,7 +40,7 @@ export function scene(kind: SceneKind, o: SceneOpts = {}): { el: HTMLElement; st
     // 用布局尺寸（不受入场缩放动画影响）
     const w = el.clientWidth, hh = el.clientHeight;
     if (!w) return false;
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = pixelRatio();   // 像素倍率按画质封顶（A4-4）
     W = w; H = hh || 150;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     cv.style.width = W + 'px'; cv.style.height = H + 'px';

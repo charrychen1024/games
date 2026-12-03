@@ -1,0 +1,135 @@
+/* 南明 · 性能测量（规格 A4-7）：node tools/perf.mjs（先 npm run build）
+ * 固定局面（弘光、种子 1）、1280×720、像素倍率 2。输出：
+ *   首屏传输量（标题可交互前加载的 JS/CSS，按 gzip 计）、标题可交互时间、
+ *   地图静止时每秒重画次数（标准画质 / 节能画质）、平移时单帧耗时（中位数、95 分位）、战斗中的帧率。
+ * 结果写入 test-results/perf.json（PERF_OUT 可改）；PERF_LABEL 给这次测量起名，便于前后对比。
+ * 端口：NM_PERF_PORT，默认 8252。 */
+import { serve } from './serve.mjs';
+import pw from './pw.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { fileURLToPath } from 'node:url';
+
+const PORT = Number(process.env.NM_PERF_PORT ?? 8252);
+const OUT = process.env.PERF_OUT ?? 'test-results/perf.json';
+const LABEL = process.env.PERF_LABEL ?? 'run';
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+const base = `http://127.0.0.1:${PORT}/`;
+
+const server = await serve(PORT);
+const browser = await pw.chromium.launch({ headless: !process.env.HEADED });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+// 外网字体会拖住 load 事件，且与本项目代码无关：一律拦掉
+await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+const wait = ms => page.waitForTimeout(ms);
+const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s.length ? +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2) : null; };
+
+/* ---------- 首屏：标题可交互前取了哪些资源 ---------- */
+const loaded = [];
+page.on('response', r => { const u = r.url(); if (u.startsWith(base)) loaded.push(u.slice(base.length).split('?')[0] || 'index.html'); });
+const t0 = Date.now();
+await page.goto(base, { waitUntil: 'domcontentloaded' });
+await page.waitForSelector('#btn-new', { state: 'visible' });
+await page.waitForFunction(() => !!window.NM);
+const titleMs = Date.now() - t0;
+const firstLoad = [...new Set(loaded)];
+const sizeOf = f => { try { const b = fs.readFileSync(path.join(DIST, f)); return { raw: b.length, gz: zlib.gzipSync(b, { level: 9 }).length }; } catch { return { raw: 0, gz: 0 }; } };
+// 首屏必需：index.html 引用的入口脚本、modulepreload 与样式（空闲时预取的分包不算）
+const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+const critical = [...html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="\.?\/?([^"]+\.(?:js|css))"/g)].map(m => m[1]);
+const sum = (list, ext) => list.filter(f => f.endsWith(ext)).reduce((m, f) => { const s = sizeOf(f); return { raw: m.raw + s.raw, gz: m.gz + s.gz }; }, { raw: 0, gz: 0 });
+const js = sum(critical, '.js'), css = sum(critical, '.css'), early = sum(firstLoad, '.js');
+const allJs = fs.readdirSync(path.join(DIST, 'assets')).filter(f => f.endsWith('.js')).map(f => ({ f, ...sizeOf('assets/' + f) }));
+
+/* ---------- 开局：固定局面 ---------- */
+await page.evaluate(() => { NM.start(NM_presets.createGame('hongguang', 1), false); });
+await wait(1500);
+// 收起开局提示与月报，留下纯地图
+await page.evaluate(() => { for (const id of ['#hint', '#report', '#panel']) document.querySelector(id)?.classList.add('hidden'); NM.map.view.selected = null; NM.map.view.selectedArmy = null; NM.map.view.beacon = null; });
+// 计数：包住 map.render，记次数与耗时
+await page.evaluate(() => {
+  const m = NM.map, raw = m.render.bind(m);
+  window.__perf = { n: 0, ms: [] };
+  m.render = (t) => { const a = performance.now(); raw(t); window.__perf.n++; window.__perf.ms.push(performance.now() - a); };
+});
+const setQuality = q => page.evaluate(q => window.NM_quality?.set(q), q);
+async function idleRate(ms = 3000) {
+  await wait(600);
+  await page.evaluate(() => { window.__perf.n = 0; window.__perf.ms = []; });
+  await wait(ms);
+  return page.evaluate(ms => +(window.__perf.n / (ms / 1000)).toFixed(1), ms);
+}
+await setQuality('standard');
+const idleStd = await idleRate();
+await setQuality('eco');
+const idleEco = await idleRate();
+await setQuality('standard');
+
+/* ---------- 平移：每帧挪镜头，量 render 的耗时 ---------- */
+const pan = await page.evaluate(() => new Promise(res => {
+  const m = NM.map; m.target = null;
+  const x0 = m.cam.x; let k = 0;
+  // 先预热几帧，再量 180 帧
+  window.__perf.ms = [];
+  const step = () => {
+    k++;
+    m.cam.x = x0 + Math.sin(k / 30) * 260; m.cam.y += Math.cos(k / 30) * 1.5;
+    m.invalidate?.();
+    if (k === 20) window.__perf.ms = [];
+    if (k < 200) requestAnimationFrame(step); else res(window.__perf.ms.slice());
+  };
+  requestAnimationFrame(step);
+}));
+
+/* ---------- 战斗：野战一场，量 3 秒帧率 ---------- */
+let battleFps = null;
+try {
+  await page.evaluate(() => { window.__b = NM_testBattle('field', 'def'); });
+  await page.waitForSelector('#battle .shud', { state: 'visible', timeout: 15000 });
+  await wait(1500);
+  battleFps = await page.evaluate(() => new Promise(res => {
+    let n = 0; const a = performance.now(); const gaps = []; let last = a;
+    const f = (t) => { n++; gaps.push(t - last); last = t; if (t - a < 3000) requestAnimationFrame(f); else res({ fps: +(n / ((t - a) / 1000)).toFixed(1), longFrames: gaps.filter(g => g > 33).length }); };
+    requestAnimationFrame(f);
+  }));
+  await page.evaluate(() => window.NM_siegeSkip?.());
+} catch (e) { errors.push('battle: ' + e.message); }
+
+const result = {
+  label: LABEL, at: new Date().toISOString(), viewport: '1280x720@2',
+  firstLoad: { files: critical, jsRaw: js.raw, jsGzip: js.gz, cssGzip: css.gz, loadedBeforeInteractive: firstLoad.filter(f => /\.(js|css)$/.test(f)), jsGzipBeforeInteractive: early.gz },
+  allJs,
+  titleInteractiveMs: titleMs,
+  idleRedrawsPerSec: { standard: idleStd, eco: idleEco },
+  panFrameMs: { median: q(pan, 0.5), p95: q(pan, 0.95), n: pan.length },
+  battle: battleFps,
+  errors,
+};
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
+let prev = {};
+try { prev = JSON.parse(fs.readFileSync(OUT, 'utf8')); } catch { /* 首次 */ }
+prev[LABEL] = result; prev.latest = LABEL;
+fs.writeFileSync(OUT, JSON.stringify(prev, null, 2));
+const kb = n => (n / 1024).toFixed(1) + 'KB';
+console.log(`南明性能 · ${LABEL}
+  首屏 JS  ${kb(js.raw)}（gzip ${kb(js.gz)}）  CSS gzip ${kb(css.gz)}  （标题可交互前实际取到 JS gzip ${kb(early.gz)}，含空闲预取）
+  标题可交互  ${titleMs}ms
+  静止重画  标准 ${idleStd}/s  节能 ${idleEco}/s
+  平移单帧  中位 ${result.panFrameMs.median}ms  95分位 ${result.panFrameMs.p95}ms
+  战斗帧率  ${battleFps ? battleFps.fps + 'fps（长帧 ' + battleFps.longFrames + '）' : '—'}
+  ${errors.length ? '报错：' + errors.join(' | ') : '无报错'}
+  → ${OUT}`);
+await browser.close();
+server.close();
+// A-V7 门槛：PERF_GATE=1 时不达标即非零退出
+if (process.env.PERF_GATE) {
+  const bad = [];
+  if (idleEco > 2) bad.push(`静止重画 ${idleEco}/s > 2`);
+  if (result.panFrameMs.p95 > 12) bad.push(`平移 95 分位 ${result.panFrameMs.p95}ms > 12`);
+  if (js.gz > 250 * 1024) bad.push(`首屏 JS gzip ${kb(js.gz)} > 250KB`);
+  if (bad.length) { console.log('  未达标：' + bad.join('；')); process.exit(1); }
+}
