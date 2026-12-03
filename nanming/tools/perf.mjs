@@ -3,7 +3,8 @@
  *   首屏传输量（标题可交互前加载的 JS/CSS，按 gzip 计）、标题可交互时间、
  *   地图静止时每秒重画次数（标准画质 / 节能画质）、平移时单帧耗时（中位数、95 分位）、战斗中的帧率。
  * 结果写入 test-results/perf.json（PERF_OUT 可改）；PERF_LABEL 给这次测量起名，便于前后对比。
- * 端口：NM_PERF_PORT，默认 8252。 */
+ * 端口：NM_PERF_PORT，默认 8252。
+ * 限速模式（C-V3）：PERF_NET=fast4g（或 slow4g）只量首次、再次打开到标题可点击的时间，见下。 */
 import { serve } from './serve.mjs';
 import pw from './pw.mjs';
 import fs from 'node:fs';
@@ -19,6 +20,49 @@ const base = `http://127.0.0.1:${PORT}/`;
 
 const server = await serve(PORT);
 const browser = await pw.chromium.launch({ headless: !process.env.HEADED });
+
+/* ---------- 限速模式（验收 C-V3）：PERF_NET=fast4g ----------
+ * 模拟“快速 4G”（Chrome 开发者工具同名预设：下行 9Mbps、上行 1.5Mbps、往返 165ms），量首次打开与再次打开（Service Worker 生效）到标题页可点击的时间。
+ * 门槛：首次 ≤ 4 秒，再次 ≤ 1.5 秒；PERF_GATE=1 时不达标即非零退出。 */
+const NETS = { fast4g: { latency: 165, downloadThroughput: 9e6 / 8, uploadThroughput: 1.5e6 / 8 }, slow4g: { latency: 562.5, downloadThroughput: 1.6e6 / 8, uploadThroughput: 0.75e6 / 8 } };
+if (process.env.PERF_NET) {
+  const net = NETS[process.env.PERF_NET];
+  if (!net) { console.log('PERF_NET 只认 ' + Object.keys(NETS).join(' / ')); process.exit(2); }
+  const nctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+  const open = async () => {
+    const p = await nctx.newPage();
+    const cdp = await nctx.newCDPSession(p);
+    await cdp.send('Network.enable');
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, ...net });
+    const t = Date.now();
+    await p.goto(base, { waitUntil: 'commit' });
+    await p.waitForSelector('#btn-new', { state: 'visible', timeout: 30000 });
+    await p.locator('#btn-new').click({ trial: true });   // 可点击：可见、不被遮挡、能接收点击
+    return { p, ms: Date.now() - t };
+  };
+  const first = await open();
+  // 等 Service Worker 装好、资源进缓存，再关页重开
+  await first.p.evaluate(() => navigator.serviceWorker?.ready.then(r => !!r.active)).catch(() => false);
+  await first.p.waitForTimeout(1500);
+  await first.p.close();
+  const second = await open();
+  const sw = await second.p.evaluate(() => !!navigator.serviceWorker?.controller);
+  await second.p.close();
+  const r = { label: LABEL, at: new Date().toISOString(), net: process.env.PERF_NET, firstOpenMs: first.ms, secondOpenMs: second.ms, swControlled: sw };
+  fs.mkdirSync(path.dirname(OUT), { recursive: true });
+  let prev = {};
+  try { prev = JSON.parse(fs.readFileSync(OUT, 'utf8')); } catch { /* 首次 */ }
+  prev['net:' + LABEL] = r;
+  fs.writeFileSync(OUT, JSON.stringify(prev, null, 2));
+  const ok1 = first.ms <= 4000, ok2 = second.ms <= 1500 && sw;
+  console.log(`南明首屏 · ${process.env.PERF_NET}
+  首次打开到标题可点击  ${first.ms}ms  ${ok1 ? '✓' : '✗'}（≤ 4000）
+  再次打开（SW${sw ? '已接管' : '未接管'}）  ${second.ms}ms  ${ok2 ? '✓' : '✗'}（≤ 1500）
+  → ${OUT}`);
+  await browser.close();
+  server.close();
+  process.exit(process.env.PERF_GATE && !(ok1 && ok2) ? 1 : 0);
+}
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
 // 外网字体会拖住 load 事件，且与本项目代码无关：一律拦掉
 await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
