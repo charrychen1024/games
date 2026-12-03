@@ -47,12 +47,28 @@ export function compactState(state: GameState): GameState {
 const PACK = 'LZ1:';
 export function pack(state: GameState, label: string): string { return PACK + compressToUTF16(serialize(compactState(state), label)); }
 
+/** 一级迁移：把 version = n 的存档改写成 n + 1 的样子（不必改 version 字段，migrate 会写） */
+export type Migration = (f: SaveFile) => SaveFile;
+/** 键为旧版本号。SAVE_VERSION 升级时在此补一级，并在 tests/fixtures/saves/ 放一份旧版样本 */
+export const MIGRATIONS: Record<number, Migration> = {};
+
+/** 旧档逐级迁移到 to；缺某一级时报错，宁可读不出也不读出半旧的局势 */
+export function migrate(f: SaveFile, steps: Record<number, Migration> = MIGRATIONS, to = SAVE_VERSION): SaveFile {
+  while (f.version < to) {
+    const step = steps[f.version];
+    if (!step) throw new Error(`存档版本 ${f.version} 缺少迁移，无法读取`);
+    f = { ...step(f), version: f.version + 1 };
+  }
+  return f;
+}
+
 export function deserialize(text: string): SaveFile {
   let f: SaveFile;
   if (text.startsWith(PACK)) text = decompressFromUTF16(text.slice(PACK.length)) ?? '';
   try { f = JSON.parse(text); } catch { throw new Error('存档不是有效的 JSON'); }
   if (!f || f.format !== SAVE_FORMAT) throw new Error('不是南明的存档');
   if (f.version > SAVE_VERSION) throw new Error('存档来自更新的版本');
+  f = migrate(f);
   if (!f.state || typeof f.state.turn !== 'number' || !f.state.cities) throw new Error('存档内容不完整');
   return f;
 }
