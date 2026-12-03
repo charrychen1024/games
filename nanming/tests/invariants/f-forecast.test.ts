@@ -2,7 +2,7 @@
  * 断粮、欠饷损兵必有急报，急报所写的应发、实发、缺额与结算相符。 */
 import { describe, expect, it } from 'vitest';
 import { runMonthAuto } from '../../src/core/turn';
-import { cityForecasts } from '../../src/core/economy';
+import { cityForecasts, marketCap } from '../../src/core/economy';
 import { projectOrders } from '../../src/core/orders';
 import type { GameState } from '../../src/core/types';
 import { hostile } from '../../src/core/state';
@@ -52,9 +52,9 @@ export function forecastWhy(s: GameState, orders: Parameters<typeof runMonthAuto
     const es = later.get(c.id) ?? [];
     const f = fc.get(c.id)!;
     stats.compared++;
-    // 各城起运来的银两取决于别城当月是否被围、易手：两边都扣去，只比本城自身的收支
-    const remitIn = f.silver.items.filter(x => x.kind === 'remit' && x.v > 0).reduce((n, x) => n + x.v, 0);
-    const remitGot = es.filter(e => e.field === 'silver' && e.src.kind === 'remit' && e.delta > 0).reduce((n, e) => n + e.delta, 0);
+    // 起运来往的银两取决于别城、沿途当月是否被围、易手、断路（月中撤离、行军都会改变粮道）：两边都扣去，只比本城自身的收支
+    const remitIn = f.silver.items.filter(x => x.kind === 'remit').reduce((n, x) => n + x.v, 0);
+    const remitGot = es.filter(e => e.field === 'silver' && e.src.kind === 'remit').reduce((n, e) => n + e.delta, 0);
     for (const k of ['grain', 'silver'] as const) {
       const want = p[k] + f[k].total - (k === 'silver' ? remitIn : 0), got = c[k] - (k === 'silver' ? remitGot : 0);
       if (Math.abs(want - got) > 1) return `${c.id} 预估月底${k === 'grain' ? '粮' : '银'} ${Math.round(want)}，实际 ${Math.round(got)}（月中本城只有钱粮结算）`;
@@ -74,21 +74,57 @@ export function forecastWhy(s: GameState, orders: Parameters<typeof runMonthAuto
   return null;
 }
 
-interface FParams { [k: string]: unknown; player: string; months: number; orders: number; k: number; starve: number }
+const causeSeen = { quota: 0, silver: 0, siege: 0 };
+/** 守军缺粮急报的原因与实情相符：按月中账目逐条复演到发口粮那一刻，看市面额度还剩多少。
+ *  额度未尽而仍缺粮，只能是银子不够；额度已尽则是市面无粮可买（2026-11-28 审查遗项：额度用完写成买不起）。 */
+export function causeWhy(s: GameState, after: GameState): string | null {
+  const t = s.turn;
+  for (const r of after.reports) {
+    if (r.turn !== t || r.cat !== '急报' || !r.node || !/守军缺粮/.test(r.text)) continue;
+    const c0 = s.cities[r.node];
+    if (!c0) continue;
+    const c = { ...c0 };
+    let used = c0.tradeTurn === t ? c0.tradeN ?? 0 : 0, at: typeof c | null = null;
+    for (const e of after.ledger) {
+      if (e.turn !== t || e.node !== r.node) continue;
+      if (e.field === 'grain' && /^驻军.*口粮/.test(e.text)) { at = { ...c }; break; }
+      (c as Record<string, unknown>)[e.field] = (c[e.field] as number) + e.delta;
+      if (e.field === 'grain' && /籴|粜/.test(e.text)) used += Math.abs(e.delta);
+    }
+    if (!at) return `${r.node} 有缺粮急报，账上却无发口粮一条：${r.text}`;
+    const left = marketCap(after, at) - used;
+    const sieged = !!after.sieges[r.node] || !!s.sieges[r.node];
+    if (/被围/.test(r.text)) { causeSeen.siege++; if (!sieged) return `${r.node} 未被围，缺粮急报却写城被围：${r.text}`; }
+    else if (/市面/.test(r.text)) { causeSeen.quota++; if (left > 200) return `${r.node} 发粮时市面额度尚余 ${left} 石，缺粮急报却写市面无粮：${r.text}`; }
+    else if (/银/.test(r.text)) { causeSeen.silver++; if (left <= 0) return `${r.node} 发粮时市面额度已尽（余 ${left} 石），缺粮急报却写银子不足：${r.text}`; }
+    else return `${r.node} 缺粮急报没写原因：${r.text}`;
+  }
+  return null;
+}
+
+interface FParams { [k: string]: unknown; player: string; months: number; orders: number; k: number; starve: number; quota?: number }
 function checkF(p: FParams): string | null {
   const s = structuredClone(baseState(p.player, p.months));
   const rng = makeRng(p.k);
   // 一部分城清空仓粮、府库，逼出急籴、断粮、欠饷
   const mine = Object.values(s.cities).filter(c => c.controller === s.player).sort((a, b) => a.id.localeCompare(b.id));
   for (let i = 0; i < p.starve && mine.length; i++) { const c = pick(rng, mine); c.grain = Math.floor(rng.next() * c.garrison * 0.5); if (rng.next() < 0.5) c.silver = Math.floor(rng.next() * 2000); }
+  // 一部分城本月市面额度已被占去（先前粜籴），逼出“额度已尽”的缺粮
+  if (p.quota) for (const c of mine) if (rng.next() < p.quota * 0.25) { c.tradeTurn = s.turn; c.tradeN = Math.round(marketCap(s, c) * (0.5 + rng.next())); }
   const orders = randomOrders(s, rng, p.orders);
-  return forecastWhy(s, orders, runMonthAuto(s, orders));
+  const after = runMonthAuto(s, orders);
+  return forecastWhy(s, orders, after) ?? causeWhy(s, after);
 }
 
 describe('B1-1f 预告一致', () => {
   it('B1-1f-1 钱粮预估对月底实际；断粮欠饷必有急报', () => {
     forAll('B1-1f 预告', (rng): FParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 1, 2, 4, 6, 9, 12]), orders: Math.floor(rng.next() * 6), k: Math.floor(rng.next() * 1e6), starve: Math.floor(rng.next() * 4) }), checkF, { seed: 601, quick: 30, deep: 2000 });
     expect(stats.compared).toBeGreaterThan(150);
+  }, TIMEOUT);
+
+  it('B1-1f-3 守军缺粮急报的原因与实情相符（被围、市面额度已尽、银子不够）', () => {
+    forAll('B1-1f 缺粮原因', (rng): FParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 1, 2, 4, 6, 9, 12]), orders: Math.floor(rng.next() * 4), k: Math.floor(rng.next() * 1e6), starve: 1 + Math.floor(rng.next() * 4), quota: 1 + Math.floor(rng.next() * 3) }), checkF, { seed: 603, quick: 24, deep: 2000 });
+    expect(causeSeen.quota + causeSeen.silver).toBeGreaterThan(3);
   }, TIMEOUT);
 
   it('B1-1f-2 反例：驻军欠饷不足五成也逃散了人，须有急报', () => {
