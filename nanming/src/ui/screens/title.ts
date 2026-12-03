@@ -11,6 +11,11 @@ import { createGame } from '../../data/scenario1644';
 import { polityOf } from '../../core/regime';
 import type { App } from '../app';
 import { PICK, ic } from '../common';
+import { onUpdateReady, applyUpdate } from '../pwa';
+import { movedTo } from '../version';
+import { loadBar } from './loading';
+
+let offUpdate: (() => void) | null = null;
 
 export const titleScreen = {
   showTitle(this: App) {
@@ -39,6 +44,7 @@ export const titleScreen = {
     const sample = loadFrom(this.kv, 'sample');
     // 样稿入口只供开发与自动测试：网址带 ?sample 才出现
     const dev = new URLSearchParams(location.search).has('sample');
+    const moved = movedTo();
     const embers = h('div', { class: 'embers' });
     for (let k = 0; k < 28; k++) embers.append(h('i', { style: { left: (Math.random() * 100) + '%', animationDelay: (Math.random() * 8) + 's', animationDuration: (6 + Math.random() * 6) + 's', transform: `scale(${0.5 + Math.random()})` } }));
     const round = (id: string, icon: string, tip: string, onclick: () => void) => h('button', { class: 'tbtn', id, 'data-tip': tip, 'aria-label': tip, onclick: () => { click(); onclick(); } }, ic(icon));
@@ -51,9 +57,22 @@ export const titleScreen = {
         h('div', { class: 'title-icons' },
           round('btn-load', 'load', '读档', () => this.openSaves(true)),
           round('btn-about', 'help', '玩法', () => this.openAbout()),
-          round('btn-sound-t', isMuted() ? 'mute' : 'sound', '声音', () => { setMuted(!isMuted()); this.showTitle(); }))),
+          round('btn-import', 'transfer', '导入存档', () => this.pickImport()),
+          round('btn-settings-t', 'admin', '设置', () => this.openSettings()),
+          round('btn-sound-t', isMuted() ? 'mute' : 'sound', '声音', () => { setMuted(!isMuted()); this.showTitle(); })),
+        loadBar(this.map)),
+      moved ? h('div', { class: 'moved hud', id: 'moved' }, ic('map'), h('div', { class: 'err-t' }, h('b', null, '本站已迁往新网址'), h('a', { href: moved, id: 'moved-link', target: '_blank', rel: 'noopener' }, moved)),
+        h('button', { class: 'mini', id: 'moved-export', onclick: () => { click(); this.exportAllSaves(); } }, ic('transfer'), '一键导出存档'),
+        h('small', null, '到新站标题页点“导入存档”即可接着玩')) : null,
       h('div', { class: 'credit' }, '一尾小石斑 作', dev ? ' · ' : null, dev ? h('button', { class: 'linkish', id: 'btn-sample', onclick: () => this.start(yangzhouSiegeState(), false, 'yangzhou') }, '地图样稿：扬州被围') : null),
     ));
+    // 新版本已在后台下好：只在标题页提示，刷新即换，不在对局中途强制刷新（C3-4）
+    offUpdate?.();
+    offUpdate = onUpdateReady(() => {
+      if ($('#update-ready') || !t.querySelector('.title-in')) return;
+      t.append(h('div', { class: 'update-ready hud', id: 'update-ready', role: 'status' }, ic('star'), h('b', null, '有新版本'),
+        h('button', { class: 'mini', id: 'update-apply', onclick: () => { click(); applyUpdate(); } }, ic('next'), '刷新即可')));
+    });
     const tl = gsap.timeline({ defaults: { clearProps: 'transform,filter' } });
     tl.from('#title .ch', { opacity: 0, y: 40, scale: 1.4, filter: 'blur(12px)', duration: 0.9, stagger: 0.25, ease: 'power3.out' })
       .from('#title .seal', { opacity: 0, scale: 2.4, rotate: -25, duration: 0.45, ease: 'back.out(2.5)' }, '-=0.2')

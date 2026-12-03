@@ -1,9 +1,9 @@
 /* 顶栏：日期、钱粮计数、图层切换、菜单 */
 import { h, $, clear, wan } from '../dom';
 import gsap from 'gsap';
-import { click, isMuted, setMuted, getVolumes, setVolume } from '../audio';
+import { click } from '../audio';
 import { dateLabel, eraYear, monthName, lunarOf } from '../../core/calendar';
-import { isReduced, setReducedMotion, reducedSystem } from '../motion';
+import { isReduced } from '../motion';
 import { nodeName } from '../../core/state';
 import { transitOf } from '../../core/transit';
 import { storeOf } from '../../core/economy';
@@ -11,7 +11,7 @@ import { orderBudget, ordersUsed } from '../../core/orders';
 import { polityOf } from '../../core/regime';
 import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type Tone, type StoreTier } from '../../render/lens';
 import type { App } from '../app';
-import { VOL_NAME, ic, shade } from '../common';
+import { ic, shade } from '../common';
 import { unificationProgress } from '../lazy';
 
 export const topbar = {
@@ -90,13 +90,9 @@ export const topbar = {
       clear(el).append(
         row('btn-save', 'save', '存档 · 读档', this.resolving ? '本月结算中，稍后再来' : '三个栏位，可导出文件', () => { this.toggleMenu(false); if (this.resolving) { this.toast('本月结算中，结算完再存读档', 'hourglass', 'alert'); return; } this.openSaves(false); }),
         row('btn-legend', 'map', '图例', '色块、旗记、线路的意思', () => { this.toggleMenu(false); this.toggleLegend(); }),
-        row('btn-battle', this.autoBattle ? 'auto' : 'battle', this.autoBattle ? '战斗：部将自动' : '战斗：亲自指挥', '点此切换', () => { this.autoBattle = !this.autoBattle; this.toggleMenu(true); }),
-        row('btn-sound', isMuted() ? 'mute' : 'sound', isMuted() ? '声音：关' : '声音：开', '点此切换', () => { setMuted(!isMuted()); this.toggleMenu(true); }),
-        ...(['music', 'amb', 'sfx'] as const).map(k => h('div', { class: 'mvol' }, h('span', null, VOL_NAME[k]),
-          h('input', { type: 'range', id: 'vol-' + k, min: 0, max: 100, value: Math.round(getVolumes()[k] * 100), 'aria-label': VOL_NAME[k] + '音量',
-            oninput: (e: Event) => setVolume(k, +(e.target as HTMLInputElement).value / 100), onchange: () => { if (k === 'sfx') click(); } }))),
-        row('btn-motion', isReduced() ? 'hourglass' : 'play', isReduced() ? '演出：简化' : '演出：完整', reducedSystem ? '系统已设“减少动态效果”' : '简化：不震屏、不飞镜、翻月从速', () => { setReducedMotion(!isReduced()); this.toggleMenu(true); }),
+        row('btn-settings', 'admin', '设置', '画质 · 字号 · 战斗 · 演出 · 声音', () => { this.toggleMenu(false); this.openSettings(); }),
         row('btn-help', 'help', '玩法', '一分钟上手', () => { this.toggleMenu(false); this.openAbout(); }),
+        row('btn-info-m', 'info', '关于', '版本号 · 错误记录', () => { this.toggleMenu(false); this.openInfo(); }),
         row('btn-title', 'exit', '回到标题', this.resolving ? '本月结算中，稍后再来' : '进度每月自动存档', () => { this.toggleMenu(false); if (this.resolving) { this.toast('本月结算中，结算完再回标题', 'hourglass', 'alert'); return; } this.confirmTitle(); }),
       );
       gsap.fromTo(el, { opacity: 0, y: -8, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.2, ease: 'power2.out' });

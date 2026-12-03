@@ -66,6 +66,8 @@ export interface DualKV extends KV {
   restored: string[];
   /** 后台写 IndexedDB 的最近一次错误 */
   lastError: unknown;
+  /** 等这个键的写入落定：两处都没留住（localStorage 写满、IndexedDB 也失败）时为 false，此时读到的是上一份确实留住的值 */
+  settle(key: string): Promise<boolean>;
 }
 
 /** 校对两处并返回双写的 KV。idb 为 null 时退化为只写 local */
@@ -73,15 +75,22 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
   const restored: string[] = [];
   /** localStorage 写失败（满了）而 IndexedDB 收下的值：读时优先，免得读到旧档 */
   const shadow = new Map<string, string>();
+  /** 两处都没写进去的键 */
+  const failed = new Set<string>();
   let chain: Promise<unknown> = Promise.resolve();
   const out: DualKV = {
     volatile: !!local.volatile && !idb,
     restored, lastError: null,
     get: k => shadow.get(k) ?? local.get(k),
     set: (k, v) => {
-      const ok = local.set(k, v);
+      const ok = local.set(k, v), prev = shadow.get(k);
+      failed.delete(k);
       if (ok) shadow.delete(k); else if (idb) shadow.set(k, v);
-      if (idb) chain = chain.then(() => idb.set(k, v)).catch(e => { out.lastError = e; });
+      if (idb) chain = chain.then(() => idb.set(k, v)).catch(e => {
+        out.lastError = e;
+        // 只有 IndexedDB 收着的值没收成：退回上一份确实留住的
+        if (!ok && shadow.get(k) === v) { if (prev != null) shadow.set(k, prev); else shadow.delete(k); failed.add(k); }
+      });
       return ok || !!idb;
     },
     remove: k => {
@@ -90,6 +99,7 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
     },
     keys: () => [...new Set([...local.keys(), ...shadow.keys()])],
     flush: () => chain.then(() => {}),
+    settle: k => chain.then(() => !failed.has(k)),
   };
   if (!idb) return out;
   let remote: [string, string][] = [];

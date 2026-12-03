@@ -11,6 +11,8 @@ import { topOf } from '../../core/state';
 import type { PendingChoice } from '../../core/events';
 import type { App } from '../app';
 import { ic } from '../common';
+import { reportError } from '../errors';
+import { monthEndRemind } from './remind';
 
 export const turnFlow = {
   async endTurn(this: App) {
@@ -52,6 +54,7 @@ export const turnFlow = {
     } catch (e) {
       console.error(e);
       const msg = (e as Error).message ?? '';
+      if (!/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(msg)) reportError(e, 'turn');
       this.toast(/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(msg) ? '游戏已更新，请刷新页面后继续（读“自动存档”即可接着玩）' : '结算出错：' + msg, 'close');
       return;
     }
@@ -106,6 +109,7 @@ export const turnFlow = {
     gsap.fromTo('#btn-report', { scale: 1.4 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
     if (this.hintStep === 2) this.advanceHint(3);
     if (this.s.ended) this.showEnd();
+    else monthEndRemind(this);   // 未获持久存储：每 12 个月提醒导出存档（C2-3）
   },
 
   choose(this: App, c: PendingChoice): Promise<number> {

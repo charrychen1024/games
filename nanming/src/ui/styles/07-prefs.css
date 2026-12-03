@@ -1,0 +1,48 @@
+/* 上线配套（规格 C）：设置面板、关于与错误记录、出错提示卡、存档提醒、标题页加载进度、新版本与迁站公告、字号“大” */
+
+/* 字号：大（C6-1）。根上 class 与 --ui-font-scale；先放大读字为主的面板，平板、手机细节由 D、E 完善 */
+html.font-large #panel, html.font-large #report, html.font-large #modal .dialog, html.font-large #menu, html.font-large #tooltip, html.font-large #legend, html.font-large #toast { zoom: var(--ui-font-scale, 1.15); }
+
+/* 设置面板 */
+.set-list { display: flex; flex-direction: column; gap: 8px; min-width: min(460px, 80vw); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(217, 173, 91, 0.18); }
+.set-k { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.set-k .ic { width: 22px; height: 22px; color: var(--gold-2); }
+.set-k b { font-size: 15px; }
+.set-k small { flex-basis: 100%; padding-left: 30px; color: var(--faint); font-size: 11.5px; }
+.set-seg { display: flex; flex: none; border: 1px solid var(--gold-dim); border-radius: 18px; overflow: hidden; }
+.set-b { min-width: 64px; padding: 6px 14px; border: 0; background: rgba(0, 0, 0, 0.3); color: var(--dim); font-weight: 700; }
+.set-b + .set-b { border-left: 1px solid var(--gold-dim); }
+.set-b.on { background: linear-gradient(180deg, #a3382a, #7d1a12); color: #fff3d9; }
+.set-vols .mvol { padding: 2px 12px 2px 42px; }
+.set-vols input { flex: 1; }
+
+/* 关于 */
+.info-box { display: grid; gap: 4px; margin-bottom: 10px; }
+.info-kv { display: flex; justify-content: space-between; gap: 16px; padding: 4px 10px; border-bottom: 1px dashed rgba(217, 173, 91, 0.2); }
+.info-kv span { color: var(--dim); }
+.err-list { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow: auto; margin-top: 6px; }
+.err-row { display: flex; flex-direction: column; padding: 5px 10px; border-left: 3px solid var(--red); background: rgba(0, 0, 0, 0.25); }
+.err-row b { font-size: 12.5px; word-break: break-all; }
+.err-row small, .err-none { color: var(--faint); font-size: 11.5px; }
+
+/* 出错提示卡、存档提醒（在 #toast 里，不自动消失） */
+#toast .err-t { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 0; animation: none; }
+#toast .err-t small { font-weight: 400; color: var(--dim); font-size: 12px; }
+#toast .err-n { color: #ff8a70; }
+
+/* 标题页：加载进度（C3-3） */
+.t-load { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 220px; transition: opacity 0.6s; }
+.t-load.done { opacity: 0; }
+.t-load-bar { width: 100%; height: 4px; border-radius: 2px; background: rgba(217, 173, 91, 0.18); overflow: hidden; }
+.t-load-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold-dim), var(--gold-2)); transition: width 0.3s; }
+.t-load small { color: var(--faint); font-size: 11.5px; }
+
+/* 标题页：新版本（C3-4）、迁站公告（C2-6） */
+.update-ready { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 20px; }
+.update-ready .ic { width: 20px; height: 20px; color: var(--gold-2); }
+.moved { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 18px; padding: 10px 16px; border-color: var(--red); max-width: min(560px, 90vw); }
+.moved > .ic { width: 26px; height: 26px; color: var(--gold-2); }
+.moved a { color: var(--gold-2); font-weight: 700; word-break: break-all; }
+.moved > small { flex-basis: 100%; text-align: center; color: var(--dim); }
+.moved .err-t { display: flex; flex-direction: column; }
