@@ -8,7 +8,7 @@ import { defectFaction, disband } from './military';
 import { dispatchConvoy, RECRUIT_SILVER, SILVER_PER_SOLDIER, supplyChoiceError, GRAIN_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER } from './economy';
 import { rngFor } from './rng';
 import { genLocal } from './people';
-import { applyOrder, validateOrder, persuadeChance, envoyScore } from './orders';
+import { applyOrder, validateOrder, persuadeChance, envoyScore, orderBudget, orderCost } from './orders';
 import { evacPlan, applyEvacuate } from './evacuate';
 import { supplyRoute } from './route';
 
@@ -89,10 +89,10 @@ function threatened(s: GameState, f: string): { node: string; need: number; foe:
   return out.sort((x, y) => y.need - x.need);
 }
 
-export function aiOrders(s: GameState, f: string): Order[] {
+export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {}): Order[] {
   const orders: Order[] = [];
   const fac = s.factions[f];
-  if (!fac || fac.defunct || f === s.player || f === 'local' || f === 'helan') return orders;
+  if (!fac || fac.defunct || (f === s.player && !opt.proxy) || f === 'local' || f === 'helan') return orders;
   const rng = rngFor(s.seed, 'ai', f, s.turn);
   let n = 0;
   const id = () => `ai-${f}-${s.turn}-${n++}`;
@@ -262,14 +262,17 @@ export function aiOrders(s: GameState, f: string): Order[] {
   return orders;
 }
 
-/** 大顺新败之余，部众逐月离散（至乙酉春）；清军收编降卒（史实：绿营多出明朝降兵）。
+/** 清军收编降卒（史实：绿营多出明朝降兵）。
  *  收编不是白来的（2026-11-27 玩家问：军队随年限自己扩充，合理吗）：只在近一年新取之地（两站之内有一年半内归清之城）才有降卒可收，
- *  每人给编练银（募兵之半）、由粮台支出，粮台无银便收不成；欠饷、缺粮之军不收；每军至多五万；玩家一方不在此列（玩家要募兵）。 */
+ *  每人给编练银（募兵之半）、由粮台支出，粮台无银便收不成；欠饷、缺粮之军不收；每军至多五万。
+ *  电脑只替自家收编；玩家一方的收编见 ruleAttrition（须玩家自己把降卒设为“收编”）。 */
 export function aiAttrition(s: GameState) {
-  if (s.turn <= 10) for (const a of Object.values(s.armies)) if (a.faction === 'shun' && a.faction !== s.player) a.troops = Math.round(a.troops * 0.97);
+  absorbDeserters(s, a => !mineSide(s, a.faction));
+}
+function absorbDeserters(s: GameState, who: (a: Army) => boolean) {
   const fresh = (id: string) => { const c = s.cities[id]; return !!c && topOf(s, c.controller) === 'qing' && c.takenTurn !== undefined && s.turn - c.takenTurn <= 18; };
   for (const a of Object.values(s.armies).sort((x, y) => x.id.localeCompare(y.id))) {
-    if (topOf(s, a.faction) !== 'qing' || mineSide(s, a.faction) || a.hunger > 0 || (a.unpaid ?? 0) > 1 || a.troops >= 50000) continue;
+    if (topOf(s, a.faction) !== 'qing' || !who(a) || a.hunger > 0 || (a.unpaid ?? 0) > 1 || a.troops >= 50000) continue;
     if (!fresh(a.location) && !neighbors(a.location).some(nb => fresh(nb.to) || neighbors(nb.to).some(x => fresh(x.to)))) continue;
     const sup = s.cities[a.supply];
     const add = Math.min(50000 - a.troops, Math.round(a.troops * 0.03 + 200));
@@ -279,6 +282,16 @@ export function aiAttrition(s: GameState) {
     s.ledger.push({ turn: s.turn, node: sup.id, field: 'silver', delta: -cost, text: `${a.name}收编降卒 ${add} 人`, src: { kind: 'order', ref: 'absorb:' + a.id } });
     a.troops += add;
   }
+}
+/** 不分玩家与电脑的军中常例（B2-1b 删去的玩家特例）：
+ *  大顺新败之余，部众逐月离散（至乙酉春），玩家的大顺同样离散；清方之军把降卒设为“收编”者，在新得之地收编降卒（玩家一方须自己下这道军略）。 */
+export function ruleAttrition(s: GameState) {
+  if (s.turn <= 10) for (const a of Object.values(s.armies).sort((x, y) => x.id.localeCompare(y.id))) if (a.faction === 'shun') {
+    const lost = a.troops - Math.round(a.troops * 0.97);
+    a.troops -= lost;
+    if (a.faction === s.player && lost >= 100) report(s, { cat: '军报', node: a.location, text: `新败之余，${a.name}部众离散 ${lost} 人。`, src: { kind: 'upkeep', ref: a.id } });
+  }
+  absorbDeserters(s, a => mineSide(s, a.faction) && a.captives === 'absorb');
 }
 
 /** 电脑扩军：都城驻军充裕时编成新军，交给闲置将领；敌在海岛而无水师时，把港口里的一支军队改练水师 */
@@ -326,50 +339,61 @@ export function aiRaiseArmies(s: GameState) {
 export function aiFixSupply(s: GameState) {
   for (const a of Object.values(s.armies)) {
     if (a.faction === s.player) continue;
-    const sup = s.cities[a.supply];
-    // 粮够、且不久欠饷（或粮台银两尚足）则不动；久欠饷而粮台无银，也照玩家同一规矩另择粮台
-    const broke = (a.unpaid ?? 0) >= 2 && (sup?.silver ?? 0) < a.troops;
-    const ok = sup && sameTop(s, sup.controller, a.faction) && sup.grain > a.troops * 0.6 && !broke;
-    if (ok) continue;
-    const lord = s.factions[a.faction]?.overlord;
-    const ownCities = Object.values(s.cities).filter(c => c.controller === a.faction && c.grain > a.troops * 0.6);
-    // 无城可依的下属军镇，就近向上级的城池索粮
-    const pool = ownCities.length || !lord ? ownCities : Object.values(s.cities).filter(c => c.controller === lord && c.grain > a.troops * 1.2);
-    // 与玩家同一换台条件：未被敌围、粮道可通；久欠饷者先找有银的城
-    const usable = pool.filter(c => !supplyChoiceError(s, a, c.id));
-    const rich = broke ? usable.filter(c => c.silver >= a.troops * 2) : [];
-    const best = (rich.length ? rich : usable)
-      .map(c => ({ c, p: shortestPath(a.location, c.id, true) })).filter(x => x.p)
-      .sort((x, y) => (pathDays(a.location, x.p!) - x.c.grain / 20000 - x.c.silver / 10000) - (pathDays(a.location, y.p!) - y.c.grain / 20000 - y.c.silver / 10000))[0];
-    if (best && !ownCities.length && lord === s.player && best.c.id !== a.supply) {
-      report(s, { cat: '急报', urgent: true, node: best.c.id, text: `${a.name}已无城可依，改向${nodeName(best.c.id)}支粮，每月约 ${Math.round(a.troops * GRAIN_PER_SOLDIER)} 石。可另拨钱粮，或令其移驻。`, src: { kind: 'upkeep', ref: a.id } });
+    const pick = supplyPick(s, a);
+    if (!pick) continue;
+    if (pick.orphan && s.factions[a.faction]?.overlord === s.player && pick.node !== a.supply) {
+      report(s, { cat: '急报', urgent: true, node: pick.node, text: `${a.name}已无城可依，改向${nodeName(pick.node)}支粮，每月约 ${Math.round(a.troops * GRAIN_PER_SOLDIER)} 石。可另拨钱粮，或令其移驻。`, src: { kind: 'upkeep', ref: a.id } });
     }
-    if (best) a.supply = best.c.id;
+    a.supply = pick.node;
   }
+}
+/** 该换的粮台（不必换则空）：粮够、且不久欠饷（或粮台银两尚足）则不动；久欠饷而粮台无银，也照玩家同一规矩另择粮台 */
+function supplyPick(s: GameState, a: Army): { node: string; orphan: boolean } | null {
+  const sup = s.cities[a.supply];
+  const broke = (a.unpaid ?? 0) >= 2 && (sup?.silver ?? 0) < a.troops;
+  const ok = sup && sameTop(s, sup.controller, a.faction) && sup.grain > a.troops * 0.6 && !broke;
+  if (ok) return null;
+  const lord = s.factions[a.faction]?.overlord;
+  const ownCities = Object.values(s.cities).filter(c => c.controller === a.faction && c.grain > a.troops * 0.6);
+  // 无城可依的下属军镇，就近向上级的城池索粮
+  const pool = ownCities.length || !lord ? ownCities : Object.values(s.cities).filter(c => c.controller === lord && c.grain > a.troops * 1.2);
+  // 与玩家同一换台条件：未被敌围、粮道可通；久欠饷者先找有银的城
+  const usable = pool.filter(c => !supplyChoiceError(s, a, c.id));
+  const rich = broke ? usable.filter(c => c.silver >= a.troops * 2) : [];
+  const best = (rich.length ? rich : usable)
+    .map(c => ({ c, p: shortestPath(a.location, c.id, true) })).filter(x => x.p)
+    .sort((x, y) => (pathDays(a.location, x.p!) - x.c.grain / 20000 - x.c.silver / 10000) - (pathDays(a.location, y.p!) - y.c.grain / 20000 - y.c.silver / 10000))[0];
+  return best ? { node: best.c.id, orphan: !ownCities.length } : null;
 }
 
 /** 电脑补饷：军队久欠饷而本方别城有余银，照调拨的规矩（粮道可通、不出被围之城）运银到粮台 */
 export function aiPayArmies(s: GameState) {
   for (const a of Object.values(s.armies).sort((x, y) => x.id.localeCompare(y.id))) {
-    if (a.faction === s.player || (a.unpaid ?? 0) < 1) continue;
-    const sup = s.cities[a.supply];
-    if (!sup || sup.controller !== a.faction) continue;
-    const need = Math.round(a.troops * SILVER_PER_FIELD_SOLDIER * 3) + (a.arrears ?? 0);
-    if (sup.silver >= need) continue;
-    // 与玩家同一规矩：沿粮道运银，三十日内当月到，路远者在途数月；就近调拨（2026-11-28 复核：电脑北京之银即时到昆明）
-    const donors = Object.values(s.cities).filter(c => c.controller === a.faction && c.id !== sup.id && !s.sieges[c.id] && c.silver > need + c.garrison * 2)
-      .map(c => ({ c, leg: supplyRoute(s, a.faction, c.id, sup.id) })).filter(o => !o.leg.reason).sort((x, y) => x.leg.days - y.leg.days || y.c.silver - x.c.silver);
-    const pick = donors[0];
-    if (!pick) continue;
-    if ((s.convoys ?? []).some(v => v.faction === a.faction && v.to === sup.id && v.silver > 0)) continue;   // 已有饷银在途
-    const donor = pick.c, amt = Math.round(need - Math.max(0, sup.silver));
+    if (a.faction === s.player) continue;
+    const plan = payPlan(s, a);
+    if (!plan) continue;
+    const { donor, sup, amt, leg } = plan;
     donor.silver -= amt;
     s.ledger.push({ turn: s.turn, node: donor.id, field: 'silver', delta: -amt, text: `调银往${nodeName(sup.id)}发${a.name}饷`, src: { kind: 'order', ref: 'aipay:' + a.id } });
-    const months = Math.max(1, Math.ceil(pick.leg.days / 30));
-    if (months > 1) { dispatchConvoy(s, { id: `aipay_${a.id}_${s.turn}`, faction: a.faction, from: donor.id, to: sup.id, grain: 0, silver: amt, sent: s.turn, arrive: s.turn + months - 1, days: pick.leg.days, path: pick.leg.path }); continue; }
+    const months = Math.max(1, Math.ceil(leg.days / 30));
+    if (months > 1) { dispatchConvoy(s, { id: `aipay_${a.id}_${s.turn}`, faction: a.faction, from: donor.id, to: sup.id, grain: 0, silver: amt, sent: s.turn, arrive: s.turn + months - 1, days: leg.days, path: leg.path }); continue; }
     sup.silver += amt;
     s.ledger.push({ turn: s.turn, node: sup.id, field: 'silver', delta: amt, text: `自${nodeName(donor.id)}调来饷银`, src: { kind: 'order', ref: 'aipay:' + a.id } });
   }
+}
+/** 补饷之计：自何城、调多少（与玩家同一规矩：沿粮道运银，三十日内当月到，路远者在途数月；就近调拨） */
+function payPlan(s: GameState, a: Army) {
+  if ((a.unpaid ?? 0) < 1) return null;
+  const sup = s.cities[a.supply];
+  if (!sup || sup.controller !== a.faction) return null;
+  const need = Math.round(a.troops * SILVER_PER_FIELD_SOLDIER * 3) + (a.arrears ?? 0);
+  if (sup.silver >= need) return null;
+  const donors = Object.values(s.cities).filter(c => c.controller === a.faction && c.id !== sup.id && !s.sieges[c.id] && c.silver > need + c.garrison * 2)
+    .map(c => ({ c, leg: supplyRoute(s, a.faction, c.id, sup.id) })).filter(o => !o.leg.reason).sort((x, y) => x.leg.days - y.leg.days || y.c.silver - x.c.silver);
+  const pick = donors[0];
+  if (!pick) return null;
+  if ((s.convoys ?? []).some(v => v.faction === a.faction && v.to === sup.id && v.silver > 0)) return null;   // 已有饷银在途
+  return { donor: pick.c, sup, amt: Math.round(need - Math.max(0, sup.silver)), leg: pick.leg };
 }
 
 /** 电脑交涉：清军压境时，降意高的下属军镇可能整体归附清朝 */
@@ -620,27 +644,33 @@ export function aiIntrigue(s: GameState) {
 export function aiConduct(s: GameState) {
   for (const a of Object.values(s.armies)) {
     if (mineSide(s, a.faction) || a.sortie) continue;
-    const o = a.order;
-    const tgt = o.kind !== 'hold' ? s.cities[o.target] : undefined;
-    const rescue = o.kind === 'move' && !!tgt && !!s.sieges[tgt.id] && topOf(s, tgt.controller) === topOf(s, a.faction);
-    if (rescue && a.morale >= 45) a.pace = 'forced'; else delete a.pace;
-    const pol = s.factions[a.faction]?.polity;
-    const here = s.cities[a.location];
-    if ((pol === 'shun' || pol === 'xi') && o.kind === 'siege' && here && hostile(s, a.faction, here.controller)) a.forage = 'plunder'; else delete a.forage;
-    const threat = o.kind === 'hold' && a.path.length === 0 && Object.values(s.armies).some(b => hostile(s, a.faction, b.faction) && b.troops >= a.troops * 0.6 && (b.location === a.location || neighbors(a.location).some(n => n.to === b.location)));
-    if (threat) a.camp = true; else delete a.camp;
-    // 战法：谋高者诱敌；骑兵多而谋略可者夜袭；兵多势众者强攻；其余临阵应变
-    const ch = s.chars[a.commander];
-    const mou = ch?.ab.mou ?? 40;
-    const foeNear = Object.values(s.armies).filter(b => hostile(s, a.faction, b.faction) && (b.location === a.location || neighbors(a.location).some(n => n.to === b.location)));
-    const foeT = foeNear.reduce((n, b) => n + b.troops, 0);
-    if (mou >= 70) a.tactic = 'lure';
-    else if (a.mix.cav >= 0.3 && mou >= 55 && !threat) a.tactic = 'night';
-    else if (foeT && a.troops >= foeT * 1.5) a.tactic = 'rush';
-    else delete a.tactic;
-    // 降卒：清军收编（绿营多出降卒）；其余按常例
-    if (topOf(s, a.faction) === 'qing') a.captives = 'absorb'; else delete a.captives;
+    const c = conductPlan(s, a);
+    for (const k of ['pace', 'forage', 'camp', 'tactic', 'captives'] as const) if (c[k]) (a as any)[k] = c[k]; else delete a[k];
   }
+}
+/** 一军该取的军略（驰援急行、流寇抄掠、近敌扎营、战法、降卒） */
+function conductPlan(s: GameState, a: Army): Pick<Army, 'pace' | 'forage' | 'camp' | 'tactic' | 'captives'> {
+  const out: Pick<Army, 'pace' | 'forage' | 'camp' | 'tactic' | 'captives'> = {};
+  const o = a.order;
+  const tgt = o.kind !== 'hold' ? s.cities[o.target] : undefined;
+  const rescue = o.kind === 'move' && !!tgt && !!s.sieges[tgt.id] && topOf(s, tgt.controller) === topOf(s, a.faction);
+  if (rescue && a.morale >= 45) out.pace = 'forced';
+  const pol = s.factions[a.faction]?.polity;
+  const here = s.cities[a.location];
+  if ((pol === 'shun' || pol === 'xi') && o.kind === 'siege' && here && hostile(s, a.faction, here.controller)) out.forage = 'plunder';
+  const threat = o.kind === 'hold' && a.path.length === 0 && Object.values(s.armies).some(b => hostile(s, a.faction, b.faction) && b.troops >= a.troops * 0.6 && (b.location === a.location || neighbors(a.location).some(n => n.to === b.location)));
+  if (threat) out.camp = true;
+  // 战法：谋高者诱敌；骑兵多而谋略可者夜袭；兵多势众者强攻；其余临阵应变
+  const ch = s.chars[a.commander];
+  const mou = ch?.ab.mou ?? 40;
+  const foeNear = Object.values(s.armies).filter(b => hostile(s, a.faction, b.faction) && (b.location === a.location || neighbors(a.location).some(n => n.to === b.location)));
+  const foeT = foeNear.reduce((n, b) => n + b.troops, 0);
+  if (mou >= 70) out.tactic = 'lure';
+  else if (a.mix.cav >= 0.3 && mou >= 55 && !threat) out.tactic = 'night';
+  else if (foeT && a.troops >= foeT * 1.5) out.tactic = 'rush';
+  // 降卒：清军收编（绿营多出降卒）；其余按常例
+  if (topOf(s, a.faction) === 'qing') out.captives = 'absorb';
+  return out;
 }
 
 /** 要城：治所、本家户口前二、城防八成以上——死守不撤 */
@@ -659,26 +689,34 @@ export function aiEvacuate(s: GameState) {
     if (!f || f.defunct || f.id === 'local' || mineSide(s, f.id) || done.has(f.id)) continue;   // 玩家一方之城由玩家自己定去留
     const k = 'evac_' + f.id, last = s.flags[k];
     if (typeof last === 'number' && s.turn - last < 2) continue;
-    if (keyCity(s, c.id) || c.garrison < 1000 || citiesOf(s, f.id).length < 2) continue;
-    const near = (x: Army) => x.progress === 0 && (x.location === c.id || neighbors(c.id).some(n => n.to === x.location));
-    // 敌已兵临城下（在城下，不只是邻近）
-    if (!Object.values(s.armies).some(x => hostile(s, f.id, x.faction) && x.progress === 0 && x.location === c.id)) continue;
-    const threat = Object.values(s.armies).filter(x => hostile(s, f.id, x.faction) && near(x)).reduce((n, x) => n + armyPower(x, s), 0);
-    const help = Object.values(s.armies).filter(x => sameTop(s, x.faction, f.id) && near(x) && x.location !== c.id).reduce((n, x) => n + armyPower(x, s), 0);
-    if (threat < holdStrength(s, c.id) * 3 || help > threat * 0.4) continue;
-    const keys = citiesOf(s, f.id).filter(x => x.id !== c.id && keyCity(s, x.id) && !s.sieges[x.id]);
-    const dest = keys.map(x => ({ x, p: evacPlan(s, f.id, c.id, x.id, {}) })).filter(o => !o.p.error).sort((a, b) => a.p.days - b.p.days)[0];
-    if (!dest) continue;
-    const pol = f.polity, lead = s.chars[f.leader];
-    const scorch = pol === 'shun' || pol === 'xi' || (lead?.att.hawk ?? 0) >= 60;
-    const people = !s.sieges[c.id] && c.minxin >= 50 && c.pop >= 10;
+    const plan = evacPick(s, c.id);
+    if (!plan) continue;
     s.flags[k] = s.turn; done.add(f.id);
     const sieged = !!s.sieges[c.id];
-    applyEvacuate(s, f.id, { id: `evac_${f.id}_${s.turn}_${c.id}`, node: c.id, to: dest.x.id, people, scorch });
+    applyEvacuate(s, f.id, { id: `evac_${f.id}_${s.turn}_${c.id}`, ...plan });
     // 当面之敌是玩家：军情里知会一声
+    const near = (x: Army) => x.progress === 0 && (x.location === c.id || neighbors(c.id).some(n => n.to === x.location));
     if (Object.values(s.armies).some(x => mineSide(s, x.faction) && near(x)))
-      report(s, { cat: '军报', urgent: true, node: c.id, text: `${f.name}自度${nodeName(c.id)}难守，${sieged ? '突围' : '弃城'}而走，兵马钱粮退往${nodeName(dest.x.id)}${scorch ? '；临行焚仓拆城，只留一座空城' : people ? '，百姓多随之而去' : ''}。` });
+      report(s, { cat: '军报', urgent: true, node: c.id, text: `${f.name}自度${nodeName(c.id)}难守，${sieged ? '突围' : '弃城'}而走，兵马钱粮退往${nodeName(plan.to)}${plan.scorch ? '；临行焚仓拆城，只留一座空城' : plan.people ? '，百姓多随之而去' : ''}。` });
   }
+}
+/** 此城该不该弃：敌已兵临城下、敌势三倍于守、近处援军不足、又非要城，撤往最近的要城 */
+function evacPick(s: GameState, node: string): { node: string; to: string; people: boolean; scorch: boolean } | null {
+  const c = s.cities[node], f = s.factions[c.controller];
+  if (keyCity(s, c.id) || c.garrison < 1000 || citiesOf(s, f.id).length < 2) return null;
+  const near = (x: Army) => x.progress === 0 && (x.location === c.id || neighbors(c.id).some(n => n.to === x.location));
+  // 敌已兵临城下（在城下，不只是邻近）
+  if (!Object.values(s.armies).some(x => hostile(s, f.id, x.faction) && x.progress === 0 && x.location === c.id)) return null;
+  const threat = Object.values(s.armies).filter(x => hostile(s, f.id, x.faction) && near(x)).reduce((n, x) => n + armyPower(x, s), 0);
+  const help = Object.values(s.armies).filter(x => sameTop(s, x.faction, f.id) && near(x) && x.location !== c.id).reduce((n, x) => n + armyPower(x, s), 0);
+  if (threat < holdStrength(s, c.id) * 3 || help > threat * 0.4) return null;
+  const keys = citiesOf(s, f.id).filter(x => x.id !== c.id && keyCity(s, x.id) && !s.sieges[x.id]);
+  const dest = keys.map(x => ({ x, p: evacPlan(s, f.id, c.id, x.id, {}) })).filter(o => !o.p.error).sort((a, b) => a.p.days - b.p.days)[0];
+  if (!dest) return null;
+  const pol = f.polity, lead = s.chars[f.leader];
+  const scorch = pol === 'shun' || pol === 'xi' || (lead?.att.hawk ?? 0) >= 60;
+  const people = !s.sieges[c.id] && c.minxin >= 50 && c.pop >= 10;
+  return { node: c.id, to: dest.x.id, people, scorch };
 }
 
 /** 电脑离间玩家：与玩家为敌之家，见玩家有盟友或下属，遣多谋之士行离间（一阵营八个月至多一回，把握 45 以上才遣）；
@@ -704,4 +742,77 @@ export function aiDiscord(s: GameState) {
       text: `【谍报】探得${s.factions[f].name}遣${env.name}潜入我方，欲行离间之计，挑拨我与盟友、下属。可厚赏下属、赠礼盟友以固其心。`, src: { kind: 'diplomacy', ref: o.id } });
     return;   // 每月至多一起
   }
+}
+
+/* ================= 代玩电脑（B2-1a）：用电脑的同一套决策替玩家一方排令 =================
+ * 只产出玩家也能下的命令，按玩家的规矩排：政令次数之内（军令、粮台、军略不占次数），每道都按排令后的局面校验。
+ * 电脑一方直接改动局面的那些手续（扩军、换粮台、补饷、军略、弃守、补派主官），这里一律改成相应的命令：
+ * 出兵、粮台、调拨、军略、撤离、任命。玩家没有的手段（守城出击、多城会兵、凭空拔将）代玩也没有。 */
+export function planFor(s: GameState, f: string, _opt: { proxy: true } = { proxy: true }): Order[] {
+  const fac = s.factions[f];
+  if (!fac || fac.defunct || f === 'local' || f === 'helan') return [];
+  let n = 0;
+  const id = () => `px-${f}-${s.turn}-${n++}`;
+  const t = structuredClone(s);
+  const out: Order[] = [];
+  const budget = orderBudget(t, f).total;
+  let used = 0;
+  const take = (o: Order) => {
+    if (used + orderCost(o) > budget || validateOrder(t, f, o)) return false;
+    used += orderCost(o);
+    applyOrder(t, f, o);
+    out.push(o);
+    return true;
+  };
+  // 宣战：清廷决意南下之后，与之接壤而未交战的中立之家（与电脑清廷同一规矩）
+  if (f === 'qing' && s.flags.qing_south !== undefined) for (const x of Object.values(s.factions).sort((a, b) => a.id.localeCompare(b.id))) {
+    if (x.defunct || x.id === 'qing' || x.id === 'helan' || x.id === 'local' || x.overlord || topOf(s, x.id) === 'qing' || stance(s, 'qing', x.id) !== 'neutral') continue;
+    if (citiesOf(s, x.id).some(c => neighbors(c.id).some(nb => topOf(s, s.cities[nb.to]?.controller ?? '') === 'qing'))) take({ id: id(), kind: 'war', target: x.id });
+  }
+  // 弃守：每月至多一城
+  for (const c of citiesOf(s, f).sort((a, b) => a.id.localeCompare(b.id))) { const p = evacPick(s, c.id); if (p && take({ id: id(), kind: 'evacuate', ...p })) break; }
+  // 军令与募兵（同电脑的用兵之法）
+  const ai = aiOrders(t, f, { proxy: true }).map(o => ({ ...o, id: id() }) as Order);
+  const danger = new Set(threatened(t, f).map(d => d.node));
+  for (const o of ai) if (o.kind === 'army') take(o);
+  for (const a of armiesOf(t, f).sort((x, y) => x.id.localeCompare(y.id))) {
+    const sp = supplyPick(t, a);
+    if (sp && sp.node !== a.supply) take({ id: id(), kind: 'supply', army: a.id, node: sp.node });
+    const c = conductPlan(t, a);
+    const diff = (['pace', 'forage', 'camp', 'tactic', 'captives'] as const).some(k => (c[k] ?? undefined) !== (a[k] ?? undefined));
+    if (diff && !a.sortie) take({ id: id(), kind: 'conduct', army: a.id, pace: c.pace ?? null, forage: c.forage ?? null, camp: !!c.camp, tactic: c.tactic ?? null, captives: c.captives ?? null });
+  }
+  // 受威胁之城与都城先募兵
+  for (const o of ai) if (o.kind === 'recruit' && (danger.has(o.node) || o.node === fac.capital)) take(o);
+  // 补饷：欠饷之军，从有余银之城调银到粮台
+  for (const a of armiesOf(t, f).sort((x, y) => x.id.localeCompare(y.id))) {
+    const p = payPlan(t, a);
+    if (p) take({ id: id(), kind: 'transfer', from: p.donor.id, to: p.sup.id, grain: 0, silver: p.amt });
+  }
+  // 出兵：驻军最多之城有余（留一万五千），交给闲着的将领编成新军；野战军太少时，有余兵三千以上之城也出兵
+  const pickCmd = (min: number) => {
+    const busy = new Set(Object.values(t.armies).map(a => a.commander)), govs = new Set(Object.values(t.cities).map(c => c.governor));
+    const pool = Object.values(t.chars).filter(c => c.faction === f && c.status === 'active' && !busy.has(c.id) && c.id !== fac.leader && !c.royal && c.ab.tong >= min && !t.missions.some(m => (m.order as { char?: string }).char === c.id));
+    return pool.filter(c => !govs.has(c.id)).sort((x, y) => y.ab.tong - x.ab.tong)[0] ?? pool.sort((x, y) => y.ab.tong - x.ab.tong)[0];
+  };
+  const main = citiesOf(t, f).filter(c => !t.sieges[c.id]).sort((a, b) => b.garrison - a.garrison)[0];
+  if (main && main.garrison >= 27000) { const cmd = pickCmd(45); if (cmd) take({ id: id(), kind: 'raise', node: main.id, char: cmd.id, troops: Math.min(40000, main.garrison - 15000), navy: false }); }
+  const mine = citiesOf(t, f);
+  if (armiesOf(t, f).length < Math.max(2, Math.ceil(mine.length / 6))) {
+    const spare = mine.filter(c => !t.sieges[c.id]).map(c => ({ c, n: Math.floor((c.garrison - keepOf(t, f, c.id)) / 500) * 500 })).filter(x => x.n >= 3000).sort((a, b) => b.n - a.n)[0];
+    const cmd = spare && pickCmd(40);
+    if (spare && cmd) take({ id: id(), kind: 'raise', node: spare.c.id, char: cmd.id, troops: Math.min(spare.n, spare.c.garrison - 1000), navy: false });
+  }
+  for (const o of ai) if (o.kind === 'reinforce') take(o);
+  for (const o of ai) if (o.kind === 'recruit' && !danger.has(o.node) && o.node !== fac.capital) take(o);
+  // 补派主官：空缺之城，按户口大小派政务最好的闲人
+  const busy = new Set<string>([...Object.values(t.armies).map(a => a.commander), ...Object.values(t.cities).map(c => c.governor ?? ''), fac.leader]);
+  const idleC = Object.values(t.chars).filter(c => c.faction === f && c.status === 'active' && !busy.has(c.id) && !c.royal && !t.missions.some(m => (m.order as { char?: string }).char === c.id)).sort((a, b) => b.ab.zheng - a.ab.zheng);
+  for (const c of citiesOf(t, f).filter(c => !c.governor || t.chars[c.governor]?.status !== 'active').sort((a, b) => b.pop - a.pop)) {
+    const g = idleC.shift();
+    if (!g) break;
+    take({ id: id(), kind: 'appoint', node: c.id, char: g.id });
+  }
+  for (const o of ai) if (o.kind === 'disband') take(o);
+  return out;
 }
