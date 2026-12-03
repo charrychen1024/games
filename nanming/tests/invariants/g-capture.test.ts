@@ -9,7 +9,7 @@ import { forAll, TIMEOUT, pick } from './run';
 import { buildCity, genCity, type CityParams, baseState, PLAYABLE } from './gen';
 import { makeRng } from '../../src/core/rng';
 
-const HOWS = ['陷城', '献城', '归附', '弃城'];
+const HOWS = ['陷城', '献城', '归附', '弃城', '反正'];
 
 /** 一个月前后对照：每座易主之城都要有缘由与月报；“陷城”须有破城之战，或城中确已无兵 */
 export function captureWhy(before: GameState, after: GameState): string | null {
@@ -93,6 +93,10 @@ describe('B1-1g 易主有因', () => {
     const out = runMonthAuto(s, [], playerHolds(node));
     expect(Object.values(out.armies).filter(a => a.troops <= 0).map(a => a.id)).toEqual([]);
   });
+
+  it('B1-1g-6 反例（深度档）：史事中举城反正，易主缘由记为反正', () => {
+    expect(checkWorldMonth({ player: 'hongguang', months: 57 })).toBeNull();
+  }, TIMEOUT);
 
   it('B1-1g-2 围城局面：易主须有缘由，陷城须破城或城中无兵', () => {
     forAll('B1-1g 围城易主', genCity, checkSiegeMonth, { seed: 701, quick: 70 });
