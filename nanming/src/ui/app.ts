@@ -7,7 +7,7 @@ import gsap from 'gsap';
 gsap.config({ nullTargetWarn: false });   // 弹窗里某类元素没有时，入场动画安静跳过
 import { playBattle } from './battle';
 import type { BattleState } from '../core/battle';
-import { newsSfx, eventSfx, resultSfx, marchSfx, chime, alarm, click, isMuted, setMuted, setScene, setIntensity, audioState, getVolumes, setVolume, paper, scroll, stampSfx, orderSfx, endTurnSfx, monthSfx, captureSfx, distantBattle, choiceSfx, successSfx, denySfx, introSfx, hoverPluck, gong } from './audio';
+import { newsSfx, eventSfx, resultSfx, marchSfx, chime, alarm, click, isMuted, setMuted, setScene, setIntensity, audioState, getVolumes, setVolume, paper, scroll, stampSfx, orderSfx, endTurnSfx, monthSfx, captureSfx, distantBattle, choiceSfx, successSfx, denySfx, gong } from './audio';
 import { dangerOf, eraOf } from './musicTheory';
 import { portrait } from './portrait';
 import { cardHand, cardArt, type GameCard, type Chip, cardShow, type ShowCard } from './cards';
@@ -20,24 +20,27 @@ import { dateLabel, eraYear, monthName, lunarOf, shortDate, TOTAL_TURNS, ganzhi 
 import { POLITIES } from '../data/factions';
 import { isReduced, setReducedMotion, reducedSystem } from './motion';
 import { planNews, groupNews, type NewsPlan, type NewsGroup } from './newsFx';
-import { NODE, VICTORY_AREAS, shortestPath, marchPlan, neighbors, routeBetween } from '../data/geography';
-import { friendly, hostile, stance, troopsText, roughTroops, nodeName, charName, citiesOf, topOf, treasuryOf } from '../core/state';
+import { NODE, VICTORY_AREAS, shortestPath, neighbors } from '../data/geography';
+import { friendly, hostile, stance, roughTroops, nodeName, charName, citiesOf, topOf, treasuryOf } from '../core/state';
 import { transitOf, etaText, type TransitItem } from '../core/transit';
 import { evacPlan } from '../core/evacuate';
 import { monthSummary, type Delta } from '../core/summary';
 import { popTip, devTip, devStep, reached, MILESTONE_NAME, policyOutlook, advisePolicy, recruitSilverOf, type DevKey } from '../core/develop';
-import { POLICY_NAME, POLICY_HINT, upkeepOf, monthlyIncome, cityForecast, levyGain, yearOutlook, reliefGrain, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER, forageShare, supplyChoiceError, supplyLegOf, RECRUIT_SILVER, DISBAND_SILVER, storeOf, grainPrice, marketCap, tradeQuote, loanAmount } from '../core/economy';
+import { POLICY_NAME, POLICY_HINT, upkeepOf, monthlyIncome, cityForecast, levyGain, yearOutlook, reliefGrain, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER, forageShare, RECRUIT_SILVER, DISBAND_SILVER, storeOf, grainPrice, marketCap, tradeQuote, loanAmount } from '../core/economy';
 import { projectOrders, validateQueued, giftBonus, pactOn, passOn, aimError, AIM_NAME, cascadeInvalid, envoyMonths, orderBudget, orderCost, ordersUsed, describeOrder, maxRecruit, recruitLeft, obedience, persuadeChance, envoyScore, armyOrderText } from '../core/orders';
 import { saveTo, loadFrom, serialize, deserialize, SLOTS, type Slot } from '../core/save';
 import { browserKV } from './storage';
 import { yangzhouSiegeState } from '../data/presets';
 import { createGame } from '../data/scenario1644';
 import { polityOf } from '../core/regime';
-import { marchRoute, siegeAwe, siegeRatioText, paceOf, daysLeft } from '../core/military';
-import { routeNotes, supplyRoute } from '../core/route';
+import { marchRoute, siegeAwe, siegeRatioText, daysLeft } from '../core/military';
+import { supplyRoute } from '../core/route';
 import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type Tone, type StoreTier } from '../render/lens';
 import type { PendingChoice } from '../core/events';
-import { STANCE_NAME, VOL_NAME, isCoastal, verdictLine, FIELD_NAME, FIELD_ICON, CAT_ICON, POLICY_ICON, ORDER_ICON, HINT_KEY, PICK, ic, face, meter, mcol, splitReport, sameTarget, pct, shade, radar, envoyNote } from './common';
+import { STANCE_NAME, VOL_NAME, isCoastal, verdictLine, FIELD_NAME, FIELD_ICON, CAT_ICON, POLICY_ICON, ORDER_ICON, HINT_KEY, ic, face, meter, mcol, splitReport, sameTarget, pct, shade, radar, envoyNote } from './common';
+import { titleScreen } from './screens/title';
+import { endScreen } from './screens/end';
+import { tips } from './tips';
 export { ic, face, splitReport } from './common';
 
 export class App {
@@ -104,128 +107,6 @@ export class App {
 
   /* ================= 标题 ================= */
   titleTimer = 0;
-  showTitle() {
-    const t = $('#title');
-    t.classList.remove('gone');
-    clear(t);
-    $('#pick')?.remove(); $('#intro')?.remove();
-    this.s = null;
-    this.runId++; this.resolving = false;
-    gsap.killTweensOf('#title'); t.style.opacity = '';
-    this.endTarget();
-    this.map.view.state = createGame('hongguang', 1);
-    this.map.view.selected = null; this.map.view.highlight = null; this.map.view.beacon = null;
-    this.map.focus('wuchang', 1.1);
-    for (const id of ['#panel', '#report', '#hint', '#legend', '#menu', '#armybar', '#ring']) $(id)?.classList.add('hidden');
-    clear($('#orders'));
-    clear($('#topbar')).className = '';
-    setScene('title');
-    // 背景地图缓缓巡游
-    const tour = ['nanjing', 'yangzhou', 'beijing', 'xian', 'chengdu', 'wuchang', 'fuzhou', 'guangzhou', 'kunming'];
-    let ti = 0;
-    clearInterval(this.titleTimer);
-    this.map.flyTo(tour[0], 1.5);
-    this.titleTimer = window.setInterval(() => { if (this.s) { clearInterval(this.titleTimer); return; } ti = (ti + 1) % tour.length; this.map.flyTo(tour[ti], 1.3 + (ti % 3) * 0.25); }, 4200);
-    const auto = loadFrom(this.kv, 'auto');
-    const sample = loadFrom(this.kv, 'sample');
-    // 样稿入口只供开发与自动测试：网址带 ?sample 才出现
-    const dev = new URLSearchParams(location.search).has('sample');
-    const embers = h('div', { class: 'embers' });
-    for (let k = 0; k < 28; k++) embers.append(h('i', { style: { left: (Math.random() * 100) + '%', animationDelay: (Math.random() * 8) + 's', animationDuration: (6 + Math.random() * 6) + 's', transform: `scale(${0.5 + Math.random()})` } }));
-    const round = (id: string, icon: string, tip: string, onclick: () => void) => h('button', { class: 'tbtn', id, 'data-tip': tip, 'aria-label': tip, onclick: () => { click(); onclick(); } }, ic(icon));
-    t.append(embers, h('div', { class: 'title-in' },
-      h('div', { class: 'logo' }, h('div', { class: 't' }, h('span', { class: 'ch' }, '南'), h('span', { class: 'ch red' }, '明')), h('div', { class: 'seal' }, '甲申以后'), h('div', { class: 'years' }, '一六四四 — 一六六二')),
-      h('div', { class: 'title-actions' },
-        h('button', { class: 'big-start', id: 'btn-new', onclick: () => { click(); this.showPick(); } }, h('span', { class: 'glow' }), h('b', null, '开 始')),
-        auto ? h('button', { class: 'cont', id: 'btn-continue', onclick: () => { click(); this.start(auto.state, false); } }, ic('play'), h('div', null, h('b', null, '继续'), h('small', null, auto.label))) : null,
-        sample && dev ? h('button', { class: 'linkish', id: 'btn-continue-sample', onclick: () => { click(); this.start(sample.state, false); } }, `继续样稿 · ${sample.label}`) : null,
-        h('div', { class: 'title-icons' },
-          round('btn-load', 'load', '读档', () => this.openSaves(true)),
-          round('btn-about', 'help', '玩法', () => this.openAbout()),
-          round('btn-sound-t', isMuted() ? 'mute' : 'sound', '声音', () => { setMuted(!isMuted()); this.showTitle(); }))),
-      h('div', { class: 'credit' }, '一尾小石斑 作', dev ? ' · ' : null, dev ? h('button', { class: 'linkish', id: 'btn-sample', onclick: () => this.start(yangzhouSiegeState(), false, 'yangzhou') }, '地图样稿：扬州被围') : null),
-    ));
-    const tl = gsap.timeline({ defaults: { clearProps: 'transform,filter' } });
-    tl.from('#title .ch', { opacity: 0, y: 40, scale: 1.4, filter: 'blur(12px)', duration: 0.9, stagger: 0.25, ease: 'power3.out' })
-      .from('#title .seal', { opacity: 0, scale: 2.4, rotate: -25, duration: 0.45, ease: 'back.out(2.5)' }, '-=0.2')
-      .from('#title .years', { opacity: 0, y: 10, duration: 0.5 }, '-=0.1')
-      .from('#title .big-start', { opacity: 0, scale: 0.6, duration: 0.6, ease: 'back.out(1.8)' }, '-=0.2')
-      .from('#title .cont, #title .tbtn, #title .credit', { opacity: 0, y: 14, duration: 0.35, stagger: 0.06 }, '-=0.3');
-  }
-
-  /* ================= 择一方 ================= */
-  showPick() {
-    const st = createGame('hongguang', 1);
-    this.map.view.state = st;
-    clearInterval(this.titleTimer);
-    setScene('pick');
-    gsap.to('#title .title-in', { opacity: 0, y: -20, duration: 0.3 });
-    let chosen = '';
-    const goLabel = h('span', { class: 'lbl' }, '开 局');
-    const go = h('button', { class: 'pick-go', id: 'pick-go', disabled: true, onclick: () => { if (chosen) begin(chosen); } }, ic('next'), goLabel) as HTMLButtonElement;
-    const begin = (id: string) => { click(); el.remove(); $('#title').classList.add('gone'); this.start(createGame(id, Date.now() % 100000), true); };
-    const cards = h('div', { class: 'pick-cards' });
-    for (const info of PICK) {
-      const f = st.factions[info.id];
-      const pol = POLITIES[f.polity];
-      const leader = st.chars[f.leader];
-      const n = citiesOf(st, info.id).length;
-      const troops = citiesOf(st, info.id).reduce((m, c) => m + c.garrison, 0) + Object.values(st.armies).filter(a => a.faction === info.id).reduce((m, a) => m + a.troops, 0);
-      // 择一方卡片：素净的墨底金边，不按势力上色（2026-11-26 玩家要求复原）
-      const card = h('button', { class: 'pcard', id: 'pick-' + info.id,
-        onclick: () => { click(); chosen = info.id; cards.querySelectorAll('.pcard').forEach(c => c.classList.toggle('on', c === card)); go.disabled = false; goLabel.textContent = `以${f.short}开局`; },
-        ondblclick: () => begin(info.id),
-        onmouseenter: () => { hoverPluck(PICK.indexOf(info)); this.map.view.highlight = info.id; this.map.flyTo(f.capital, info.z); } },
-      h('div', { class: 'pseal' }, h('i', null, pol.mark || f.short)),
-      h('div', { class: 'pname' }, info.name),
-      h('div', { class: 'plead' }, `${leader?.name ?? ''} · ${nodeName(f.capital)}`),
-      h('div', { class: 'pstars', 'aria-label': `难度 ${info.stars}` }, ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < info.stars ? 'on' : '' }))),
-      h('div', { class: 'pline' }, info.line),
-      h('div', { class: 'pstat' }, h('span', null, ic('city'), `${n} 城`), h('span', null, ic('troops'), wan(troops))));
-      cards.append(card);
-    }
-    const el = h('div', { id: 'pick' },
-      h('div', { class: 'pick-h' }, h('h1', null, '择 一 方'), h('small', null, '甲申年五月 · 北京失守的消息传到南京')),
-      cards,
-      h('div', { class: 'pick-f' }, h('button', { class: 'pick-back', onclick: () => { el.remove(); this.map.view.highlight = null; this.showTitle(); } }, ic('exit'), '返回'), go));
-    $('#app').append(el);
-    gsap.from('#pick .pick-h', { opacity: 0, y: -20, duration: 0.4 });
-    gsap.from('#pick .pcard', { opacity: 0, y: 60, rotateX: -35, duration: 0.55, stagger: 0.08, ease: 'back.out(1.5)', delay: 0.1, clearProps: 'transform,opacity' });
-    gsap.from('#pick .pick-f', { opacity: 0, y: 20, duration: 0.4, delay: 0.5 });
-  }
-
-  /** 开局过场：年月、势力印、一句处境 */
-  playIntro(): Promise<void> {
-    return new Promise(resolve => {
-      const s = this.s!;
-      const me = s.factions[s.player];
-      const pol = polityOf(s, me.polity);
-      const info = PICK.find(p => p.id === s.player);
-      const el = h('div', { id: 'intro' },
-        h('div', { class: 'bar top' }), h('div', { class: 'bar bot' }),
-        h('div', { class: 'intro-in' },
-          h('div', { class: 'i-date' }, `${eraYear(pol, s.turn)}${monthName(lunarOf(s.turn))}`),
-          h('div', { class: 'i-seal', style: { background: me.color } }, pol.mark || me.short),
-          h('div', { class: 'i-name' }, me.name),
-          h('div', { class: 'i-line' }, info?.situation ?? ''),
-          h('div', { class: 'i-goal' }, ic('goal'), info?.goal ?? '统一天下'),
-          me.overlord && s.factions[me.overlord] ? h('div', { class: 'i-line', id: 'intro-vassal' }, `开局奉${s.factions[me.overlord].name}号令：天下只归一家，须先自立，方能一统`) : null,
-          h('div', { class: 'i-skip' }, '点击继续')));
-      let done = false;
-      const end = () => { if (done) return; done = true; gsap.to(el, { opacity: 0, duration: 0.5, onComplete: () => { el.remove(); resolve(); } }); this.map.flyTo(me.capital, 2.1); };
-      el.onclick = end;
-      $('#app').append(el);
-      introSfx();
-      this.map.focus(me.capital, 0.9);
-      gsap.from('#intro .bar.top', { yPercent: -100, duration: 0.6, ease: 'power3.out' });
-      gsap.from('#intro .bar.bot', { yPercent: 100, duration: 0.6, ease: 'power3.out' });
-      gsap.from('#intro .i-date', { opacity: 0, letterSpacing: '1em', scale: 1.4, duration: 1.1, ease: 'power3.out', delay: 0.2 });
-      gsap.from('#intro .i-seal', { opacity: 0, scale: 3, rotate: -30, duration: 0.5, ease: 'back.out(2)', delay: 0.9 });
-      gsap.from('#intro .i-name, #intro .i-line, #intro .i-goal', { opacity: 0, y: 16, duration: 0.5, stagger: 0.25, delay: 1.2 });
-      gsap.from('#intro .i-skip', { opacity: 0, duration: 0.6, delay: 2.2 });
-      setTimeout(end, 5200);
-    });
-  }
 
   start(state: GameState, fresh: boolean, focus?: string) {
     this.s = state;
@@ -340,28 +221,6 @@ export class App {
     }, { passive: false });
   }
 
-  /** 提示气泡：统一用游戏样式，不用浏览器自带的 title 小黄条 */
-  bindTips() {
-    const tip = h('div', { id: 'gtip', class: 'hidden' });
-    document.body.append(tip);
-    let cur: HTMLElement | null = null;
-    document.addEventListener('pointerover', e => {
-      const el = (e.target as HTMLElement).closest?.('[data-tip], [title]') as HTMLElement | null;
-      if (el && el.hasAttribute('title')) { el.dataset.tip = el.getAttribute('title')!; el.removeAttribute('title'); }
-      if (!el || !el.dataset.tip || el.id === 'map') { tip.classList.add('hidden'); cur = null; return; }
-      if (el === cur) return;
-      cur = el;
-      tip.textContent = el.dataset.tip;
-      tip.classList.remove('hidden');
-      const r = el.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight;
-      let x = r.left + r.width / 2 - w / 2, y = r.bottom + 8;
-      if (y + hh > window.innerHeight - 6) y = r.top - hh - 8;
-      x = Math.max(6, Math.min(window.innerWidth - w - 6, x));
-      tip.style.left = x + 'px'; tip.style.top = y + 'px';
-    });
-    document.addEventListener('pointerdown', () => { tip.classList.add('hidden'); cur = null; });
-  }
-
   onKey(e: KeyboardEvent) {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     // 战斗画面自有按键；战报卡播放时的 Esc 只收起战报，不连带关掉背后的面板
@@ -400,93 +259,6 @@ export class App {
     if (e.key === '-') this.map.zoomAt(this.map.w / 2, this.map.h / 2, 0.8);
   }
 
-  showTip(p: { kind: 'node' | 'army'; id: string } | null, x: number, y: number) {
-    const tip = $('#tooltip');
-    if (!p || !this.s) { this.hideTip(); return; }
-    const s = this.s;
-    clear(tip);
-    tip.className = 'hud';
-    const row = (icon: string, val: string) => h('div', { class: 'tt-r' }, ic(icon), h('b', null, val));
-    if (p.kind === 'node') {
-      const c = s.cities[p.id], n = NODE[p.id];
-      const f = s.factions[c.controller];
-      const known = this.known(p.id);
-      tip.append(h('div', { class: 'tt-h' }, h('span', { style: { width: '12px', height: '12px', borderRadius: '50%', background: f.color, display: 'inline-block', border: '1.5px solid #fff' } }), n.name),
-        row('factions', `${f.short} · 奉${POLITIES[f.polity].name}`),
-        row('troops', known ? troopsText(c.garrison) : roughTroops(c.garrison)),
-        row('wall', `城防 ${Math.round(c.wall)}`));
-      if (s.sieges[p.id]) tip.append(row('siege', `被围 · 第 ${s.sieges[p.id].months} 月`));
-      if (this.map.view.targeting && this.targetMode === 'supply') {
-        // 改粮台：此城能否支粮、每月支多少、出自谁家府库
-        const a = s.armies[this.map.view.targeting.army];
-        const err = supplyChoiceError(s, a, p.id);
-        const k = 1 - forageShare(s, a.faction);
-        const leg = err ? null : supplyLegOf(s, { faction: a.faction, location: a.location, supply: p.id });
-        const g = Math.round(a.troops * GRAIN_PER_SOLDIER * k / (leg?.keep || 1)), v = Math.round(a.troops * SILVER_PER_FIELD_SOLDIER * k);
-        tip.className = 'hud march';
-        clear(tip).append(h('div', { class: 'tt-h' }, h('span', { style: { width: '12px', height: '12px', borderRadius: '50%', background: f.color, display: 'inline-block', border: '1.5px solid #fff' } }), n.name, h('small', null, c.controller === a.faction ? '本方' : f.short)));
-        if (err) tip.append(h('div', { class: 'mc-warn' }, ic('close'), err));
-        else {
-          tip.append(h('div', { class: 'tt-r' }, ic('grain'), h('b', null, `每月支粮 ${wan(g)} 石`)), h('div', { class: 'tt-r' }, ic('silver'), h('b', null, `饷银 ${wan(v)} 两`)));
-          if (leg?.days) tip.append(h('div', { class: 'tt-r' }, ic('transfer'), `转运 ${leg.days} 日到军中，途耗约 ${Math.round((1 - leg.keep) * 100)}%（已算在支粮内）`));
-          tip.append(h('div', { class: c.controller === a.faction ? 'tt-r' : 'mc-warn' }, ic('factions'), c.controller === a.faction ? `出自本方${n.name}府库（现存粮 ${wan(c.grain)} 石、银 ${wan(c.silver)} 两）` : `出自${f.name}府库：驻在此城才由其就地支应`));
-          tip.append(h('div', { class: 'mc-act' }, p.id === a.supply ? '现为粮台' : '左键：设为粮台'));
-        }
-      } else if (this.map.view.targeting) {
-        const mi = this.marchInfo(this.map.view.targeting.army, p.id);
-        tip.className = 'hud march';
-        clear(tip).append(h('div', { class: 'tt-h' }, h('span', { style: { width: '12px', height: '12px', borderRadius: '50%', background: f.color, display: 'inline-block', border: '1.5px solid #fff' } }), n.name, h('small', null, `${f.short}${mi.rel === 'war' ? ' · 敌' : mi.rel === 'friend' ? ' · 友' : ' · 未交战'}`)));
-        if (!mi.path) tip.append(h('div', { class: 'mc-warn' }, ic('close'), mi.why ?? '无路可达'));
-        else {
-          if (mi.blocked.length) {
-            // 途中有敌城挡路：行军到第一座敌城即停，先写这一程
-            const a = s.armies[this.map.view.targeting.army];
-            const stop = mi.blocked[0];
-            const d = marchPlan(a.location, mi.path.slice(0, mi.path.indexOf(stop) + 1), a.progress, paceOf(a)).pop()?.day ?? 0;
-            tip.append(h('div', { class: 'mc-days' }, h('b', null, String(d)), ' 日', h('span', null, `至${nodeName(stop)}即停`)));
-            tip.append(h('div', { class: 'mc-warn' }, ic('siege'), `${nodeName(stop)}有敌把守，须先攻下${mi.blocked.length > 1 ? `（沿途另有${mi.blocked.slice(1).map(nodeName).join('、')}）` : ''}；道路畅通时全程 ${mi.days} 日${mi.days > 30 ? `（约 ${Math.ceil(mi.days / 30)} 个月）` : ''}`));
-          } else {
-            tip.append(h('div', { class: 'mc-days' }, h('b', null, String(mi.days)), ' 日', h('span', null, mi.days > 30 ? `约 ${Math.ceil(mi.days / 30)} 个月` : '本月可到')));
-            if (mi.days > 30 && mi.reach) tip.append(h('div', { class: 'tt-r' }, ic('calendar'), h('b', null, `本月行至${nodeName(mi.reach)}`)));
-          }
-          if (mi.via.length) tip.append(h('div', { class: 'mc-warn' }, ic('factions'), `借道${mi.via.map(v => `${nodeName(v)}（${s.factions[s.cities[v].controller]?.short ?? ''}）`).join('、')}：未交战之地，过境不停`));
-          if (mi.land) tip.append(h('div', { class: 'mc-warn' }, ic('navy'), `须在${nodeName(mi.land)}舍舟登岸，水师改为步卒`));
-          if (mi.rel === 'neutral') tip.append(h('div', { class: 'mc-warn' }, ic('war'), `与${s.factions[c.controller].short}未交战，进攻须宣战`));
-          tip.append(h('div', { class: 'mc-act' }, mi.rel === 'war' ? '左键：进攻' : mi.rel === 'friend' ? '左键：开赴' : '左键：宣战或开赴'));
-        }
-      }
-    } else {
-      const a = s.armies[p.id];
-      const mine = this.isMineOrVassal(a.faction);
-      // 敌军的去向与日程不得而知，只见其所在
-      const seen = mine || friendly(s, s.player, a.faction);
-      tip.append(h('div', { class: 'tt-h' }, a.name), row('person', charName(s, a.commander)), row('troops', mine ? troopsText(a.troops) : roughTroops(a.troops)), row('move', seen ? armyOrderText(a.order) : a.progress > 0 ? '行军中，去向不明' : '驻扎'));
-      if (this.map.view.targeting && this.targetArmy && !mine) {
-        tip.append(h('div', { class: 'mc-act' }, hostile(s, s.player, a.faction) ? `左键：开赴${nodeName(a.location)}截击` : '未交战，不能截击'));
-      }
-    }
-    tip.classList.remove('hidden');
-    tip.style.left = Math.min(window.innerWidth - 270, x + 16) + 'px';
-    tip.style.top = Math.min(window.innerHeight - 140, y + 16) + 'px';
-  }
-  hideTip() { $('#tooltip').classList.add('hidden'); }
-
-  /** 行军估算：天数、本月走到哪、途经敌城、与目标的关系 */
-  marchInfo(armyId: string, node: string): { path: string[] | null; days: number; reach: string | null; blocked: string[]; via: string[]; why?: string; rel: 'war' | 'friend' | 'neutral'; land?: string | null } {
-    const s = this.s!, a = s.armies[armyId];
-    const { path, error } = marchRoute(s, a, node);
-    const ctrl = s.cities[node].controller;
-    const rel = hostile(s, a.faction, ctrl) ? 'war' : friendly(s, a.faction, ctrl) ? 'friend' : 'neutral';
-    if (!path) return { path, days: 0, reach: null, blocked: [], via: [], rel, why: error };
-    const plan = marchPlan(a.location, path, a.progress, paceOf(a));
-    const reach = [...plan].reverse().find(x => x.day <= 30)?.node ?? null;
-    // 途经敌城：到城下即停（与月结同一规矩）；中立之城借道
-    const { stops: blocked, via } = routeNotes(s, a.faction, path);
-    // 水师途经陆路：要舍舟登岸
-    let land: string | null = null;
-    if (a.mix.navy > 0) { let c = a.location; for (const p of path) { if (routeBetween(c, p)?.kind === 'land') { land = c; break; } c = p; } }
-    return { path, days: plan.length ? plan[plan.length - 1].day : 0, reach, blocked, via, rel, land };
-  }
   /** 出征：敌城即进攻，友城即开赴，未交战则问是否宣战 */
   issueMarch(armyId: string, node: string, force?: 'move' | 'attack') {
     const s = this.s!, a = s.armies[armyId];
@@ -1463,7 +1235,6 @@ export class App {
     this.modal('policy', '方针', `${nodeName(node)} · 选一张，此后每月持续执行`, [h('div', { class: 'cnote', id: 'policy-advice' }, ic('appoint'), h('span', null, `幕僚建议“${POLICY_NAME[adv.policy]}”：${adv.why}。可不从。`)), cardHand(cards, k => { this.closeModal(); this.addOrder({ id: this.newOrderId(), kind: 'policy', node, policy: k as Policy }); }, { stampText: '令' })], [this.cancelBtn()], 'wide');
   }
 
-
   /** 出兵：从城中驻军抽人编成野战军，选一员将领统领 */
   formRaise(node: string, char?: string) {
     const s = this.s!, c = s.cities[node];
@@ -1683,7 +1454,6 @@ export class App {
     this.modal('appoint', '任命主官', `${nodeName(node)} · 与现任${s.cities[node].governor ? charName(s, s.cities[node].governor) : '（佚名）'}相比，本城每月收入的增减`, [cardHand(cards, id => { this.closeModal(); this.addOrder({ id: this.newOrderId(), kind: 'appoint', node, char: id }); }, { stampText: '任' })], [this.cancelBtn()], 'wide');
   }
 
-
   formPersuade(node: string) {
     const s = this.s!;
     const list = this.freeChars().sort((a, b) => b.ab.wai - a.ab.wai);
@@ -1698,7 +1468,6 @@ export class App {
     this.sceneNext = { kind: 'parley', opts: { a: this.party(s.player), b: this.party(c0.controller), seed: s.turn } };
     this.modal('persuade', '遣使劝降', `${nodeName(node)} · 右上角是大约的成算 · 使者在途不能另派，不成时约两成被扣${head ? ` · 守将是${of!.name}之主：劝成则诸将或随之整镇改奉，或只得此城` : ''}`, [cardHand(cards, id => { this.closeModal(); this.addOrder({ id: this.newOrderId(), kind: 'persuade', char: id, node }); }, { stampText: '使' })], [this.cancelBtn()], 'wide');
   }
-
 
   /** 赠礼：三档银两，越厚把握越高 */
   formGift(target: string) {
@@ -1773,7 +1542,6 @@ export class App {
     this.sceneNext = { kind: 'parley', opts: { a: this.party(s.player), b: this.party(target), seed: s.turn } };
     this.modal('envoy', `遣使 · ${tf.short} · ${AIM_NAME[aim0]}`, `选使者 · 把握 55 可成`, [cardHand(cards, id => { this.closeModal(); this.addOrder({ id: this.newOrderId(), kind: 'envoy', char: id, target, aim: aim0 }); }, { stampText: '使' })], [{ label: '换一种所求', icon: 'envoy', onclick: () => { setTimeout(() => this.formEnvoy(target), 0); } }, this.cancelBtn()], 'wide');
   }
-
 
   formCommand(army: string, order: ArmyOrder) {
     const s = this.s!;
@@ -2704,38 +2472,6 @@ export class App {
     return { kind, opts: { a: att, b: def, seed: s.turn + title.length } };
   }
 
-  showEnd() {
-    const s = this.s!;
-    this.musicForState();
-    const u = unificationProgress(s);
-    const myBattles = s.battles.filter(b => this.isMineOrVassal(b.attacker) || this.isMineOrVassal(b.defender));
-    const kind = s.ended!.kind;
-    const me = s.factions[s.player];
-    const own = citiesOf(s, s.player).length;
-    const troops = citiesOf(s, s.player).reduce((n, c) => n + c.garrison, 0) + Object.values(s.armies).filter(a => a.faction === s.player).reduce((n, a) => n + a.troops, 0);
-    const years = Math.floor((Math.min(s.turn, TOTAL_TURNS - 1)) / 12 * 10) / 10;
-    const dlg = this.modal(kind === 'unified' ? 'emperor' : kind === 'fallen' ? 'ruins' : 'hourglass', kind === 'trial_end' ? '试玩结束' : kind === 'unified' ? '天下一统' : kind === 'subject' ? '天下归于他人' : kind === 'fallen' ? (s.flags['joined_' + s.player] ? '部众投靠' : '覆亡') : '天下未定', s.ended!.text, [
-      h('div', { class: 'end-seal', style: { background: me.color } }, polityOf(s, me.polity).mark || me.short),
-      h('div', { class: 'tiles' },
-        this.tile('city', '城池', `${own}`, { unit: `/ ${Object.keys(s.cities).length}` }),
-        this.tile('goal', '统一进度', `${u.held}/${u.total}`),
-        this.tile('hourglass', '历时', `${years}`, { unit: '年' }),
-        this.tile('battle', '参与战斗', String(myBattles.length)),
-        this.tile('event', '史事线索', String(s.events.length)),
-        this.tile('troops', '直辖兵', wan(troops))),
-      h('div', { class: 'note' }, kind === 'trial_end' ? '可继续推进。' : kind === 'fallen' || kind === 'subject' ? '本局到此为止，可读取更早的存档重来，或换一方再战。' : kind === 'unified' ? '天下归一。可回看军情，或换一方再战。' : '剧本期满。可回看军情，或换一方再战。'),
-    ], [
-      { label: '回到标题', icon: 'exit', onclick: () => this.showTitle() },
-      ...(kind !== 'trial_end' ? [] : [{ label: '继续推进', icon: 'next', primary: true, id: 'end-continue', onclick: () => {
-        if (this.s !== s || !s.ended) return; // 只能前进一次
-        delete s.ended; s.turnLimit = undefined; s.scenario = 'full'; s.turn++;
-        this.autoSave();
-        this.renderAll();
-      } }]),
-    ]);
-    gsap.from(dlg.querySelector('.end-seal'), { scale: 3, rotate: -30, opacity: 0, duration: 0.6, ease: 'back.out(2)', delay: 0.2 });
-  }
-
   /* ================= 图例 ================= */
   toggleLegend(force?: boolean) {
     const el = $('#legend');
@@ -2826,9 +2562,6 @@ export class App {
     const a = h('a', { href: URL.createObjectURL(blob), download: `南明存档-${shortDate(this.s!.turn)}.json` }) as HTMLAnchorElement;
     document.body.append(a); a.click(); a.remove();
   }
-  confirmTitle() {
-    this.modal('exit', '回到标题', '进度每月自动存档', [], [this.cancelBtn(), { label: '回到标题', icon: 'exit', primary: true, id: 'title-ok', onclick: () => this.showTitle() }]);
-  }
 
   openAbout() {
     const step = (icon: string, title: string, text: string) => h('div', { class: 'lrow' }, h('div', { class: 'coin', style: { background: '#7d1a12' } }, ic(icon)), h('div', { class: 'nm' }, h('b', null, title), h('small', null, text)));
@@ -2877,3 +2610,8 @@ export class App {
     this.renderTop();
   }
 }
+
+/* —— 各模块的方法挂到 App 上（规格 A1-2）：方法体里的 this 就是 App —— */
+type Mixins = typeof titleScreen & typeof endScreen & typeof tips;
+export interface App extends Mixins {}
+Object.assign(App.prototype, titleScreen, endScreen, tips);
