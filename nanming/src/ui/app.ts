@@ -1,5 +1,5 @@
 /* 界面主控：游戏式 HUD。图标 + 大数字 + 短标签，细节点开才看。 */
-import type { GameState, Order, NodeId, ArmyOrder, Policy, ReportEntry, LedgerEntry, Character, ReportCat, Army, EnvoyAim } from '../core/types';
+import type { GameState, Order, NodeId, ArmyOrder, Policy, ReportEntry, Character, ReportCat, Army, EnvoyAim } from '../core/types';
 import { MapRenderer, nodePt, armyPt, roadPts, legFrac } from '../render/map';
 import { h, $, clear, fmt, wan, signed } from './dom';
 import { gameSelect, stepper, closeSelects, type SelOpt } from './widgets';
@@ -7,7 +7,7 @@ import gsap from 'gsap';
 gsap.config({ nullTargetWarn: false });   // 弹窗里某类元素没有时，入场动画安静跳过
 import { playBattle } from './battle';
 import type { BattleState } from '../core/battle';
-import { newsSfx, eventSfx, resultSfx, marchSfx, chime, alarm, click, isMuted, setMuted, setScene, setIntensity, audioState, getVolumes, setVolume, paper, scroll, stampSfx, orderSfx, endTurnSfx, monthSfx, captureSfx, distantBattle, choiceSfx, successSfx, denySfx, gong } from './audio';
+import { newsSfx, eventSfx, resultSfx, marchSfx, chime, alarm, click, setScene, setIntensity, audioState, scroll, stampSfx, endTurnSfx, monthSfx, captureSfx, distantBattle, choiceSfx, successSfx, denySfx, gong } from './audio';
 import { dangerOf, eraOf } from './musicTheory';
 import { portrait } from './portrait';
 import { cardHand, cardArt, type GameCard, type Chip, cardShow, type ShowCard } from './cards';
@@ -18,29 +18,34 @@ import { traitsOf, TRAITS, govEffects, governorOf, prisonerOdds, ransomOf, ranso
 import { resolveMonth, unificationProgress, type Answer } from '../core/turn';
 import { dateLabel, eraYear, monthName, lunarOf, shortDate, TOTAL_TURNS, ganzhi as ganzhiOf } from '../core/calendar';
 import { POLITIES } from '../data/factions';
-import { isReduced, setReducedMotion, reducedSystem } from './motion';
+import { isReduced } from './motion';
 import { planNews, groupNews, type NewsPlan, type NewsGroup } from './newsFx';
 import { NODE, VICTORY_AREAS, shortestPath, neighbors } from '../data/geography';
 import { friendly, hostile, stance, roughTroops, nodeName, charName, citiesOf, topOf, treasuryOf } from '../core/state';
 import { transitOf, etaText, type TransitItem } from '../core/transit';
 import { evacPlan } from '../core/evacuate';
 import { monthSummary, type Delta } from '../core/summary';
-import { popTip, devTip, devStep, reached, MILESTONE_NAME, policyOutlook, advisePolicy, recruitSilverOf, type DevKey } from '../core/develop';
-import { POLICY_NAME, POLICY_HINT, upkeepOf, monthlyIncome, cityForecast, levyGain, yearOutlook, reliefGrain, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER, forageShare, RECRUIT_SILVER, DISBAND_SILVER, storeOf, grainPrice, marketCap, tradeQuote, loanAmount } from '../core/economy';
-import { projectOrders, validateQueued, giftBonus, pactOn, passOn, aimError, AIM_NAME, cascadeInvalid, envoyMonths, orderBudget, orderCost, ordersUsed, describeOrder, maxRecruit, recruitLeft, obedience, persuadeChance, envoyScore, armyOrderText } from '../core/orders';
+import { devStep, policyOutlook, advisePolicy, recruitSilverOf } from '../core/develop';
+import { POLICY_NAME, POLICY_HINT, monthlyIncome, cityForecast, levyGain, yearOutlook, reliefGrain, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER, forageShare, RECRUIT_SILVER, DISBAND_SILVER, grainPrice, marketCap, tradeQuote, loanAmount } from '../core/economy';
+import { projectOrders, validateQueued, giftBonus, pactOn, passOn, aimError, AIM_NAME, envoyMonths, orderBudget, maxRecruit, recruitLeft, obedience, persuadeChance, envoyScore, armyOrderText } from '../core/orders';
 import { saveTo, loadFrom, serialize, deserialize, SLOTS, type Slot } from '../core/save';
 import { browserKV } from './storage';
 import { yangzhouSiegeState } from '../data/presets';
 import { createGame } from '../data/scenario1644';
 import { polityOf } from '../core/regime';
-import { marchRoute, siegeAwe, siegeRatioText, daysLeft } from '../core/military';
 import { supplyRoute } from '../core/route';
-import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type Tone, type StoreTier } from '../render/lens';
+import type { LensId } from '../render/lens';
 import type { PendingChoice } from '../core/events';
-import { STANCE_NAME, VOL_NAME, isCoastal, verdictLine, FIELD_NAME, FIELD_ICON, CAT_ICON, POLICY_ICON, ORDER_ICON, HINT_KEY, ic, face, meter, mcol, splitReport, sameTarget, pct, shade, radar, envoyNote } from './common';
+import { STANCE_NAME, isCoastal, verdictLine, CAT_ICON, POLICY_ICON, HINT_KEY, ic, face, splitReport, radar, envoyNote } from './common';
 import { titleScreen } from './screens/title';
 import { endScreen } from './screens/end';
 import { tips } from './tips';
+import { mapInput } from './input/mapInput';
+import { orderFlow } from './flow/orders';
+import { topbar } from './panels/topbar';
+import { cityPanel } from './panels/city';
+import { armyPanel } from './panels/army';
+import { dock } from './panels/dock';
 export { ic, face, splitReport } from './common';
 
 export class App {
@@ -152,268 +157,12 @@ export class App {
     setIntensity(dangerOf(s));
   }
 
-  /* ================= 地图交互 ================= */
-  bindMap(canvas: HTMLCanvasElement) {
-    canvas.addEventListener('pointerdown', e => { if (e.button !== 0) return; this.drag = { x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointermove', e => {
-      if (!this.s) return;
-      const r = canvas.getBoundingClientRect();
-      if (this.drag) {
-        const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
-        if (this.drag.moved || Math.hypot(dx, dy) > 4) {
-          this.drag.moved = true; canvas.classList.add('dragging');
-          this.map.pan(dx, dy); this.drag.x = e.clientX; this.drag.y = e.clientY;
-          this.hideTip();
-          return;
-        }
-      }
-      this.map.hoverAt(e.clientX - r.left, e.clientY - r.top);
-      const p = this.map.pick(e.clientX - r.left, e.clientY - r.top);
-      this.map.view.hover = p?.kind === 'node' ? p.id : null;
-      if (this.map.view.targeting && p?.kind === 'node') {
-        const a = this.s.armies[this.map.view.targeting.army];
-        this.map.view.targeting.path = marchRoute(this.s, a, p.id).path;
-      }
-      this.showTip(p, e.clientX, e.clientY);
-    });
-    canvas.addEventListener('pointerup', e => {
-      if (e.button !== 0) return;
-      canvas.classList.remove('dragging');
-      const d = this.drag; this.drag = null;
-      if (d && d.moved) return;
-      if (!this.s) return;
-      const r = canvas.getBoundingClientRect();
-      const p = this.map.pick(e.clientX - r.left, e.clientY - r.top);
-      if (this.targetCb) {
-        // 选目标中：点城即去；点敌军即截击；点本方另一军改选它；点空地取消
-        if (p?.kind === 'node') { const cb = this.targetCb; this.endTarget(); cb(p.id); return; }
-        if (p?.kind === 'army') {
-          const o = this.s.armies[p.id];
-          if (o && this.isMineOrVassal(o.faction)) { this.endTarget(); this.selectArmy(p.id); return; }
-          if (o && this.targetArmy) { const cb = this.targetArmy; this.endTarget(); cb(p.id); return; }
-          return;
-        }
-        this.endTarget(); this.toast('已取消', 'close');
-        return;
-      }
-      if (!p) { this.closePanel(); return; }
-      if (p.kind === 'node') this.selectNode(p.id); else this.selectArmy(p.id);
-    });
-    // 右键：选中军队时，右键点城即出征
-    canvas.addEventListener('contextmenu', e => {
-      e.preventDefault();
-      if (!this.s || this.resolving) return;
-      const id = this.map.view.selectedArmy;
-      const a = id ? this.s.armies[id] : null;
-      const r = canvas.getBoundingClientRect();
-      const p = this.map.pick(e.clientX - r.left, e.clientY - r.top);
-      // 选目标中右键点空处：取消
-      if (this.targetCb && !p) { this.endTarget(); this.toast('已取消', 'close'); return; }
-      if (!a || !this.isMineOrVassal(a.faction)) return;
-      const node = p?.kind === 'node' ? p.id : p?.kind === 'army' ? this.s.armies[p.id]?.location : null;
-      if (node) { this.endTarget(); this.issueMarch(a.id, node); }
-    });
-    canvas.addEventListener('pointerleave', () => { this.hideTip(); this.map.view.hover = null; this.map.expand = null; });
-    canvas.addEventListener('wheel', e => {
-      e.preventDefault();
-      const r = canvas.getBoundingClientRect();
-      this.map.zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
-    }, { passive: false });
-  }
-
-  onKey(e: KeyboardEvent) {
-    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-    // 战斗画面自有按键；战报卡播放时的 Esc 只收起战报，不连带关掉背后的面板
-    if (!$('#battle').classList.contains('hidden') || (e.key === 'Escape' && $('#news') && !$('#news').classList.contains('hidden'))) return;
-    const modalOpen = !$('#modal').classList.contains('hidden');
-    if (e.key === 'Tab') {
-      // 焦点困在最上层的窗口里，不落到背后的地图与城池面板
-      const layer = modalOpen ? $('#modal') : !$('#menu').classList.contains('hidden') ? $('#menu') : null;
-      if (layer) {
-        const f = [...layer.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"]), input')].filter(x => x.offsetParent !== null);
-        if (f.length) {
-          const i = f.indexOf(document.activeElement as HTMLElement);
-          const j = i < 0 ? 0 : (i + (e.shiftKey ? -1 : 1) + f.length) % f.length;
-          e.preventDefault(); f[j].focus();
-        } else e.preventDefault();
-        return;
-      }
-    }
-    if (e.key === 'Escape') {
-      if (!$('#menu').classList.contains('hidden')) this.toggleMenu(false);
-      else if (this.targetCb) this.endTarget();
-      else if (modalOpen) { if (!this.forcedModal) this.closeModal(); }
-      else this.closePanel();
-      return;
-    }
-    if (this.forcedModal && /^[1-9]$/.test(e.key)) { ($(`#modal .opt[data-choice="${+e.key - 1}"]`) as HTMLElement | null)?.click(); return; }
-    if (!this.s || this.resolving || !$('#modal').classList.contains('hidden')) return;
-    if (e.key === 'r' || e.key === 'R') this.toggleReport();
-    if (e.key === 'l' || e.key === 'L') { const k = LENSES.findIndex(l => l.id === this.lens); this.setLens(LENSES[(k + 1) % LENSES.length].id); return; }
-    // 政令台快捷键 1—9
-    if (/^[1-9]$/.test(e.key) && !$('#cmddock').classList.contains('hidden')) { ($(`#cmddock .dk-btn[data-key="${e.key}"]`) as HTMLElement | null)?.click(); return; }
-    const sel = this.map.view.selectedArmy;
-    if (sel && (e.key === 'm' || e.key === 'M')) $('#ring-march')?.click();
-    if (sel && (e.key === 'h' || e.key === 'H')) $('#ring-hold')?.click();
-    if (e.key === '+' || e.key === '=') this.map.zoomAt(this.map.w / 2, this.map.h / 2, 1.25);
-    if (e.key === '-') this.map.zoomAt(this.map.w / 2, this.map.h / 2, 0.8);
-  }
-
-  /** 出征：敌城即进攻，友城即开赴，未交战则问是否宣战 */
-  issueMarch(armyId: string, node: string, force?: 'move' | 'attack') {
-    const s = this.s!, a = s.armies[armyId];
-    if (!a) return;
-    const vassal = a.faction !== s.player;
-    const mi = this.marchInfo(armyId, node);
-    if (!mi.path) { this.toast(mi.why ?? '无路可达', 'close'); return; }
-    if (node === a.location && a.progress === 0 && mi.rel !== 'war') {
-      if (vassal) { this.formCommand(armyId, { kind: 'hold' }); return; }
-      this.addOrder({ id: this.newOrderId(), kind: 'army', army: armyId, order: { kind: 'hold' } }); return; }
-    const send = (attack: boolean) => {
-      const order = node === a.location && attack ? { kind: 'siege' as const, target: node, assault: true } : { kind: 'move' as const, target: node, attack };
-      if (vassal) this.formCommand(armyId, order); else this.addOrder({ id: this.newOrderId(), kind: 'army', army: armyId, order });
-    };
-    if (mi.rel === 'war') { send(force !== 'move'); return; }
-    if (mi.rel === 'friend' || force === 'move') { send(false); return; }
-    const tgt = s.cities[node].controller, top = s.factions[tgt]?.overlord && !s.factions[s.factions[tgt].overlord!]?.defunct ? s.factions[tgt].overlord! : tgt;
-    const tf = s.factions[top];
-    this.sceneNext = { kind: 'war', opts: { a: this.party(s.player), b: this.party(top), seed: s.turn } };
-    this.modal('war', `向${tf.short}宣战？`, `${nodeName(node)}属${s.factions[tgt].name}，两家尚未交兵`, [
-      h('div', { class: 'war-ask' }, h('div', { class: 'wa-seal', style: { background: s.factions[s.player].color } }, polityOf(s, s.factions[s.player].polity).mark || s.factions[s.player].short), h('i', null, ic('war')), h('div', { class: 'wa-seal', style: { background: tf.color } }, polityOf(s, tf.polity).mark || tf.short)),
-      h('div', { class: 'note', style: { textAlign: 'center' } }, `宣战后${tf.name}全境与你为敌，军队行至${nodeName(node)}即攻城。行程 ${mi.days} 日${mi.days > 30 ? `（约 ${Math.ceil(mi.days / 30)} 个月）` : ''}。`),
-    ], [
-      this.cancelBtn(),
-      { label: '只开赴，不进攻', icon: 'move', onclick: () => { send(false); } },
-      { label: '宣战并进攻', icon: 'war', primary: true, id: 'war-ok', onclick: () => { this.addOrder({ id: this.newOrderId(), kind: 'war', target: top }); send(true); } },
-    ]);
-  }
-
-  /** 进入选目标：屏幕上方一条提示带“取消”；点空地、右键、Esc、再点一次出征都可取消 */
-  beginTarget(army: string, text: string, cb: (node: NodeId) => void, onArmy?: (foe: string) => void, mode: 'march' | 'supply' = 'march') {
-    this.targetMode = mode;
-    this.map.view.targeting = { army, path: null };
-    this.targetCb = cb;
-    this.targetArmy = onArmy ?? null;
-    ($('#map') as HTMLCanvasElement).classList.add('targeting');
-    document.getElementById('targetbar')?.remove();
-    const bar = h('div', { id: 'targetbar', class: 'hud' }, ic('target'), h('span', null, text),
-      h('small', null, '点空地、右键或 Esc 也可取消'),
-      h('button', { id: 'target-cancel', onclick: (e: Event) => { e.stopPropagation(); click(); this.endTarget(); } }, ic('close'), '取消'));
-    $('#app').append(bar);
-    gsap.fromTo(bar, { y: -12, opacity: 0 }, { y: 0, opacity: 1, duration: isReduced() ? 0.01 : 0.2 });
-  }
-  endTarget() {
-    this.map.view.targeting = null;
-    this.targetCb = null;
-    this.targetArmy = null;
-    ($('#map') as HTMLCanvasElement).classList.remove('targeting');
-    document.getElementById('targetbar')?.remove();
-  }
-  /** 截击敌军：开赴其所在之地；两军同处即野战 */
-  issueIntercept(armyId: string, foeId: string) {
-    const s = this.s!, a = s.armies[armyId], foe = s.armies[foeId];
-    if (!a || !foe) return;
-    if (!hostile(s, a.faction, foe.faction)) { this.toast(`与${s.factions[foe.faction].short}未交战，不能截击；可点其城宣战`, 'close'); return; }
-    const mi = this.marchInfo(armyId, foe.location);
-    if (!mi.path) { this.toast('无路可达', 'close'); return; }
-    if (foe.location === a.location) { this.toast(`${foe.name}就在此地，月末两军相遇即交战`, 'war'); return; }
-    const c = s.cities[foe.location];
-    const attackCity = !!c && hostile(s, a.faction, c.controller);
-    const order = { kind: 'move' as const, target: foe.location, attack: attackCity };
-    if (a.faction !== s.player) this.formCommand(armyId, order); else this.addOrder({ id: this.newOrderId(), kind: 'army', army: armyId, order });
-    this.toast(`${a.name}开赴${nodeName(foe.location)}截击${foe.name}${foe.progress > 0 || foe.path.length ? '（敌在行军，未必遇上）' : ''}`, 'war');
-  }
-
   /* ================= 工具 ================= */
   isMineOrVassal(f: string) { return f === this.s!.player || this.s!.factions[f]?.overlord === this.s!.player; }
   known(node: string) { const c = this.s!.cities[node]; return friendly(this.s!, this.s!.player, c.controller); }
   /** 排令后的局面：按已排命令在本月局面副本上试算（与月结同一顺序），命令一有增减即重算 */
-  private projKey = ''; private projS: GameState | null = null;
-  proj(): GameState {
-    const s = this.s!;
-    const key = s.turn + '|' + s.nextId + '|' + this.orders.map(o => o.id).join(',');
-    if (this.projS && this.projKey === key && this.projBase === s) return this.projS;
-    this.projS = projectOrders(s, this.orders); this.projKey = key; this.projBase = s;
-    return this.projS;
-  }
-  private projBase: GameState | null = null;
-  /** 已排命令在此城动用（正）或调入（负）的钱粮 */
-  pendingSpend(node: string, field: 'grain' | 'silver'): number {
-    const c = this.s!.cities[node], p = this.proj().cities[node];
-    return c && p ? c[field] - p[field] : 0;
-  }
-  newOrderId() { return `o${this.s!.turn}-${++this.seq}`; }
-  addOrder(o: Order) {
-    const s = this.s!;
-    if (this.resolving) { this.toast('本月结算中，命令留待下月', 'hourglass', 'alert'); return false; }
-    const rest = this.orders.filter(x => !(x.kind === o.kind && sameTarget(x, o)));
-    // 按已排命令执行之后的局面校验：同城两笔募兵共用名额，先劝捐后募兵按劝捐后的府库
-    const err = validateQueued(s, rest, o);
-    if (err) { this.toast(err, 'close'); return false; }
-    const bud = orderBudget(s, s.player);
-    if (ordersUsed(rest) + orderCost(o) > bud.total) {
-      this.warnBudget();
-      return false;
-    }
-    this.orders = rest;
-    this.orders.push(o);
-    click();
-    this.toast(describeOrder(s, o), ORDER_ICON[o.kind]);
-    this.renderOrders(); this.renderTop(); this.refreshPanel(); this.renderArmyBar();
-    if (this.hintStep <= 1) this.advanceHint(2);
-    this.orderFx(o);
-    return true;
-  }
-  /** 下令的反馈：在地图上落印、粮车出发、目标处涟漪；命令条从上方落入 */
-  orderFx(o: Order) {
-    const s = this.s!;
-    const m = this.map;
-    const fac = s.factions[s.player];
-    const stamp = (node: string | undefined, text: string, color = '#c8352a') => { if (node && s.cities[node]) m.addFx({ kind: 'stamp', node, text, color, dur: 1200 }); };
-    stampSfx(); orderSfx(o.kind);
-    switch (o.kind) {
-      case 'policy': m.addFx({ kind: 'card', node: o.node, img: cardArt(POLICY_ICON[o.policy], '#8c6a35', 0), text: POLICY_NAME[o.policy], dur: 2000 }); stamp(o.node, '政'); break;
-      case 'recruit': m.addFx({ kind: 'march', node: o.node, color: fac.color, dur: 1800 }); m.addFx({ kind: 'float', node: o.node, text: `+${o.troops} 兵`, color: '#bfe6b7', dur: 1500, delay: 500 }); break;
-      case 'appoint': { const c = s.chars[o.char]; m.addFx({ kind: 'card', node: o.node, img: portrait(c, fac.color, fac.polity), text: c.name, dur: 2000 }); stamp(o.node, '任'); break; }
-      case 'transfer': { const leg = supplyRoute(s, s.player, o.from, o.to); if (!leg.reason) m.addFx({ kind: 'convoy', node: o.from, path: [o.from, ...leg.path], text: o.grain ? 'grain' : 'silver', dur: 1600 + Math.min(1600, leg.path.length * 150) }); stamp(o.from, '调'); break; }
-      case 'army': case 'command': {
-        const a = s.armies[o.army];
-        stamp(a?.location, o.kind === 'command' ? '令' : '军');
-        if (o.order.kind !== 'hold') m.addFx({ kind: 'ripple', node: o.order.target, color: o.order.kind === 'move' && !o.order.attack ? '#f0cf86' : '#e0503f', dur: 1400, delay: 250 });
-        break;
-      }
-      case 'reinforce': stamp(o.node, '兵'); break;
-      case 'envoy': m.addFx({ kind: 'treaty', node: s.factions[o.target]?.capital, color: fac.color, color2: s.factions[o.target]?.color, text: '使', dur: 2200 }); break;
-      case 'persuade': stamp(o.node, '降', '#2f6f8f'); break;
-      case 'reward': stamp(s.factions[o.vassal]?.capital, '赏', '#b0702a'); break;
-      case 'independence': stamp(fac.capital, '立'); break;
-      case 'war': stamp(s.factions[o.target]?.capital, '战', '#8f2015'); break;
-      case 'raise': stamp(o.node, '兵'); m.addFx({ kind: 'float', node: o.node, text: `出兵 ${o.troops}`, color: '#f0cf86', dur: 1500, delay: 200 }); break;
-    }
-    const chip = $('#orders').lastElementChild as HTMLElement | null;
-    if (chip) gsap.from(chip, { y: -60, scale: 1.4, opacity: 0, duration: 0.45, ease: 'back.out(1.8)' });
-    const btn = $('#btn-next');
-    if (btn) gsap.fromTo(btn, { scale: 1.08 }, { scale: 1, duration: 0.35, ease: 'power2.out' });
-  }
-  /** 撤销本月所排之令（月末才施行，此前皆可撤）。后面的命令若靠这一道才成立，列出来一并撤去 */
-  removeOrder(id: string) {
-    const s = this.s!;
-    const target = this.orders.find(o => o.id === id);
-    const deps = cascadeInvalid(s, this.orders, id);
-    const drop = (ids: string[]) => { this.orders = this.orders.filter(o => !ids.includes(o.id)); this.renderOrders(); this.renderTop(); this.refreshPanel(); this.renderArmyBar(); };
-    if (!deps.length || !target) { drop([id]); return; }
-    this.modal('close', '撤销连带', `撤去“${describeOrder(s, target)}”`, [
-      h('div', { class: 'note', id: 'undo-deps' }, '以下命令靠这一道才成立，撤去后不再可行，将一并撤销：'),
-      h('div', { class: 'rows' }, ...deps.map(d => h('div', { class: 'row mine' }, ic(ORDER_ICON[d.order.kind]), h('span', { class: 't' }, describeOrder(s, d.order)), h('b', { class: 'down' }, d.why))))],
-      [{ label: `一并撤销（${deps.length + 1} 道）`, icon: 'close', primary: true, id: 'undo-ok', onclick: () => drop([id, ...deps.map(d => d.order.id)]) }, { label: '不撤', icon: 'ok', onclick: () => {} }]);
-  }
-  /** 政令用尽：醒目的红色警示（在一切弹窗之上），顶栏政令数与政令台的令点一齐跳动 */
-  warnBudget() {
-    const bud = orderBudget(this.s!, this.s!.player);
-    this.toast(`本月政令已用尽（${bud.total} 道）· 可撤下一道再下 · 调动军队不占政令`, 'close', 'alert');
-    gsap.fromTo('#pill-orders', { scale: 1.35 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
-    if (!isReduced()) gsap.fromTo('#cmddock .dk-pips', { x: -6 }, { x: 0, duration: 0.5, ease: 'elastic.out(1.2, 0.3)' });
-  }
+  projKey = ''; projS: GameState | null = null;
+  projBase: GameState | null = null;
   toast(text: string, icon = 'info', kind?: 'alert') {
     if (icon === 'close') denySfx();
     const el = h('div', { class: 'hud' + (kind ? ' ' + kind : '') }, ic(icon), text);
@@ -426,155 +175,12 @@ export class App {
   renderAll() { this.renderTop(); this.renderOrders(); this.refreshPanel(); this.updatePlanned(); this.renderArmyBar(); this.renderLens(); }
 
   /** 地图图层：顶栏里三枚分段按钮，位置固定、不随右侧弹窗移动；敌我、钱粮两层在按钮下方垂一条图例横签（向左展开，不压右侧弹窗）；L 键轮换 */
-  private lensBox?: HTMLElement;
+  lensBox?: HTMLElement;
   get lensEl() { return this.lensBox ??= $('#lens'); }
   lens: LensId = (() => { try { const v = localStorage.getItem('nanming:lens'); return v === 'war' || v === 'econ' ? v : 'faction'; } catch { return 'faction'; } })();
-  setLens(id: LensId, announce = true) {
-    if (id === this.lens && this.map.view.lens === id) return;
-    this.lens = id; this.map.view.lens = id;
-    try { localStorage.setItem('nanming:lens', id); } catch { /* 偏好只在本次有效 */ }
-    this.renderLens();
-    if (announce) click();   // 按钮高亮与图例横签本身就是回馈，不再另弹提示
-  }
-  renderLens() {
-    const el = clear(this.lensEl);
-    el.classList.toggle('hidden', !this.s);
-    this.map.view.lens = this.lens;
-    const legend = this.lens === 'war'
-      ? (['self', 'ally', 'war', 'truce', 'neutral'] as Tone[]).map(t => h('span', { class: 'lg-i' }, h('i', { style: { background: TONE_COLOR[t] } }), TONE_NAME[t])).concat([h('span', { class: 'lg-i' }, h('i', { class: 'front' }), '前线')])
-      : this.lens === 'econ'
-        ? (['ample', 'ok', 'low', 'crit'] as StoreTier[]).map(t => h('span', { class: 'lg-i' }, h('i', { style: { background: TIER_COLOR[t] } }), TIER_NAME[t])).concat([h('span', { class: 'lg-i' }, h('i', { class: 'sup' }), '粮台')])
-        : null;
-    el.append(h('div', { class: 'lens-row', role: 'radiogroup', 'aria-label': '地图图层' }, ...LENSES.map(l => h('button', {
-      class: 'lens-b' + (l.id === this.lens ? ' on' : ''), 'data-lens': l.id, role: 'radio', 'aria-checked': String(l.id === this.lens), 'data-tip': l.tip, 'aria-label': l.name + '图层',
-      onclick: () => this.setLens(l.id),
-    }, ic(l.icon), h('span', null, l.name)))));
-    if (legend) {
-      const lg = h('div', { class: 'lens-lg hud', 'data-lens': this.lens }, h('b', { class: 'lg-t' }, LENSES.find(l => l.id === this.lens)!.name), ...legend);
-      el.append(lg);
-      // 横签上的小尖角对准选中的按钮
-      requestAnimationFrame(() => {
-        const b = el.querySelector('.lens-b.on')?.getBoundingClientRect(), r = el.getBoundingClientRect();
-        if (b && r.width) lg.style.setProperty('--lg-arrow', `${Math.round(r.right - (b.left + b.width / 2) - 6)}px`);
-      });
-    }
-  }
 
   /** 月末结算期间按住顶栏旧数 */
   holdPills = false;
-  renderTop() {
-    const s = this.s!;
-    const top = clear($('#topbar'));
-    top.className = 'hud';
-    const me = s.factions[s.player];
-    const pol = polityOf(s, me.polity);
-    const cap = s.cities[me.capital];
-    const own = Object.values(s.cities).filter(c => c.controller === s.player);
-    const troops = own.reduce((n, c) => n + c.garrison, 0) + Object.values(s.armies).filter(a => a.faction === s.player).reduce((n, a) => n + a.troops, 0);
-    const lm = lunarOf(s.turn);
-    const pips = h('div', { class: 'pips' });
-    if (s.scenario === 'trial' && s.turnLimit) for (let i = 0; i < s.turnLimit; i++) pips.append(h('i', { class: i < s.turn ? 'on' : i === s.turn ? 'now' : '' }));
-    // 完整剧本不显示进度条：不一上来就告诉玩家最多能玩多久，只显示当下的年月
-    const unread = s.reports.filter(r => r.turn === s.turn - 1 && r.urgent && (!r.faction || r.faction === s.player)).length;
-    const ib = (id: string, icon: string, tip: string, onclick: () => void, extra?: { on?: boolean; badge?: number }) =>
-      h('button', { class: 'ibtn' + (extra?.on ? ' on' : ''), id, 'data-tip': tip, 'aria-label': tip, onclick: () => { click(); onclick(); } }, ic(icon), extra?.badge ? h('span', { class: 'badge' }, String(extra.badge)) : null);
-    const pill = (icon: string, val: string, label: string, tip: string, raw?: number) => {
-      const fmt = (v: number) => (icon === 'city' ? String(Math.round(v)) : wan(v));
-      const key = 'pill:' + icon;
-      const prev = this.lastPills[key];
-      // 月末结算时先按住旧数，等翻月与号令回报演完再滚到新数（见 endTurn）
-      if (this.holdPills && prev !== undefined) return h('div', { class: 'pill', 'data-tip': tip }, ic(icon), h('b', null, fmt(prev)), h('small', null, label));
-      const b = h('b', null, val);
-      const el = h('div', { class: 'pill', 'data-tip': tip }, ic(icon), b, h('small', null, label));
-      if (raw !== undefined && prev !== undefined && Math.round(prev) !== Math.round(raw)) {
-        const o = { v: prev }, up = raw > prev;
-        gsap.to(o, { v: raw, duration: isReduced() ? 0.01 : 1.2, ease: 'power2.out', onUpdate: () => { b.textContent = fmt(o.v); }, onComplete: () => { b.textContent = val; } });
-        gsap.fromTo(b, { color: up ? '#9fe08f' : '#ff9a8a', scale: 1.3 }, { color: '#f3e6c8', scale: 1, duration: 1.4 });
-        const d = raw - prev;
-        const tag = h('span', { class: 'pill-d ' + (up ? 'up' : 'down') }, (up ? '+' : '−') + fmt(Math.abs(d)));
-        el.append(tag);
-        gsap.fromTo(tag, { y: 6, opacity: 0 }, { y: -14, opacity: 1, duration: 0.4, ease: 'back.out(2)' });
-        gsap.to(tag, { opacity: 0, y: -24, delay: isReduced() ? 1 : 2.4, duration: 0.6, onComplete: () => tag.remove() });
-      }
-      if (raw !== undefined) this.lastPills[key] = raw;
-      return el;
-    };
-    const store = storeOf(s, s.player);
-    const spendAll = (f: 'grain' | 'silver') => own.reduce((n, c) => n + this.pendingSpend(c.id, f), 0);
-    top.append(
-      h('div', { class: 'emblem', 'data-tip': me.name, style: { background: `radial-gradient(circle at 35% 30%, ${shade(me.color, 0.25)}, ${shade(me.color, -0.45)})` } }, pol.mark || me.short),
-      h('div', { class: 'datebox' },
-        h('div', null, h('div', { class: 'era', id: 'date-label', title: dateLabel(pol, s.turn) }, `${eraYear(pol, s.turn)}${monthName(lm)}`), h('div', { class: 'yr' }, `${me.short} · 公元 ${lm.year}`), pips)),
-      h('div', { class: 'res' },
-        pill('silver', wan(store.silver - spendAll('silver')), '两', `${me.short}府库：所辖 ${store.cities} 城存银之和（各城钱粮分存，调拨须走粮道）· ${nodeName(me.capital)}存 ${wan(cap?.silver ?? 0)}`, store.silver - spendAll('silver')),
-        pill('grain', wan(store.grain - spendAll('grain')), '石', `${me.short}仓粮：所辖 ${store.cities} 城存粮之和 · ${nodeName(me.capital)}存 ${wan(cap?.grain ?? 0)}`, store.grain - spendAll('grain')),
-        pill('city', String(own.length), '城', `直辖城池 · ${this.unityLine()}`, own.length),
-        (() => { const b = orderBudget(s, s.player), used = ordersUsed(this.orders); const el = h('div', { class: 'pill orders-pill' + (used >= b.total ? ' full' : ''), id: 'pill-orders', 'data-tip': `本月政令 ${used} / ${b.total} 道（${b.factors.join('，')}）。调动军队不占政令；方针定下后逐月照行，不必每月重下。` }, ic('policy'), h('b', null, `${b.total - used}`), h('small', null, `/${b.total} 令`)); return el; })(),
-        pill('troops', wan(troops), '兵', '直辖兵力', troops),
-      ),
-      h('div', { class: 'spacer' }),
-      this.lensEl,
-      ib('btn-report', 'report', '军情（R）', () => this.toggleReport(), { badge: unread }),
-      ib('btn-transit', 'hourglass', '在途：运送、出使、行军', () => this.openTransit(), { badge: transitOf(s).length }),
-      ib('btn-diplomacy', 'envoy', '外交：结盟 · 借道 · 互市 · 离间', () => this.openDiplomacy()),
-      ib('btn-factions', 'factions', '天下', () => this.openFactions()),
-      ib('btn-chars', 'chars', '人物', () => this.openChars()),
-      ib('btn-menu', 'menu', '菜单', () => this.toggleMenu(), { on: !$('#menu').classList.contains('hidden') }),
-      h('button', { class: 'endturn' + (this.orders.length && !this.resolving ? ' ready' : '') + (this.hintStep === 2 ? ' beckon' : ''), id: 'btn-next', disabled: this.resolving || !!s.ended, onclick: () => void this.endTurn() },
-        ic(this.resolving ? 'hourglass' : 'next'), h('span', null, s.ended ? '本局结束' : this.resolving ? '行动中' : '结束本月'),
-        this.orders.length ? h('span', { class: 'badge' }, String(this.orders.length)) : null),
-    );
-  }
-
-  /** 菜单：存档、图例、战斗方式、声音、玩法、回到标题 */
-  toggleMenu(force?: boolean) {
-    const el = $('#menu');
-    let show = force ?? el.classList.contains('hidden');
-    if (show && this.forcedModal) show = false;   // 史事决断未答时，不许另开菜单把它盖掉
-    el.classList.toggle('hidden', !show);
-    if (show) {
-      const row = (id: string, icon: string, label: string, sub: string, onclick: () => void) => h('button', { class: 'mrow', id, onclick: () => { click(); onclick(); } }, ic(icon), h('div', null, h('b', null, label), h('small', null, sub)));
-      clear(el).append(
-        row('btn-save', 'save', '存档 · 读档', this.resolving ? '本月结算中，稍后再来' : '三个栏位，可导出文件', () => { this.toggleMenu(false); if (this.resolving) { this.toast('本月结算中，结算完再存读档', 'hourglass', 'alert'); return; } this.openSaves(false); }),
-        row('btn-legend', 'map', '图例', '色块、旗记、线路的意思', () => { this.toggleMenu(false); this.toggleLegend(); }),
-        row('btn-battle', this.autoBattle ? 'auto' : 'battle', this.autoBattle ? '战斗：部将自动' : '战斗：亲自指挥', '点此切换', () => { this.autoBattle = !this.autoBattle; this.toggleMenu(true); }),
-        row('btn-sound', isMuted() ? 'mute' : 'sound', isMuted() ? '声音：关' : '声音：开', '点此切换', () => { setMuted(!isMuted()); this.toggleMenu(true); }),
-        ...(['music', 'amb', 'sfx'] as const).map(k => h('div', { class: 'mvol' }, h('span', null, VOL_NAME[k]),
-          h('input', { type: 'range', id: 'vol-' + k, min: 0, max: 100, value: Math.round(getVolumes()[k] * 100), 'aria-label': VOL_NAME[k] + '音量',
-            oninput: (e: Event) => setVolume(k, +(e.target as HTMLInputElement).value / 100), onchange: () => { if (k === 'sfx') click(); } }))),
-        row('btn-motion', isReduced() ? 'hourglass' : 'play', isReduced() ? '演出：简化' : '演出：完整', reducedSystem ? '系统已设“减少动态效果”' : '简化：不震屏、不飞镜、翻月从速', () => { setReducedMotion(!isReduced()); this.toggleMenu(true); }),
-        row('btn-help', 'help', '玩法', '一分钟上手', () => { this.toggleMenu(false); this.openAbout(); }),
-        row('btn-title', 'exit', '回到标题', this.resolving ? '本月结算中，稍后再来' : '进度每月自动存档', () => { this.toggleMenu(false); if (this.resolving) { this.toast('本月结算中，结算完再回标题', 'hourglass', 'alert'); return; } this.confirmTitle(); }),
-      );
-      gsap.fromTo(el, { opacity: 0, y: -8, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.2, ease: 'power2.out' });
-      gsap.from('#menu .mrow', { opacity: 0, x: 12, duration: 0.2, stagger: 0.03 });
-    }
-    if (this.s) this.renderTop();
-  }
-
-  renderOrders() {
-    const box = clear($('#orders'));
-    if (!this.s || !this.orders.length) return;
-    box.append(h('span', { class: 'ord-label', 'data-tip': '所排之令都在月末结算时依次施行；结算之前随时可撤，撤去一道时，靠它才成立的命令会一并撤去。结算之后已成定局，不能再撤。' }, `本月命令 ${this.orders.length} · 月末施行`));
-    for (const o of this.orders) {
-      box.append(h('div', { class: 'order hud', title: describeOrder(this.s, o) }, ic(ORDER_ICON[o.kind]), h('span', null, describeOrder(this.s, o)),
-        h('button', { title: '撤销', onclick: () => this.removeOrder(o.id) }, ic('close'))));
-    }
-  }
-
-  updatePlanned() {
-    const s = this.s!;
-    const planned: { army: string; path: string[] }[] = [];
-    for (const o of this.orders) {
-      const ord = o.kind === 'army' || o.kind === 'command' ? o.order : null;
-      const id = o.kind === 'army' || o.kind === 'command' ? o.army : null;
-      if (!ord || !id || ord.kind === 'hold') continue;
-      const a = s.armies[id];
-      const { path } = marchRoute(s, a, ord.target);
-      if (path) planned.push({ army: id, path });
-    }
-    this.map.view.planned = planned;
-  }
 
   /* ================= 城池卡 ================= */
   selectNode(id: string) {
@@ -584,478 +190,10 @@ export class App {
     this.renderCity(id);
     if (this.hintStep === 0 && id === this.s!.factions[this.s!.player].capital) this.advanceHint(1);
   }
-  selectArmy(id: string) {
-    this.map.view.selectedArmy = id;
-    this.map.view.selected = this.s!.armies[id]?.location ?? null;
-    this.renderArmy(id);
-    this.showRing(id);
-    this.renderArmyBar();
-  }
   closePanel() { $('#panel').classList.add('hidden'); this.renderDock(null); this.map.view.selected = null; this.map.view.selectedArmy = null; this.hideRing(); this.renderArmyBar(); }
-
-  /* ================= 军队栏与军令环 ================= */
-  renderArmyBar() {
-    const bar = $('#armybar');
-    if (!this.s) { bar.classList.add('hidden'); return; }
-    const s = this.s;
-    clear(bar).classList.remove('hidden');
-    const mine = Object.values(s.armies).filter(a => a.faction === s.player);
-    const vas = Object.values(s.armies).filter(a => s.factions[a.faction]?.overlord === s.player);
-    const chip = (a: typeof mine[number]) => {
-      const pend = this.orders.find(o => (o.kind === 'army' || o.kind === 'command') && o.army === a.id);
-      const st = pend ? '已下令' : a.path.length ? `行军 · 余 ${Math.max(1, daysLeft(a))} 日` : a.order.kind === 'siege' ? (a.order.assault ? '攻城' : '围城') : '驻扎';
-      return h('button', { class: 'achip' + (this.map.view.selectedArmy === a.id ? ' on' : '') + (pend ? ' pend' : '') + (a.faction !== s.player ? ' vas' : ''), 'data-army': a.id, 'data-tip': `${a.name} · ${nodeName(a.location)}`,
-        onclick: () => { click(); this.selectArmy(a.id); this.map.flyTo(a.location, Math.max(this.map.cam.z, 2)); } },
-      face(s, a.commander, 34), h('div', { class: 'ac-t' }, h('b', null, a.name.replace(/本部$|部$/, '')), h('small', null, st)), h('span', { class: 'ac-n' }, wan(a.troops)));
-    };
-    bar.append(h('div', { class: 'ab-h' }, ic('army'), `我军 ${mine.length}`));
-    for (const a of mine) bar.append(chip(a));
-    if (vas.length) { bar.append(h('div', { class: 'ab-h' }, ic('urgent'), `诸镇 ${vas.length}`)); for (const a of vas) bar.append(chip(a)); }
-    if (!mine.length && !vas.length) bar.append(h('div', { class: 'ab-none' }, '尚无野战军：点一座城，用“出兵”从驻军编成新军'));
-  }
-  showRing(id: string) {
-    const s = this.s!, a = s.armies[id];
-    const ring = $('#ring');
-    if (!a || !this.isMineOrVassal(a.faction) || this.resolving) { this.hideRing(); return; }
-    const vassal = a.faction !== s.player;
-    const here = s.cities[a.location];
-    const B = (bid: string, icon: string, label: string, key: string, fn: () => void) => h('button', { class: 'rbtn', id: bid, 'data-tip': `${label}${key ? `（${key}）` : ''}`, onclick: (e: Event) => { e.stopPropagation(); click(); fn(); } }, ic(icon), h('span', null, label));
-    const btns: HTMLElement[] = [
-      B('ring-march', 'move', vassal ? '开赴' : '出征', 'M', () => this.targetCb ? this.endTarget() : this.beginTarget(id, `点选${a.name}要去的城或要截击的敌军`, n => this.issueMarch(id, n), foe => this.issueIntercept(id, foe))),
-      B('ring-hold', 'hold', '驻扎', 'H', () => vassal ? this.formCommand(id, { kind: 'hold' }) : this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'hold' } })),
-    ];
-    if (!vassal && a.progress === 0 && here && hostile(s, s.player, here.controller)) {
-      btns.push(B('ring-storm', 'storm', '攻城', '', () => this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'siege', target: a.location, assault: true } })));
-      btns.push(B('ring-block', 'blockade', '围困', '', () => this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'siege', target: a.location, assault: false } })));
-    } else if (!vassal && a.progress === 0 && here?.controller === s.player) btns.push(B('ring-reinforce', 'reinforce', '拨兵', '', () => this.formReinforce(id)));
-    if (vassal) btns.push(B('ring-reward', 'reward', '犒赏', '', () => this.formReward(a.faction)));
-    clear(ring).append(...btns);
-    const n = btns.length, R = 58;
-    btns.forEach((b, i) => { const ang = -Math.PI / 2 + (i - (n - 1) / 2) * 0.85; b.style.left = Math.cos(ang) * R + 'px'; b.style.top = Math.sin(ang) * R + 'px'; });
-    ring.classList.remove('hidden');
-    ring.dataset.army = id;
-    this.placeRing();
-    gsap.fromTo('#ring .rbtn', { scale: 0, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.25, stagger: 0.04, ease: 'back.out(2)' });
-  }
-  hideRing() { const r = $('#ring'); r.classList.add('hidden'); delete r.dataset.army; }
-  placeRing() {
-    const ring = $('#ring');
-    const id = ring.dataset.army;
-    if (!id || ring.classList.contains('hidden')) return;
-    if (this.map.view.targeting || !this.s?.armies[id]) { ring.style.opacity = '0'; ring.style.pointerEvents = 'none'; return; }
-    ring.style.opacity = ''; ring.style.pointerEvents = '';
-    const st = this.map.stacks.find(x => x.armies.includes(id));
-    if (!st) return;
-    ring.style.transform = `translate(${st.sx}px, ${st.sy}px)`;
-  }
-  refreshPanel() {
-    this.updatePlanned();
-    if ($('#panel').classList.contains('hidden')) return;
-    if (this.map.view.selectedArmy && this.s!.armies[this.map.view.selectedArmy]) this.renderArmy(this.map.view.selectedArmy);
-    else if (this.map.view.selected) this.renderCity(this.map.view.selected);
-  }
-
-  panelShell(color: string, title: string, sub: string, bigIcon: string, titleId: string): HTMLElement {
-    const panel = clear($('#panel'));
-    const wasHidden = panel.classList.contains('hidden');
-    requestAnimationFrame(() => {
-      if (wasHidden) { paper(); gsap.fromTo('#panel', { x: 50, opacity: 0 }, { x: 0, opacity: 1, duration: 0.35, ease: 'power3.out' }); }
-      // 同一帧里重画两次时，两段入场动画会叠在一起：用 fromTo 写明终值，免得停在半透明
-      gsap.fromTo('#panel .banner h2', { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: 0.3, ease: 'power2.out', clearProps: 'opacity,transform' });
-      gsap.fromTo('#panel .tile, #panel .act, #panel .unit, #panel .row', { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.25, stagger: 0.012, ease: 'power2.out', clearProps: 'opacity,transform' });
-    });
-    panel.className = 'hud';
-    panel.append(h('div', { class: 'banner', style: { background: `linear-gradient(135deg, ${color}, ${shade(color, -0.5)})` } },
-      bigIcon ? ic(bigIcon, 'ic bigicon') : null,
-      h('button', { class: 'close', title: '关闭（Esc）', onclick: () => this.closePanel() }, ic('close')),
-      h('h2', { id: titleId }, title), h('div', { class: 'sub' }, sub)));
-    return panel;
-  }
 
   /** 面板数字上次显示的值：再显示时从旧值滚到新值，看得出变化的过程 */
   lastNums: Record<string, number> = {};
-  /** 围城威慑：兵力之比与它带来的效果（民心、逃散、劝降、开战士气、未战先降） */
-  aweRow(node: string, known: boolean): HTMLElement {
-    const aw = siegeAwe(this.s!, node);
-    const chips: HTMLElement[] = [];
-    const chip = (icon: string, t: string) => chips.push(h('span', { class: 'aw-chip' }, ic(icon), t));
-    if (aw.minxin) chip('minxin', `民心 −${aw.minxin}/月`);
-    if (aw.desert) chip('troops', `守军逃散 ${Math.round(aw.desert * 100)}%/月`);
-    if (aw.persuade) chip('persuade', `劝降 +${Math.round(aw.persuade * 100)}%`);
-    if (aw.morale) chip('morale', `开战守军士气 −${aw.morale}`);
-    if (aw.early) chip('persuade', `未战先降之机 ${Math.round(aw.early * 100)}%/月`);
-    return h('div', { class: 'awe', id: 'siege-awe' },
-      // 敌军围我：敌兵只知约数，比值也只写约数
-      h('b', null, known ? `城外对城内兵力约 ${siegeRatioText(aw.ratio, !this.isMineOrVassal(this.s!.sieges[node]?.attacker ?? ''))}` : '兵力之比不详'),
-      known ? (aw.ratio >= 1.5 || aw.persuade ? h('span', { class: 'aw-chips' }, ...chips) : h('small', null, '城外兵力不足以震慑守军（多过守军一倍半起渐显）')) : null);
-  }
-  tile(icon: string, k: string, v: string, opts: { id?: string; d?: number; meter?: number; unit?: string; raw?: number; key?: string; fmt?: (n: number) => string } = {}): HTMLElement {
-    const num = h('span', { class: 'num' }, v);
-    const mt = opts.meter !== undefined ? meter(opts.meter, mcol(opts.meter)) : null;
-    if (opts.raw !== undefined && opts.key) {
-      const prev = this.lastNums[opts.key], raw = opts.raw, fmt = opts.fmt ?? wan;
-      this.lastNums[opts.key] = raw;
-      if (prev !== undefined && Math.abs(prev - raw) >= 0.5) {
-        const o = { v: prev };
-        num.textContent = fmt(prev);
-        gsap.to(o, { v: raw, duration: isReduced() ? 0.01 : 1.1, ease: 'power2.out', onUpdate: () => { num.textContent = fmt(o.v); }, onComplete: () => { num.textContent = v; } });
-        gsap.fromTo(num, { color: raw > prev ? '#9fe08f' : '#ff9a8a' }, { color: '', duration: 1.6, ease: 'power1.in', clearProps: 'color' });
-        if (mt && opts.meter !== undefined) { const bar = mt.querySelector('i') as HTMLElement | null; if (bar) gsap.fromTo(bar, { width: Math.max(0, Math.min(100, prev)) + '%' }, { width: Math.max(0, Math.min(100, opts.meter)) + '%', duration: isReduced() ? 0.01 : 1.1, ease: 'power2.out' }); }
-      }
-    }
-    return h('div', { class: 'tile' },
-      h('div', { class: 'k' }, ic(icon), k),
-      h('div', { class: 'v', id: opts.id }, num, opts.unit ? h('small', null, ' ' + opts.unit) : null),
-      mt,
-      opts.d ? h('div', { class: 'd ' + (opts.d > 0 ? 'up' : 'down') }, (opts.d > 0 ? '▲ ' : '▼ ') + signed(Math.abs(opts.d))) : null);
-  }
-
-  renderCity(id: string) {
-    const s = this.s!;
-    const c = s.cities[id], n = NODE[id];
-    const ctrl = s.factions[c.controller];
-    const pol = POLITIES[ctrl.polity];
-    const known = this.known(id);
-    const mine = c.controller === s.player;
-    const vassal = !mine && ctrl.overlord === s.player;
-    const panel = this.panelShell(ctrl.color, n.name, n.title ?? '', '', 'city-name');
-    const banner = panel.querySelector('.banner')!;
-    banner.classList.add('city-banner');
-    // 城名旁一枚朱印标出据点类别（原先右上角的淡色大图标），点开有说明
-    const KIND: Record<string, [string, string]> = { city: ['城', '府州县城：赋税田粮为主'], port: ['港', '港口：有海贸，可编练水师、走海路'], pass: ['关', '关隘：易守难攻，扼守要道'], ferry: ['渡', '渡口：扼守江河渡口'], region: ['区', '粗略的大区'], outland: ['外', '域外'] };
-    const [kch, ktip] = KIND[n.kind] ?? KIND.city;
-    banner.querySelector('h2')!.append(h('span', { class: 'kind-seal', id: 'city-kind', 'data-tip': ktip }, kch));
-    const gov = c.governor ? s.chars[c.governor] : undefined;
-    banner.append(h('div', { class: 'tags' },
-      h('span', { class: 'tag', id: 'city-controller', title: '实际控制者' }, ic('city'), ctrl.name),
-      h('span', { class: 'tag', id: 'city-polity', title: '所奉政权' }, ic('factions'), pol.mark ? `奉${pol.name}` : '无所奉'),
-      vassal ? h('span', { class: 'tag', title: '下属对朝廷的服从' }, ic('morale'), `服从 ${ctrl.loyalty}`) : null));
-    // 主官／守将：有主官画主官；无主官画驻军主将；都没有则是不具名的地方官或守将（不编造人名）
-    {
-      const govOk = gov && gov.status === 'active' && gov.faction === c.controller ? gov : undefined;
-      const army = Object.values(s.armies).filter(a => a.location === id && a.faction === c.controller && a.progress === 0).sort((x, y) => y.troops - x.troops)[0];
-      const cmdr = !govOk && army ? s.chars[army.commander] : undefined;
-      const person = govOk ?? (cmdr && cmdr.status === 'active' ? cmdr : undefined);
-      const mil = n.kind === 'pass' || n.kind === 'ferry';
-      const anonTitle = ctrl.id === 'local' ? (mil ? '土豪守将' : '地方士绅') : mil ? '守将' : n.kind === 'port' ? '守备' : NODE[id]?.major ? '知府' : '知县';
-      const who = person ?? ({ id: 'anon:' + id, name: '佚名', faction: c.controller, title: anonTitle, ab: { tong: mil ? 60 : 35, zheng: mil ? 30 : 55, mou: 40, wai: 40, wang: 40 }, att: { loyalty: 50, surrender: 50, hawk: 0 }, attLog: [], location: id, status: 'active', bio: '' } as Character);
-      const role = govOk ? '主官' : person ? '驻军主将' : '地方' + (mil ? '守将' : '主官');
-      // 主官放在右上角：头像、职分、姓名
-      const ge = govEffects(s, c);
-      const effTip = govOk ? `吏治趋向 ${Math.min(95, ge.orderTarget!)}、民心趋向 ${Math.min(95, ge.minxinTarget!)}（每月一点）${ge.wallRepair ? `，每月修城 +${ge.wallRepair}` : ''}；赋税 ${ge.silverMul >= 1 ? '+' : '−'}${Math.abs(Math.round((ge.silverMul - 1) * 100))}%、田粮 ${ge.grainMul >= 1 ? '+' : '−'}${Math.abs(Math.round((ge.grainMul - 1) * 100))}%${traitsOf(govOk).length ? '；长于' + traitsOf(govOk).map(t => TRAITS[t].name).join('、') : ''}` : '';
-      banner.append(h('div', { class: 'gov-top' + (person ? ' named' : ''), id: 'city-gov', onclick: person ? () => this.openChar(person.id) : undefined, 'data-tip': person ? `${who.name} · ${who.title}${effTip ? ' · ' + effTip : ''} · 点看人物档案` : '此城未委任主官：赋税田粮按平庸之才计，吏治民心无人整饬。可“任命”或“招贤”' },
-        h('img', { src: portrait(who, ctrl.color, ctrl.polity), alt: who.name }),
-        h('small', null, role), h('b', null, person ? who.name : '佚名')));
-    }
-    panel.classList.remove('hidden');
-    // 围城
-    const sg = s.sieges[id];
-    if (sg) {
-      const att = sg.armies.map(a => s.armies[a]).filter(Boolean);
-      const total = att.reduce((m, a) => m + a.troops, 0);
-      const months = Math.max(0, Math.floor(c.grain / Math.max(1, upkeepOf(s, c).grain)));
-      panel.append(h('div', { class: 'alert', id: 'siege-box' },
-        h('div', { class: 'head' }, ic('siege'), `被围 · 第 ${sg.months} 月`),
-        h('div', { class: 'vs' },
-          h('div', { class: 'side' }, h('b', null, this.isMineOrVassal(sg.attacker) ? wan(total) : roughTroops(total)), h('small', null, `城外 ${s.factions[sg.attacker].short} · ${att.map(a => charName(s, a.commander)).join('、')}`)),
-          h('div', { class: 'x' }, '围'),
-          h('div', { class: 'side' }, h('b', null, known ? wan(c.garrison) : roughTroops(c.garrison)), h('small', null, known ? `城内守军 · 粮够 ${months} 月` : '城内守军'))),
-        this.aweRow(id, known || this.isMineOrVassal(sg.attacker)),
-      ));
-    }
-    const here = Object.values(s.armies).filter(a => a.location === id && a.progress === 0);
-    if (known) {
-      const tabs = h('div', { class: 'tabs' });
-      const tb = (k: 'main' | 'ledger' | 'army', icon: string, label: string) => h('button', { class: 'tab' + (this.cityTab === k ? ' on' : ''), id: 'tab-' + k, onclick: () => { this.cityTab = k; this.renderCity(id); } }, ic(icon), label);
-      tabs.append(tb('main', 'city', '概况'), tb('ledger', 'why', '钱粮来由'), tb('army', 'army', `军队 ${here.length}`));
-      panel.append(tabs);
-    } else this.cityTab = 'main';
-    const last = s.turn - 1;
-    const delta = (f: LedgerEntry['field']) => s.ledger.filter(e => e.turn === last && e.node === id && e.field === f).reduce((m, e) => m + e.delta, 0);
-    const sec = h('div', { class: 'sec' });
-    panel.append(sec);
-    if (this.cityTab === 'main') {
-      // 看板：三项家底（兵、粮、银，含每月进出）→ 三枚城况轮盘（城防、民心、吏治）→ 三条经营刻度（农、商、文）→ 方针与市价徽记
-      // 按已排命令执行之后的局面预估；与不下令时不同则一并写出
-      const ps = this.proj(), pc = ps.cities[id];
-      const fc = known ? cityForecast(ps, pc) : null;
-      const fc0 = known && this.orders.length ? cityForecast(s, c) : null;
-      const gNet = fc ? fc.grain.total : 0, sNet = fc ? fc.silver.total : 0;
-      // 所奉朝廷或盟友之城：写明为什么不能下政令
-      if (!mine && !vassal && friendly(s, s.player, c.controller)) {
-        const lord = s.factions[s.player].overlord === c.controller || topOf(s, s.player) === topOf(s, c.controller);
-        const myHere = here.filter(a => a.faction === s.player).length;
-        sec.append(h('div', { class: 'cnote', id: 'city-note' }, ic(lord ? 'crown' : 'envoy'),
-          h('span', null, `此城属${ctrl.name}${lord ? '（你所奉的朝廷一方）' : '（友方）'}，方针、募兵等政令由其自定，你不能代下。${myHere ? `你有 ${myHere} 支军队驻在这里，可照常调动，也可以此城为粮台。` : ''}`)));
-      }
-      sec.append(h('div', { class: 'cres' },
-        this.resCounter('troops', '驻军', known ? wan(c.garrison) : roughTroops(c.garrison), known ? delta('garrison') : 0, '上月', { id: 'city-garrison', ...(known ? { raw: c.garrison, key: id + ':garrison' } : {}) }),
-        this.resCounter('grain', '仓粮', known ? wan(c.grain - this.pendingSpend(id, 'grain')) : '不详', gNet, '每月', { id: 'city-grain', ...(known ? { raw: c.grain - this.pendingSpend(id, 'grain'), key: id + ':grain', open: () => { this.cityFc = this.cityFc === 'grain' ? null : 'grain'; this.renderCity(id); }, on: this.cityFc === 'grain' } : {}) }),
-        this.resCounter('silver', '府库', known ? wan(c.silver - this.pendingSpend(id, 'silver')) : '不详', sNet, '每月', { id: 'city-silver', ...(known ? { raw: c.silver - this.pendingSpend(id, 'silver'), key: id + ':silver', open: () => { this.cityFc = this.cityFc === 'silver' ? null : 'silver'; this.renderCity(id); }, on: this.cityFc === 'silver' } : {}) })));
-      if (fc && this.cityFc) {
-        const which = this.cityFc, f = fc[which], stock = which === 'grain' ? pc.grain : pc.silver, unit = which === 'grain' ? '石' : '两';
-
-        const base = fc0 ? fc0[which].total : f.total;
-        const ol = yearOutlook(ps, pc);
-        const short = which === 'grain' ? ol.shortGrain : ol.shortSilver, low = which === 'grain' ? ol.minGrain : ol.minSilver;
-        const KIND_IC: Record<string, string> = { income: which === 'grain' ? 'agri' : 'commerce', garrison: 'troops', army: 'army', policy: 'policy', remit: 'transfer', siege: 'siege' };
-        sec.append(h('div', { class: 'cfc', id: 'city-forecast' },
-          h('div', { class: 'cfc-h' }, ic(which), h('b', null, `本月预计 · ${which === 'grain' ? '仓粮' : '府库'}`), h('span', { class: f.total >= 0 ? 'up' : 'down' }, `${f.total >= 0 ? '+' : '−'}${fmt(Math.abs(f.total))} ${unit}`)),
-          f.unmet > 0 ? h('div', { class: 'cfc-q' }, ic('urgent'), `到发放时预计缺${which === 'grain' ? '粮' : '饷'} ${fmt(f.unmet)} ${unit}`) : null,
-          fc.auto ? h('div', { class: 'cfc-q', id: 'city-auto-market' }, ic('grain'),
-            [fc.emergency && `发粮前急籴 ${fmt(fc.emergency.grain)} 石，费银 ${fmt(-fc.emergency.silver)} 两`,
-             fc.market && `月底${fc.market.grain > 0 ? '市籴' : '市粜'} ${fmt(Math.abs(fc.market.grain))} 石，${fc.market.silver >= 0 ? '得银' : '费银'} ${fmt(Math.abs(fc.market.silver))} 两`].filter(Boolean).join('。')) : null,
-          base !== f.total ? h('div', { class: 'cfc-q' }, ic('appoint'), `按已排命令：本月由 ${base >= 0 ? '+' : '−'}${fmt(Math.abs(base))} 变为 ${f.total >= 0 ? '+' : '−'}${fmt(Math.abs(f.total))}`) : null,
-          ...[...f.items].sort((a, b) => b.v - a.v).map(i => h('div', { class: 'cfc-r ' + (i.v >= 0 ? 'up' : 'down') }, ic(KIND_IC[i.kind] ?? 'info'), h('span', null, i.label), h('b', null, `${i.v >= 0 ? '+' : '−'}${wan(Math.abs(i.v))}`))),
-          h('div', { class: 'cfc-f' },
-            h('span', null, ic('calendar'), `本月结算后预计余 ${fmt(stock + f.total)} ${unit}`),
-            h('span', { class: short ? 'warn' : '' }, ic('calendar'), short ? `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：第 ${short} 个月供给不足，须外援或减兵` : `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：最低约 ${fmt(low)} ${unit}，预计能按时支给`),
-            h('small', null, '按现有部署、城权和方针逐月推算，含在途运输及市面粜籴。后续军令、战事和事件会改变收支。'))));
-      }
-      sec.append(h('div', { class: 'crings' },
-        this.ring('wall', '城防', c.wall, String(Math.round(c.wall))),
-        this.ring('minxin', '民心', known ? c.minxin : -1, known ? String(Math.round(c.minxin)) : c.minxin > 60 ? '稳' : c.minxin > 40 ? '浮' : '散'),
-        this.ring('order', '吏治', known ? c.order : -1, known ? String(Math.round(c.order)) : '?')));
-      if (known) {
-        const pips = (key: DevKey, k: string) => { const v = c[key], top = reached(c, key);
-          return h('div', { class: 'cpip' + (top ? ' top' : ''), id: 'city-dev-' + key, 'data-tip': devTip(s, c, key) }, ic(key), h('span', { class: 'k' }, k),
-            h('div', { class: 'pips' }, ...Array.from({ length: 10 }, (_, i) => h('i', { class: (v >= (i + 1) * 10 ? 'on' : v > i * 10 ? 'half' : '') + (i === 6 ? ' ms' : '') }))), h('b', null, String(Math.round(v))),
-            top ? h('em', { class: 'ms-tag' }, MILESTONE_NAME[key]) : null); };
-        sec.append(h('div', { class: 'cpips' }, pips('agri', '农'), pips('commerce', '商'), pips('edu', '文')));
-        const pol = ((this.orders.find(o => o.kind === 'policy' && o.node === id) as any)?.policy ?? c.policy) as Policy;
-        sec.append(h('div', { class: 'cchips' },
-          h('span', { class: 'cseal', 'data-tip': POLICY_HINT[pol] }, ic(POLICY_ICON[pol]), h('small', null, '方针'), h('b', null, POLICY_NAME[pol])),
-          h('span', { class: 'cchip', id: 'city-pop', 'data-tip': popTip(s, c) }, ic('pop'), h('b', null, String(Math.round(c.pop))), h('small', null, '万口')),
-          h('span', { class: 'cchip', id: 'city-price', 'data-tip': `粮价随地区、季节、战事与本城存粮浮动；粮贱时籴、粮贵时粜。市面每月可容 ${wan(marketCap(s, c))} 石` }, ic('commerce'), h('b', null, grainPrice(s, c).toFixed(2)), h('small', null, '两/石')),
-          c.trade ? h('span', { class: 'cchip' }, ic('port'), h('b', null, `×${c.trade}`), h('small', null, '海贸')) : null));
-      } else {
-        sec.append(h('div', { class: 'cfog' }, ic('info'), '非我方之城 · 钱粮虚实难知'));
-        if (hostile(s, s.player, c.controller)) {
-          // 取此城可得：按其户口与农商粗估（虚实难知，只取约数）
-          const inc = monthlyIncome(s, c);
-          const r = (n: number, k: number) => Math.round(n / k) * k;
-          sec.append(h('div', { class: 'cprize', id: 'city-prize' },
-            h('div', { class: 'sec-title' }, ic('storm'), '取此城可得（约数）'),
-            h('div', { class: 'costs' },
-              h('span', { class: 'cost good' }, ic('pop'), `户口约 ${r(c.pop, 5) || 1} 万`),
-              h('span', { class: 'cost good' }, ic('silver'), `每月赋税约 ${wan(r(inc.silver + inc.trade, 500))} 两`),
-              h('span', { class: 'cost good' }, ic('grain'), `每月田粮约 ${wan(r(inc.grain, 500))} 石`),
-              h('span', { class: 'cost' }, ic('silver'), '府库仓粮所存，入城即得')),
-            h('div', { class: 'note' }, '攻破后，得城一方参战余兵最多的一军分兵驻守，按该军的“降卒”军略处置残卒。城中民心 −15、城防 −10。守将献城则守军随城归附，民心 −5。敌若弃城，会带走守军与半数府库；若已焦土，则只得空城。')));
-        }
-      }
-      if (here.length) {
-        sec.append(h('div', { class: 'sec-title' }, ic('army'), `城下军队 ${here.length}`));
-        for (const a of here.slice(0, 4)) sec.append(this.unitRow(a.id));
-      }
-      if (c.uncertain) sec.append(h('div', { class: 'note' }, '考据 · ', c.uncertain));
-    } else if (this.cityTab === 'ledger') {
-      sec.append(this.ledgerView(id, last));
-    } else {
-      sec.append(h('div', { class: 'sec-title' }, ic('army'), '城下军队'));
-      if (!here.length) sec.append(h('div', { class: 'note' }, '无'));
-      for (const a of here) sec.append(this.unitRow(a.id));
-    }
-    this.renderDock(id);
-  }
-
-  /** 政令台：选中城池时浮在地图下方，与右侧看板分开。按 1—7 也可下令 */
-  renderDock(id: string | null) {
-    const dock = $('#cmddock');
-    clear(dock);
-    const s = this.s;
-    if (!s || !id || !s.cities[id] || this.resolving || s.ended) { dock.classList.add('hidden'); return; }
-    const c = s.cities[id];
-    const ctrl = s.factions[c.controller];
-    const mine = c.controller === s.player, vassal = !mine && ctrl.overlord === s.player;
-    const has = (k: Order['kind']) => this.orders.some(o => o.kind === k && ((o as any).node === id || (o as any).from === id));
-    type Cmd = { id: string; icon: string; label: string; tip: string; fn: () => void; done?: boolean; primary?: boolean; free?: boolean };
-    const cmds: Cmd[] = [];
-    if (mine) cmds.push(
-      { id: 'act-policy', icon: 'policy', label: '方针', tip: '定下本城逐月照行的方针', fn: () => this.formPolicy(id), done: has('policy') },
-      { id: 'act-recruit', icon: 'recruit', label: '募兵', tip: `本月最多再募 ${wan(recruitLeft(s, id))} 人`, fn: () => this.formRecruit(id), done: has('recruit') },
-      { id: 'act-disband', icon: 'troops', label: '裁兵', tip: '裁撤驻军，省口粮饷银（每人遣散银半两，给不足则散兵为盗）', fn: () => this.formDisband(id), done: this.orders.some(o => o.kind === 'disband' && o.node === id && !o.army) },
-      { id: 'act-raise', icon: 'army', label: '出兵', tip: '抽驻军编成一军，择将统领', fn: () => this.formRaise(id), done: this.orders.some(o => o.kind === 'raise' && o.node === id), primary: c.garrison >= 3000 },
-      { id: 'act-transfer', icon: 'transfer', label: '调拨', tip: '把钱粮运往别城', fn: () => this.formTransfer(id), done: has('transfer') },
-      { id: 'act-evacuate', icon: 'exit', label: s.sieges[id] ? '突围' : '撤离', tip: s.sieges[id] ? '弃城突围：守军七成、府库一半退往本方另一城' : '弃此城而走：兵、银、粮（可连百姓）退往本方另一城，可焦土', fn: () => this.formEvacuate(id), done: has('evacuate') },
-      { id: 'act-trade', icon: 'grain', label: '粜籴', tip: '买粮卖粮', fn: () => this.formTrade(id), done: has('trade') },
-      { id: 'act-loan', icon: 'silver', label: '劝饷', tip: '向绅商劝捐银两（伤民心）', fn: () => this.formLoan(id), done: has('loan') },
-      { id: 'act-appoint', icon: 'appoint', label: '任命', tip: '派人主政此城', fn: () => this.formAppoint(id), done: has('appoint') },
-      { id: 'act-seek', icon: 'chars', label: '招贤', tip: `花 ${SEEK_SILVER} 两延请本地人物；本城无主官则暂署`, fn: () => this.formSeek(id), done: has('seek'), primary: !governorOf(s, c) });
-    else if (vassal) cmds.push(
-      { id: 'act-reward', icon: 'reward', label: '犒赏', tip: `犒赏${ctrl.short}部，提高服从`, fn: () => this.formReward(c.controller) },
-      { id: 'act-supply', icon: 'transfer', label: '拨粮', tip: '从治所拨钱粮给此城', fn: () => this.formTransfer(s.factions[s.player].capital, id) });
-    else if (!friendly(s, s.player, c.controller)) {
-      // 城下我军：一键合兵攻城或围困（各军各下一道攻城令，同月同城即合成一战）
-      const gate = Object.values(s.armies).filter(a => a.faction === s.player && a.location === id && a.progress === 0);
-      if (gate.length && hostile(s, s.player, c.controller)) {
-        const n = gate.reduce((m, a) => m + a.troops, 0);
-        const set = (assault: boolean) => { for (const a of gate) this.addOrder({ id: this.newOrderId(), kind: 'army', army: a.id, order: { kind: 'siege', target: id, assault } }); this.refreshPanel(); };
-        const sieging = (assault: boolean) => gate.every(a => this.orders.some(o => o.kind === 'army' && o.army === a.id && o.order.kind === 'siege' && o.order.assault === assault));
-        const vas = Object.values(s.armies).filter(a => a.location === id && a.progress === 0 && s.factions[a.faction]?.overlord === s.player).length;
-        const who = gate.length > 1 ? `${gate.length} 支合兵 ${wan(n)}` : `${gate[0].name} ${wan(n)}`;
-        cmds.push(
-          { id: 'act-storm', icon: 'storm', label: gate.length > 1 ? '合兵攻城' : '攻城', tip: `${who}，本月一齐攻城（合成一战）。也可在各军面板分别下令：攻者入战，围者留在城外不折损、照样震慑守军${vas ? `；城下另有下属 ${vas} 支，须另行号令` : ''}`, fn: () => set(true), done: sieging(true), primary: true, free: true },
-          { id: 'act-blockade', icon: 'blockade', label: gate.length > 1 ? '合兵围困' : '围困', tip: `${who}，围而不攻：断其粮道，以兵势威慑——兵力越压倒，守军逃散越多、越可能未战先降`, fn: () => set(false), done: sieging(false), free: true });
-      }
-      cmds.push({ id: 'act-persuade', icon: 'persuade', label: '劝降', tip: '遣使入城说降守将', fn: () => this.formPersuade(id), done: s.missions.some(m => (m.order as any).node === id) || this.orders.some(o => o.kind === 'persuade' && o.node === id), primary: !cmds.length });
-    }
-    if (!cmds.length) { dock.classList.add('hidden'); return; }
-    const bud = orderBudget(s, s.player), used = ordersUsed(this.orders);
-    dock.classList.remove('hidden');
-    dock.append(h('div', { class: 'dk-seal', style: { '--fc': ctrl.color } as any },
-      h('b', null, NODE[id].name), h('small', null, mine ? '政令' : vassal ? '下属' : '交涉'),
-      h('div', { class: 'dk-pips', 'data-tip': `本月政令 ${used}/${bud.total}` }, ...Array.from({ length: bud.total }, (_, i) => h('i', { class: i < used ? 'used' : '' })))));
-    const row = h('div', { class: 'dk-row' });
-    // 政令用尽：要占政令的按钮变暗、标“令尽”，点了只提醒，不再打开选择窗（已下过的可改，调兵不占政令）
-    const full = used >= bud.total;
-    cmds.forEach((m, i) => { const spent = full && !m.done && !m.free; row.append(h('button', { class: 'dk-btn' + (m.done ? ' done' : '') + (m.primary && !spent ? ' primary' : '') + (spent ? ' spent' : ''), id: m.id, 'data-tip': spent ? `本月政令已用尽（${used}/${bud.total}）· ${m.tip}` : m.tip, 'data-key': String(i + 1), onclick: () => { if (spent) { this.warnBudget(); return; } click(); m.fn(); } },
-      h('span', { class: 'dk-medal' }, ic(m.icon), m.done ? h('span', { class: 'dk-ok' }, ic('ok')) : spent ? h('span', { class: 'dk-spent' }, '令尽') : null), h('b', null, m.label), h('kbd', null, String(i + 1)))); });
-    dock.append(row);
-    if (!isReduced() && dock.dataset.city !== id) gsap.fromTo(row.children, { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, stagger: 0.03, ease: 'back.out(1.7)' });
-    dock.dataset.city = id;
-  }
-
-  /** 家底计数：大徽章、大数字、每月进出 */
-  resCounter(icon: string, k: string, v: string, d: number, dl: string, opts: { id?: string; raw?: number; key?: string; open?: () => void; on?: boolean }): HTMLElement {
-    const el = this.tile(icon, k, v, { id: opts.id, raw: opts.raw, key: opts.key });
-    const num = el.querySelector('.num')!;
-    return h(opts.open ? 'button' : 'div', { class: 'rc' + (opts.open ? ' open' : '') + (opts.on ? ' on' : ''), onclick: opts.open ? () => { click(); opts.open!(); } : undefined, 'data-tip': opts.open ? '点开看本月逐项预估' : undefined },
-      h('span', { class: 'rc-medal' }, ic(icon)),
-      h('div', { class: 'rc-v', id: opts.id }, num),
-      h('small', { class: 'rc-k' }, k),
-      d ? h('span', { class: 'rc-d ' + (d > 0 ? 'up' : 'down') }, `${d > 0 ? '▲' : '▼'}${wan(Math.abs(d))}`, h('i', null, dl)) : h('span', { class: 'rc-d flat' }, '—'));
-  }
-
-  /** 城况轮盘：圆环表数值，中间是图标 */
-  ring(icon: string, k: string, v: number, label: string): HTMLElement {
-    const pct = Math.max(0, Math.min(100, v));
-    const col = v < 0 ? 'var(--faint)' : mcol(v);
-    return h('div', { class: 'cring', 'data-tip': `${k} ${label}` },
-      h('div', { class: 'cr-disc', style: { background: `conic-gradient(${col} ${v < 0 ? 0 : pct * 3.6}deg, rgba(255,255,255,0.08) 0)` } }, h('div', { class: 'cr-in' }, ic(icon))),
-      h('b', null, label), h('small', null, k));
-  }
-
-  ledgerView(id: string, turn: number): HTMLElement {
-    const s = this.s!;
-    const box = h('div', { class: 'rows', id: 'ledger', style: { marginTop: '10px' } });
-    const entries = s.ledger.filter(e => e.turn === turn && e.node === id);
-    if (!entries.length) { box.append(h('div', { class: 'note' }, '结束本月后，这里逐项列出每一笔变化。')); return box; }
-    box.append(h('div', { class: 'note' }, `${shortDate(turn)} · 红框 = 你的命令`));
-    for (const f of ['grain', 'silver', 'garrison', 'minxin', 'wall', 'pop'] as const) {
-      const list = entries.filter(e => e.field === f);
-      if (!list.length) continue;
-      const net = list.reduce((m, e) => m + e.delta, 0);
-      box.append(h('div', { class: 'row head' }, ic(FIELD_ICON[f]), h('span', { class: 't' }, FIELD_NAME[f]), h('b', { class: net >= 0 ? 'up' : 'down' }, signed(net))));
-      const merged = new Map<string, { delta: number; e: LedgerEntry; n: number }>();
-      for (const e of list) {
-        // 各城起运、解饷合并为一行
-        const grouped = e.src.kind === 'remit' && e.delta > 0;
-        const k = grouped ? 'remit-in' : e.text + '|' + (e.src.ref ?? '');
-        const m = merged.get(k);
-        if (m) { m.delta += e.delta; m.n++; } else merged.set(k, { delta: e.delta, e: grouped ? { ...e, text: '各城起运、解饷' } : e, n: 1 });
-      }
-      for (const { delta, e, n } of [...merged.values()].sort((a, b) => a.delta - b.delta)) {
-        const isOrder = e.src.kind === 'order';
-        if (n > 1) e.text = `${e.text}（${n} 城）`;
-        box.append(h('div', { class: 'row' + (isOrder ? ' mine' : ''), title: e.text }, ic(isOrder ? 'appoint' : e.src.kind === 'event' ? 'event' : e.src.kind === 'battle' || e.src.kind === 'siege' ? 'war' : delta >= 0 ? 'agri' : 'troops'),
-          h('span', { class: 't' }, isOrder ? `${e.text} · 你的命令` : e.text), h('b', { class: delta >= 0 ? 'up' : 'down' }, signed(delta))));
-      }
-    }
-    const orders = s.ledger.filter(e => e.node === id && e.src.kind === 'order' && e.turn < turn && e.turn >= turn - 6);
-    if (orders.length) {
-      box.append(h('div', { class: 'row head' }, ic('hourglass'), h('span', { class: 't' }, '此前的命令'), h('b', null, '')));
-      const seen = new Set<string>();
-      for (const e of orders.reverse()) { const k = e.src.ref + e.text; if (seen.has(k)) continue; seen.add(k); box.append(h('div', { class: 'row mine' }, ic('appoint'), h('span', { class: 't' }, `${shortDate(e.turn)} ${e.text} · 你的命令`), h('b', null, `${FIELD_NAME[e.field]} ${signed(e.delta)}`))); }
-    }
-    return box;
-  }
-
-  unitRow(id: string): HTMLElement {
-    const s = this.s!;
-    const a = s.armies[id];
-    const f = s.factions[a.faction];
-    const mine = this.isMineOrVassal(a.faction);
-    return h('div', { class: 'unit', 'data-army': id, onclick: () => this.selectArmy(id) },
-      face(s, a.commander, 36, 'face round'),
-      // 他方之军只见其在、不见其令（与军队详情同一可见范围）
-      h('div', { class: 'nm' }, h('b', null, a.name), h('small', null, `${f.short} · ${mine || friendly(s, a.faction, s.player) ? armyOrderText(a.order) : a.progress > 0 ? '行军中' : '驻扎'}`)),
-      h('span', { class: 'chipnum' }, mine ? wan(a.troops) : roughTroops(a.troops)));
-  }
-
-  /* ================= 军队卡 ================= */
-  renderArmy(id: string) {
-    const s = this.s!;
-    const a = s.armies[id];
-    if (!a) { this.closePanel(); return; }
-    const f = s.factions[a.faction];
-    const cmd = s.chars[a.commander];
-    const mine = a.faction === s.player;
-    const vassal = f.overlord === s.player;
-    const visible = mine || vassal || friendly(s, s.player, a.faction);
-    this.renderDock(null);
-    const panel = this.panelShell(f.color, a.name, f.name, cmd ? '' : 'army', 'army-name');
-    // 主将放在右上角：头像、职分、姓名（与城池面板的主官同式）
-    if (cmd) panel.querySelector('.banner')!.classList.add('city-banner');
-    if (cmd) panel.querySelector('.banner')!.append(h('div', { class: 'gov-top named', id: 'army-cmd', onclick: () => this.openChar(cmd.id), 'data-tip': `${cmd.name} · ${cmd.title} · 统 ${cmd.ab.tong} · 谋 ${cmd.ab.mou} · 点看人物档案` },
-      h('img', { src: portrait(cmd, f.color, f.polity), alt: cmd.name }),
-      h('small', null, '主将'), h('b', null, cmd.name)));
-    panel.classList.remove('hidden');
-    const sec = h('div', { class: 'sec' });
-    panel.append(sec);
-    sec.append(h('div', { class: 'tiles', style: { marginTop: '8px' } },
-      this.tile('troops', '兵力', visible ? wan(a.troops) : roughTroops(a.troops)),
-      this.tile('morale', '士气', visible ? String(Math.round(a.morale)) : '不详', { meter: visible ? a.morale : undefined }),
-      this.tile('supply', '粮台', visible ? nodeName(a.supply) : '不详', visible && s.cities[a.supply] && s.cities[a.supply].controller !== a.faction ? { unit: `${s.factions[s.cities[a.supply].controller]?.short ?? '友方'}供饷` } : {}),
-    ));
-    if (visible) sec.append(h('div', { class: 'tiles', style: { marginTop: '6px', gridTemplateColumns: 'repeat(4,1fr)' } },
-      this.tile('inf', '步', pct(a.mix.inf)), this.tile('cav', '骑', pct(a.mix.cav)), this.tile('gun', '火器', pct(a.mix.gun)), this.tile('navy', '水师', pct(a.mix.navy))));
-    sec.append(h('div', { class: 'rows', style: { marginTop: '6px' } },
-      h('div', { class: 'row' }, ic('target'), h('span', { class: 't' }, visible && a.progress > 0 && a.path.length ? `${nodeName(a.location)} → ${nodeName(a.path[0])}` : nodeName(a.location)), h('b', null, '所在')),
-      // 敌军的军令与日程不得而知
-      h('div', { class: 'row' }, ic('move'), h('span', { class: 't' }, visible ? armyOrderText(a.order) : a.progress > 0 ? '行军中，去向不明' : '驻扎'), h('b', null, visible && a.path.length ? `${daysLeft(a)} 日` : '')),
-      // 粮道：粮台不在军中时，写转运天数与途耗；断了直说断在哪里
-      visible && a.location !== a.supply && s.cities[a.supply] ? (() => {
-        const leg = supplyRoute(s, a.faction, a.supply, a.location);
-        return h('div', { class: 'row' + (leg.reason ? ' mine' : ''), id: 'army-supplyline', 'data-tip': leg.reason ? '粮台运不到军中：改设粮台、打通粮道，或移军就粮' : '粮台到军中的转运：陆运最耗，水运省；途耗已算在粮台每月支粮里' },
-          ic('transfer'), h('span', { class: 't' }, leg.reason ? `粮道断：${leg.at ? nodeName(leg.at) + '不通' : leg.reason}` : `粮道 ${nodeName(a.supply)}→军中 · ${leg.days} 日`),
-          h('b', { class: leg.reason ? 'down' : '' }, leg.reason ? '断' : `途耗 ${Math.round((1 - leg.keep) * 100)}%`));
-      })() : null,
-      a.hunger ? h('div', { class: 'row mine' }, ic('grain'), h('span', { class: 't' }, '断粮'), h('b', { class: 'down' }, `${a.hunger} 月`)) : null,
-      visible && (a.unpaid || a.arrears) ? h('div', { class: 'row mine', id: 'army-arrears' }, ic('silver'), h('span', { class: 't' }, `积欠 ${fmt(a.arrears ?? 0)} 两 · 欠饷逾一成 ${a.unpaid ?? 0} 月${(a.unpaid ?? 0) >= 4 ? ' · 本月再重欠有逃散之险' : ''}`), h('b', { class: 'down' }, `士气上限 −${Math.min(24, (a.unpaid ?? 0) * 3)}`)) : null));
-    for (const pend of this.orders.filter(o => (o.kind === 'army' || o.kind === 'command' || o.kind === 'supply' || o.kind === 'conduct') && o.army === id))
-      sec.append(h('div', { class: 'row mine', style: { marginTop: '6px' } }, ic(pend.kind === 'supply' ? 'grain' : 'appoint'), h('span', { class: 't' }, describeOrder(s, pend)), h('b', null, '已下令')));
-    const A = (aid: string, icon: string, label: string, onclick: () => void, primary = false) => h('button', { class: 'act' + (primary ? ' primary' : ''), id: aid, onclick }, ic(icon), label);
-    if (mine) {
-      sec.append(h('div', { class: 'sec-title' }, ic('war'), '军令'));
-      const acts = h('div', { class: 'acts' },
-        A('act-move', 'move', '行军', () => this.beginTarget(id, `点选${a.name}要去的城`, n => this.issueMarch(id, n, 'move'))),
-        A('act-attack', 'attack', '进攻', () => this.beginTarget(id, `点选${a.name}要攻的城或敌军`, n => this.issueMarch(id, n, 'attack'), foe => this.issueIntercept(id, foe))),
-        A('act-hold', 'hold', '驻扎', () => this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'hold' } })),
-      );
-      const here = s.cities[a.location];
-      if (a.progress === 0 && here && hostile(s, s.player, here.controller)) {
-        acts.append(A('act-assault', 'storm', '攻城', () => this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'siege', target: a.location, assault: true } }), true),
-          A('act-blockade', 'blockade', '围困', () => this.addOrder({ id: this.newOrderId(), kind: 'army', army: id, order: { kind: 'siege', target: a.location, assault: false } })));
-      } else if (a.progress === 0 && here && here.controller === s.player) acts.append(A('act-reinforce', 'reinforce', '拨兵', () => this.formReinforce(id)), A('act-disband-army', 'troops', '裁兵', () => this.formDisband(a.location, id)));
-      acts.append(A('act-supply', 'grain', '粮台', () => this.beginTarget(id, `点选${a.name}改由哪座城支粮（本方之城；驻在友方城时也可由该城就地支应）`, n => {
-        if (!this.addOrder({ id: this.newOrderId(), kind: 'supply', army: id, node: n })) return;
-        const c = this.s!.cities[n];
-        if (c && c.controller !== a.faction) this.toast(`${a.name}由${nodeName(n)}就地支应，粮饷出自${this.s!.factions[c.controller]?.name ?? '友方'}府库；离开此城即改回本方之城`, 'grain');
-      }, undefined, 'supply')));
-      sec.append(acts);
-      sec.append(this.conductPanel(a));
-    } else if (vassal) {
-      sec.append(h('div', { class: 'sec-title' }, ic('urgent'), `号令 · 服从 ${f.loyalty}`));
-      sec.append(meter(f.loyalty ?? 50, mcol(f.loyalty ?? 50)));
-      sec.append(h('div', { class: 'acts', style: { marginTop: '8px' } },
-        A('act-command-move', 'move', '开赴', () => this.beginTarget(id, `点选要${f.short}部去的城`, n => this.issueMarch(id, n, 'move'))),
-        A('act-command-attack', 'attack', '进攻', () => this.beginTarget(id, `点选要${f.short}部攻的城或敌军`, n => this.issueMarch(id, n, 'attack'), foe => this.issueIntercept(id, foe))),
-        A('act-command-hold', 'hold', '驻守', () => this.formCommand(id, { kind: 'hold' })),
-        A('act-reward', 'reward', '犒赏', () => this.formReward(a.faction)),
-      ));
-    }
-  }
 
   /* ================= 弹窗 ================= */
   modal(icon: string, title: string, sub: string, body: (HTMLElement | string | null)[], buttons: { label: string; icon?: string; primary?: boolean; id?: string; onclick: () => void | boolean }[], size?: 'wide') {
@@ -1155,15 +293,6 @@ export class App {
   }
 
   cancelBtn() { return { label: '取消', icon: 'close', onclick: () => {} }; }
-
-  gauge(score: number, factors: string[], label: string, marks = ['抗命', '打折扣', '拖延', '照办']): HTMLElement {
-    const v = Math.max(0, Math.min(100, score));
-    return h('div', { class: 'gauge' },
-      h('div', { class: 'gh' }, h('span', null, label), h('b', null, String(Math.round(score)))),
-      h('div', { class: 'bar' }, h('i', { style: { left: v + '%' } })),
-      h('div', { class: 'marks' }, ...marks.map(m => h('span', null, m))),
-      h('div', { class: 'factors' }, ...factors.map(f => h('span', { class: 'factor ' + (/\+\d/.test(f) ? 'pos' : /[−-]\d/.test(f) ? 'neg' : '') }, f))));
-  }
 
   /** 在途：运送钱粮、使者、行军、拖延的号令——从哪到哪、约何时到、走了几成、有无变故 */
   openTransit() {
@@ -2612,6 +1741,6 @@ export class App {
 }
 
 /* —— 各模块的方法挂到 App 上（规格 A1-2）：方法体里的 this 就是 App —— */
-type Mixins = typeof titleScreen & typeof endScreen & typeof tips;
+type Mixins = typeof titleScreen & typeof endScreen & typeof tips & typeof mapInput & typeof orderFlow & typeof topbar & typeof cityPanel & typeof armyPanel & typeof dock;
 export interface App extends Mixins {}
-Object.assign(App.prototype, titleScreen, endScreen, tips);
+Object.assign(App.prototype, titleScreen, endScreen, tips, mapInput, orderFlow, topbar, cityPanel, armyPanel, dock);
