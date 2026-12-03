@@ -13,6 +13,16 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="南明">
+<style>
+  /* 首屏（规格 C3-3）：样式与脚本到之前就是深色底和标题，不出现白屏；标题页画出来时整块换掉 */
+  html, body { margin: 0; height: 100%; background: #0f0c09; }
+  #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #f3e6c8; font-family: "Songti SC", "STSong", serif; }
+  #boot b { font-size: 84px; letter-spacing: 0.2em; font-weight: 900; } #boot b span { color: #c8352a; }
+  #boot i { position: relative; width: 200px; height: 4px; border-radius: 2px; background: rgba(217, 173, 91, 0.18); overflow: hidden; }
+  #boot em { position: absolute; inset: 0 auto 0 0; width: 40%; background: #d9ad5b; animation: nm-boot 1.2s ease-in-out infinite; }
+  #boot small { color: #7f6c52; font-size: 12px; }
+  @keyframes nm-boot { from { left: -40%; } to { left: 100%; } }
+</style>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
 <script data-dev-entry>
@@ -62,7 +72,7 @@
   <div id="toast"></div>
   <div id="modal" class="hidden"></div>
   <div id="battle" class="hidden"><div id="battle-stage"></div><div id="battle-ui"></div></div>
-  <div id="title"></div>
+  <div id="title"><div id="boot" role="progressbar" aria-label="载入中"><b>南<span>明</span></b><i><em></em></i><small>载入中</small></div></div>
 </div>
 <script type="module" src="./src/main.ts"></script>
 </body>

@@ -142,14 +142,29 @@ try {
   await wait(1000);
   check('标题页出现，只有一个“开始”大按钮', await visible('#btn-new'));
   check('标题页没有原生下拉框与数字框', (await page.locator('select, input[type=number]').count()) === 0);
+  console.log('标题页：加载进度、新版本、导入存档（C3-3、C3-4、C2-6）');
+  check('C3-3 首屏 HTML 自带深色底与标题，不白屏', await page.evaluate(async () => { const t = await (await fetch('./')).text(); return /id="boot"/.test(t) && /background:\s*#0f0c09/.test(t); }));
+  await page.waitForFunction(() => !document.querySelector('#load-bar') || document.querySelector('#load-bar').dataset.done, null, { timeout: 15000 }).catch(() => {});
+  check('C3-3 加载进度走完后收起', await page.evaluate(() => !document.querySelector('#load-bar:not(.done)')));
+  await page.evaluate(() => { window.NM_SW = { waiting: {}, apply() { window.__applied = true; } }; window.dispatchEvent(new Event('nm:sw-update')); });
+  await wait(100);
+  check('C3-4 有新版本时标题页提示“刷新即可”', await visible('#update-apply'));
+  await page.click('#update-apply');
+  check('C3-4 点“刷新即可”换上新版', await page.evaluate(() => window.__applied === true));
+  await page.evaluate(() => { delete window.NM_SW; document.querySelector('#update-ready')?.remove(); });
+  check('C2-6 新站标题页有“导入存档”', await visible('#btn-import'));
+  check('C2-6 未设迁站网址时不显示迁站公告', !(await visible('#moved')));
   await page.click('#btn-new');
   await wait(700);
   check('择一方：五家可选', (await page.locator('#pick .pcard').count()) === 5);
   check('未选势力前不能开局', await page.locator('#pick-go').isDisabled());
   await page.click('#pick-hongguang');
   check('选中后可开局', await page.locator('#pick-go').isEnabled());
+  await page.evaluate(() => { window.NM_IOS = true; });   // 当作 iPhone 上的浏览器（C2-4）
   await page.click('#pick-go');
   await wait(900);
+  check('C2-4 iOS 浏览器首次进入地图提示“添加到主屏幕”', await visible('#remind-a2hs'));
+  await page.evaluate(() => { document.querySelector('#remind-a2hs-ok')?.click(); delete window.NM_IOS; });
   check('开局过场出现', await visible('#intro'));
   await page.screenshot({ path: `${OUT}/01-intro.png` });
   await page.click('#intro');
@@ -412,8 +427,19 @@ try {
   check('城池详情逐项列出钱粮变化并标出你的命令', (await text('#ledger')).includes('你的命令'), (await text('#ledger')).slice(0, 160));
   let months = 1, totalBattles = m1.battles;
   for (let i = 0; i < 5; i++) {
+    if (i === 4) await page.evaluate(() => { NM.kv.set('persist', JSON.stringify({ result: 'denied', at: '' })); localStorage.setItem('nanming:remind:export', JSON.stringify({ last: NM.s.turn - 11 })); });
     const r = await nextMonth();
     months++; totalBattles += r.battles;
+  }
+  await wait(300);
+  check('C2-3 未获持久存储：满 12 个月在月末提醒导出存档', await visible('#remind-export') && await visible('#remind-export-never'));
+  await page.click('#remind-export-never');
+  check('C2-3 点“不再提醒”后记下，卡片收起', !(await visible('#remind-export')) && await page.evaluate(() => JSON.parse(localStorage.getItem('nanming:remind:export')).never === true));
+  {
+    // 再进一次地图：添加到主屏幕只提示一次
+    await page.evaluate(() => { window.NM_IOS = true; NM.start(NM.s, false); });
+    check('C2-4 添加到主屏幕只提示一次', !(await visible('#remind-a2hs')));
+    await page.evaluate(() => { delete window.NM_IOS; });
   }
   check('连续推进六个月', months === 6 && (await page.evaluate(() => NM.s.turn)) === 6, `months=${months}`);
   console.log(`  （本局玩家参与的战斗 ${totalBattles} 场）`);
@@ -451,19 +477,62 @@ try {
   await page.click('#btn-continue');
   await wait(500);
 
-  console.log('声音与演出（视听审查 2、4）');
+  console.log('设置面板（C6-1、C-V6；视听审查 2、4）');
   await page.click('#btn-menu');
-  check('菜单有配乐、环境、音效三条滑杆', (await page.locator('#menu input[type=range]').count()) === 3 && await visible('#vol-amb'));
+  await page.click('#btn-settings');
+  await page.waitForSelector('#settings', { timeout: 5000 });
+  check('设置面板有配乐、环境、音效三条滑杆', (await page.locator('#settings input[type=range]').count()) === 3 && await visible('#vol-amb'));
   for (const k of ['music', 'amb', 'sfx']) await page.locator('#vol-' + k).fill('0');
   await wait(900);
   const lv = await page.evaluate(() => NM_audio().levels);
   check('三条滑杆拉到零，对应总线连同混响归零', !lv || (lv.music < 0.01 && lv.amb < 0.01 && lv.sfx < 0.01), JSON.stringify(lv));
   for (const [k, v] of [['music', '55'], ['amb', '50'], ['sfx', '80']]) await page.locator('#vol-' + k).fill(v);
-  check('菜单可切换简化演出', await visible('#btn-motion'));
-  await page.click('#btn-motion');
+  await page.click('#set-motion-reduced');
   check('切换后页面标记为简化演出', await page.evaluate(() => document.documentElement.classList.contains('reduced')));
-  await page.click('#btn-motion');
+  await page.click('#set-motion-full');
+  await page.click('#set-quality-eco');
+  await page.click('#set-font-large');
+  await page.click('#set-battle-auto');
+  const applied = await page.evaluate(() => ({ q: NM_quality.get(), font: document.documentElement.classList.contains('font-large'), auto: NM.autoBattle, zoom: getComputedStyle(document.querySelector('#modal .dialog')).zoom }));
+  check('C-V6 画质、字号、战斗三项即时生效', applied.q === 'eco' && applied.font && applied.auto === true && Number(applied.zoom) > 1, JSON.stringify(applied));
+  await page.evaluate(() => NM.closeModal());
+  await page.evaluate(() => NM.saveSlot('1'));
+  await wait(200);
+  await page.reload();
+  await page.waitForSelector('#btn-new', { state: 'visible', timeout: 8000 }).catch(() => {});
+  const kept = await page.evaluate(() => ({ q: NM_quality.get(), font: document.documentElement.classList.contains('font-large'), auto: NM.autoBattle, motion: document.documentElement.classList.contains('reduced'), music: Math.round(NM_audio().vol?.music ?? JSON.parse(localStorage.getItem('nanming:vol:music') ?? '0') * 100) }));
+  check('C-V6 刷新后四项设置保留（画质、字号、战斗、演出）', kept.q === 'eco' && kept.font && kept.auto === true && kept.motion === false, JSON.stringify(kept));
+  await page.click('#btn-settings-t');
+  await page.waitForSelector('#settings', { timeout: 5000 });
+  check('C-V6 标题页也能开设置，各项显示已存的选择', await page.evaluate(() => ['set-quality-eco', 'set-font-large', 'set-battle-auto', 'set-motion-full'].every(id => document.getElementById(id)?.classList.contains('on'))));
+  await page.click('#set-quality-standard'); await page.click('#set-font-normal'); await page.click('#set-battle-ask');
+  check('C-V6 改回后即时生效', await page.evaluate(() => NM_quality.get() === 'standard' && !document.documentElement.classList.contains('font-large') && NM.autoBattle === false));
+  await page.evaluate(() => NM.closeModal());
+  await page.click('#btn-load');
+  await page.click('[data-load="1"]');
+  await wait(500);
+
+  console.log('出错处理（C6-2、C6-3、C-V7）');
+  await page.evaluate(() => NM_testError('C-V7 人为异常'));
+  await page.waitForSelector('#err-card', { timeout: 3000 }).catch(() => {});
+  check('C-V7 人为抛出异常后出现提示卡，有导出存档与复制错误', await visible('#err-card') && await visible('#err-export') && await visible('#err-copy'));
+  const dl = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+  await page.click('#err-export');
+  const file = await dl;
+  check('C-V7 提示卡可以导出存档', !!file && /南明.*存档.*\.json$/.test(file.suggestedFilename()), file?.suggestedFilename());
+  check('C-V7 出错后游戏照常运行', await page.evaluate(() => !!NM.s && !document.querySelector('#battle:not(.hidden)')) && await page.locator('#btn-next').isEnabled());
+  await page.click('#err-close');
   await page.click('#btn-menu');
+  await page.click('#btn-info-m');
+  await page.waitForSelector('#err-list', { timeout: 5000 });
+  check('C-V7 “关于”里看得到错误记录', (await text('#err-list')).includes('C-V7 人为异常'), await text('#err-list'));
+  check('C6-4 “关于”显示版本号与构建提交号', /^\d+\.\d+\.\d+/.test(await text('#about-version')) && /^[0-9a-f]{7,}|^dev/.test(await text('#about-commit')), (await text('#about-version')) + ' / ' + (await text('#about-commit')));
+  await page.click('#err-clear');
+  check('C6-3 错误记录可清空', (await text('#err-list')).includes('没有错误记录'));
+  await page.evaluate(() => NM.closeModal());
+  errors.splice(0, errors.length, ...errors.filter(e => !e.includes('C-V7 人为异常')));
+  await page.evaluate(() => NM.autoSave());
+  check('C6-4 存档记录写入时的版本号', /^\d+\.\d+\.\d+\+/.test(await page.evaluate(() => NM_saveApp('auto') ?? '')), await page.evaluate(() => NM_saveApp('auto')));
   const store = await page.evaluate(() => { const s = NM.s; const own = Object.values(s.cities).filter(c => c.controller === s.player); return { grain: own.reduce((n, c) => n + c.grain, 0), n: own.length, tip: document.querySelectorAll('#topbar .pill')[1]?.dataset.tip ?? '' }; });
   check('左上角仓粮是本势力各城之和', store.tip.includes(`所辖 ${store.n} 城`), store.tip);
 
@@ -822,6 +891,39 @@ try {
   await wait(600);
   const again = await page.evaluate(() => NM.s.turn);
   check('再次刷新不重复前进、也不再弹结局', again === endTurn + 1 && !(await text('#modal')).includes('试玩结束'), `turn=${again}`);
+
+  console.log('换域名：旧站公告与一键导出，新站导入（C2-6）');
+  {
+    const saves = await page.evaluate(() => Object.fromEntries(['auto', '1'].map(k => [k, localStorage.getItem('nanming:slot:' + k)]).filter(([, v]) => v)));
+    const oldCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+    await oldCtx.addInitScript(() => { window.NM_MOVED_TO = 'https://nanming.example.cn/'; });
+    const op = await oldCtx.newPage(); watchGoogle(op);
+    op.on('pageerror', e => errors.push('[旧站] ' + e.message));
+    await op.goto(`http://127.0.0.1:${PORT}/`);
+    await op.evaluate(sv => { for (const [k, v] of Object.entries(sv)) localStorage.setItem('nanming:slot:' + k, v); }, saves);
+    await op.reload();
+    await op.waitForSelector('#moved', { timeout: 8000 }).catch(() => {});
+    check('C2-6 旧站标题页显示迁站公告与新网址', (await op.locator('#moved-link').first().innerText().catch(() => '')).includes('nanming.example.cn'));
+    const dl2 = op.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+    await op.click('#moved-export');
+    const f2 = await dl2;
+    const bundlePath = `${OUT}/c26-bundle.json`;
+    if (f2) await f2.saveAs(bundlePath);
+    const bundle = f2 ? JSON.parse(fs.readFileSync(bundlePath, 'utf8')) : null;
+    check('C2-6 一键导出全部存档为一个文件', bundle?.format === 'nanming-saves' && Object.keys(bundle.slots).length === Object.keys(saves).length, f2?.suggestedFilename());
+    await oldCtx.close();
+    const newCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const np = await newCtx.newPage(); watchGoogle(np);
+    np.on('pageerror', e => errors.push('[新站] ' + e.message));
+    await np.goto(`http://127.0.0.1:${PORT}/`);
+    await np.waitForSelector('#btn-import', { timeout: 8000 });
+    check('C2-6 新站起初没有存档', !(await np.locator('#btn-continue').first().isVisible().catch(() => false)));
+    const chooser = np.waitForEvent('filechooser', { timeout: 5000 });
+    await np.click('#btn-import');
+    if (f2) { await (await chooser).setFiles(bundlePath); await np.waitForTimeout(600); }
+    check('C2-6 新站“导入存档”后标题页出现“继续”', await np.locator('#btn-continue').first().isVisible().catch(() => false), await np.locator('#toast').first().innerText().catch(() => ''));
+    await newCtx.close();
+  }
 } catch (e) {
   fail++;
   console.log('  ✗ 测试异常：' + e.message);

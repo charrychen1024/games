@@ -115,6 +115,8 @@ export class MapRenderer {
   /** 世界坐标 → 屏幕坐标（含 2.5D 倾斜） */
   toScreen(x: number, y: number): [number, number] { return worldToScreen(this.cam, this.w, this.h, x, y); }
   reliefReady = false;
+  /** 海岸线已取到（标题页加载进度用，规格 C3-3） */
+  landReady = false;
   /** 入谷后的河道（世界坐标） */
   riverPaths: { width: number; pts: Pt[] }[] = [];
   lakePaths: Path2D[] = [];
@@ -129,6 +131,7 @@ export class MapRenderer {
         p.closePath();
       }
       this.landPath = p;
+      this.landReady = true;
       this.base = this.buildBase(this.relief);
       this.invalidate();
     }).catch(err => console.warn('land', err));

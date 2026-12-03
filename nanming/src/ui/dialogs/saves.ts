@@ -4,9 +4,16 @@ import { h, $ } from '../dom';
 import gsap from 'gsap';
 import { dateLabel, shortDate } from '../../core/calendar';
 import { POLITIES } from '../../data/factions';
-import { saveTo, loadFrom, serialize, deserialize, SLOTS, type Slot } from '../../core/save';
+import { saveTo, loadFrom, serialize, SLOTS, type Slot } from '../../core/save';
+import { bundleSaves, importSaveText } from '../storage';
+import { versionLabel } from '../version';
 import type { App } from '../app';
 import { ic } from '../common';
+
+function download(name: string, text: string) {
+  const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name }) as HTMLAnchorElement;
+  document.body.append(a); a.click(); a.remove();
+}
 
 /** 本次打开是否已申请过持久存储 */
 let persistAsked = false;
@@ -22,7 +29,7 @@ export const savesDialog = {
     }
     const file = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' }, onchange: async (e: Event) => {
       const fl = (e.target as HTMLInputElement).files?.[0]; if (!fl) return;
-      try { const f = deserialize(await fl.text()); this.closeModal(); this.start(f.state, false); this.toast('已导入：' + f.label, 'load'); } catch (err) { this.toast('导入失败：' + (err as Error).message, 'close'); }
+      await this.importFile(fl);
     } }) as HTMLInputElement;
     // 本月已排而未执行的命令不随档保存：存入、导出之前就说清
     const pending = !fromTitle && this.s && this.orders.length ? h('div', { class: 'save-note warn' }, ic('info'), `本月已排 ${this.orders.length} 道命令尚未执行，存档只记月初局势；读回时需重下。`) : null;
@@ -88,8 +95,34 @@ export const savesDialog = {
   },
 
   exportSave(this: App) {
-    const blob = new Blob([serialize(this.s!, this.saveLabel(this.s!))], { type: 'application/json' });
-    const a = h('a', { href: URL.createObjectURL(blob), download: `南明存档-${shortDate(this.s!.turn)}.json` }) as HTMLAnchorElement;
-    document.body.append(a); a.click(); a.remove();
+    download(`南明存档-${shortDate(this.s!.turn)}.json`, serialize(this.s!, this.saveLabel(this.s!)));
+  },
+
+  /** 一键导出全部存档（自动档、三个栏位、样稿续档）为一个文件；换域名、出错时用（C2-6、C6-2） */
+  exportAllSaves(this: App): boolean {
+    const t = bundleSaves(this.kv, versionLabel());
+    if (!t) { this.toast('还没有存档可导出', 'info'); return false; }
+    download(`南明全部存档-${new Date().toISOString().slice(0, 10)}.json`, t);
+    return true;
+  },
+
+  /** 出错提示卡的“导出存档”：对局中导出当前局势，标题页导出全部存档 */
+  exportAny(this: App) { if (this.s && !this.resolving) this.exportSave(); else this.exportAllSaves(); },
+
+  /** 导入文件：全部存档的打包文件写回各槽；单个存档直接读入 */
+  async importFile(this: App, fl: File) {
+    try {
+      const r = importSaveText(this.kv, await fl.text());
+      this.closeModal();
+      if (r.kind === 'single') { this.start(r.file.state, false); this.toast('已导入：' + r.file.label, 'load'); return; }
+      this.toast(`已导入 ${r.slots.length} 份存档${r.failed.length ? `，${r.failed.length} 份损坏未导入` : ''}`, 'load');
+      if (!this.s) this.showTitle();
+    } catch (err) { this.toast('导入失败：' + (err as Error).message, 'close'); }
+  },
+
+  /** 选一个文件导入（标题页“导入存档”） */
+  pickImport(this: App) {
+    const file = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' }, onchange: async () => { const fl = file.files?.[0]; file.remove(); if (fl) await this.importFile(fl); } }) as HTMLInputElement;
+    document.body.append(file); file.click();
   },
 };
