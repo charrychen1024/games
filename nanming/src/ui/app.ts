@@ -2,7 +2,6 @@
 import type { GameState, Order, NodeId, ArmyOrder, Policy, ReportEntry, LedgerEntry, Character, ReportCat, Army, EnvoyAim } from '../core/types';
 import { MapRenderer, nodePt, armyPt, roadPts, legFrac } from '../render/map';
 import { h, $, clear, fmt, wan, signed } from './dom';
-import { iconSvg } from './icons';
 import { gameSelect, stepper, closeSelects, type SelOpt } from './widgets';
 import gsap from 'gsap';
 gsap.config({ nullTargetWarn: false });   // 弹窗里某类元素没有时，入场动画安静跳过
@@ -11,7 +10,7 @@ import type { BattleState } from '../core/battle';
 import { newsSfx, eventSfx, resultSfx, marchSfx, chime, alarm, click, isMuted, setMuted, setScene, setIntensity, audioState, getVolumes, setVolume, paper, scroll, stampSfx, orderSfx, endTurnSfx, monthSfx, captureSfx, distantBattle, choiceSfx, successSfx, denySfx, introSfx, hoverPluck, gong } from './audio';
 import { dangerOf, eraOf } from './musicTheory';
 import { portrait } from './portrait';
-import { cardHand, cardArt, type GameCard, type Chip } from './cards';
+import { cardHand, cardArt, type GameCard, type Chip, cardShow, type ShowCard } from './cards';
 import { newsArt, type ArtCat } from './newsArt';
 import { hashKeys } from '../core/rng';
 import { scene, type SceneKind, type SceneOpts, type Party, type Hat } from './scene';
@@ -26,7 +25,6 @@ import { friendly, hostile, stance, troopsText, roughTroops, nodeName, charName,
 import { transitOf, etaText, type TransitItem } from '../core/transit';
 import { evacPlan } from '../core/evacuate';
 import { monthSummary, type Delta } from '../core/summary';
-import { cardShow, type ShowCard } from './cards';
 import { popTip, devTip, devStep, reached, MILESTONE_NAME, policyOutlook, advisePolicy, recruitSilverOf, type DevKey } from '../core/develop';
 import { POLICY_NAME, POLICY_HINT, upkeepOf, monthlyIncome, cityForecast, levyGain, yearOutlook, reliefGrain, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, SILVER_PER_FIELD_SOLDIER, forageShare, supplyChoiceError, supplyLegOf, RECRUIT_SILVER, DISBAND_SILVER, storeOf, grainPrice, marketCap, tradeQuote, loanAmount } from '../core/economy';
 import { projectOrders, validateQueued, giftBonus, pactOn, passOn, aimError, AIM_NAME, cascadeInvalid, envoyMonths, orderBudget, orderCost, ordersUsed, describeOrder, maxRecruit, recruitLeft, obedience, persuadeChance, envoyScore, armyOrderText } from '../core/orders';
@@ -39,70 +37,8 @@ import { marchRoute, siegeAwe, siegeRatioText, paceOf, daysLeft } from '../core/
 import { routeNotes, supplyRoute } from '../core/route';
 import { LENSES, TONE_COLOR, TONE_NAME, TIER_COLOR, TIER_NAME, type LensId, type Tone, type StoreTier } from '../render/lens';
 import type { PendingChoice } from '../core/events';
-
-/** 从玩家一方看对方：stance(玩家, 对方) 为 overlord 表示玩家是对方的上级，对方即“下属” */
-const STANCE_NAME: Record<string, string> = { war: '交战', neutral: '未战', truce: '停战', alliance: '同盟', overlord: '下属', vassal: '上级', self: '本方' };
-const VOL_NAME = { music: '配乐', amb: '环境', sfx: '音效' } as const;
-/** 沿海势力：治所是港口，或多数城池是港口（郑氏） */
-function isCoastal(s: GameState): boolean {
-  const f = s.factions[s.player];
-  if (!f) return false;
-  if (NODE[f.capital]?.kind === 'port') return true;
-  const own = Object.values(s.cities).filter(c => c.controller === s.player);
-  return own.length > 0 && own.filter(c => NODE[c.id]?.kind === 'port').length * 2 >= own.length;
-}
-/** 成败印下的一句话 */
-function verdictLine(r?: ReportEntry): string {
-  if (!r) return '';
-  const t = r.text;
-  if (t.includes('劝降')) return r.ok ? '守将应允' : t.includes('扣留') ? '使者被扣' : '无功而返';
-  if (t.includes('出使')) return r.ok ? '议成' : '未成';
-  if (t.includes('号令')) return t.includes('只遣') ? '半数奉令' : t.includes('下月') ? '推说下月' : r.ok ? '奉令出兵' : '推辞不奉';
-  return r.ok ? '成' : '未成';
-}
-const FIELD_NAME: Record<string, string> = { grain: '仓粮', silver: '府库', pop: '人口', minxin: '民心', garrison: '驻军', wall: '城防', order: '吏治', agri: '农业', commerce: '商业', edu: '文教' };
-const FIELD_ICON: Record<string, string> = { grain: 'grain', silver: 'silver', pop: 'pop', minxin: 'minxin', garrison: 'troops', wall: 'wall', order: 'order', agri: 'agri', commerce: 'commerce', edu: 'edu' };
-const CAT_ICON: Record<ReportCat, string> = { 急报: 'urgent', 军报: 'war', 易主: 'capture', 交涉: 'envoy', 内政: 'admin', 人事: 'person', 史事: 'event', 线索: 'clue' };
-const POLICY_ICON: Record<Policy, string> = { balanced: 'order', agri: 'agri', commerce: 'commerce', fortify: 'wall', relief: 'minxin', edu: 'edu', levy: 'reward' };
-const ORDER_ICON: Record<Order['kind'], string> = { trade: 'grain', loan: 'silver', policy: 'policy', appoint: 'appoint', transfer: 'transfer', recruit: 'recruit', army: 'army', supply: 'grain', conduct: 'policy', evacuate: 'exit', gift: 'reward', breakAlly: 'close', reinforce: 'reinforce', disband: 'troops', envoy: 'envoy', persuade: 'persuade', command: 'urgent', reward: 'reward', independence: 'crown', war: 'war', raise: 'army', seek: 'chars', prisoner: 'prisoner' };
-const HINT_KEY = 'nanming:hint';
-
-/** 选势力卡片：难度、一句处境、目标 */
-const PICK: { id: string; name: string; stars: number; z: number; line: string; situation: string; goal: string }[] = [
-  { id: 'hongguang', name: '弘光朝廷', stars: 4, z: 1.5, line: '坐拥江南财赋，号令却出不了南京。', situation: '福王在南京即位。江北四镇各拥重兵，朝中党争不息。', goal: '驾驭四镇，守住长江，再图恢复' },
-  { id: 'qing', name: '大清', stars: 2, z: 1.2, line: '铁骑新入关，天下尚未归心。', situation: '清军入北京。大顺西撤，江南另立新君。', goal: '先逐大顺，再定江南，一统天下' },
-  { id: 'shun', name: '大顺', stars: 5, z: 1.3, line: '山海关新败，退守关中。', situation: '李自成弃北京西走。清军与吴三桂紧追不舍。', goal: '择地站稳，收拾人心，再争天下' },
-  { id: 'xi', name: '张献忠部', stars: 3, z: 1.3, line: '溯江入蜀，天府之国就在眼前。', situation: '西营已据夔州，兵锋直指重庆、成都。四川明军单薄。', goal: '取成都，建大西，进而争雄' },
-  { id: 'zheng', name: '福建郑氏', stars: 3, z: 1.5, line: '海上船队与贸易都在手里。', situation: '郑芝龙受明封爵，海舶无郑氏令旗不得往来。', goal: '以海养兵，奉明还是自立，由你决定' },
-];
-
-/** 内联图标元素 */
-export const ic = (name: string, cls = 'ic') => { const s = h('span', { style: { display: 'contents' } }); s.innerHTML = iconSvg(name, cls); return s; };
-/** 人物像 */
-export function face(s: GameState, id: string | undefined, size = 40, cls = 'face'): HTMLElement {
-  const c = id ? s.chars[id] : undefined;
-  if (!c) return h('div', { class: cls + ' empty', style: { width: size + 'px', height: size + 'px' } });
-  const f = s.factions[c.faction];
-  return h('img', { class: cls, src: portrait(c, f?.color ?? '#6a5a48', f?.polity ?? 'none'), alt: c.name, draggable: 'false', style: { width: size + 'px', height: Math.round(size * (cls === 'face' ? 1 : 1.25)) + 'px' } });
-}
-const meter = (v: number, color: string) => h('div', { class: 'meter' }, h('i', { style: { width: Math.max(0, Math.min(100, v)) + '%', background: color } }));
-const mcol = (v: number) => (v >= 60 ? 'var(--green)' : v >= 35 ? 'var(--amber)' : 'var(--red-2)');
-
-/** 把一条月报拆成“标题 + 细节” */
-export function splitReport(r: ReportEntry): { hl: string; more: string } {
-  const t = r.text;
-  let m = t.match(/^【(.+?)】(.*)$/);
-  if (m) return { hl: m[1], more: m[2] };
-  m = t.match(/^(.+?(?:野战|攻城战))：.+?。(.+?。)(.*)$/);
-  if (m) return { hl: `${m[1]} · ${m[2].replace(/。$/, '')}`, more: t.slice(m[1].length + 1) };
-  m = t.match(/^(.+?易主（.+?）)：.*?(现由.+?控制)。/);
-  if (m) return { hl: `${m[1]} → ${m[2].replace('现由', '').replace('控制', '')}`, more: t.slice(m[1].length + 1) };
-  m = t.match(/^(号令.+?)：.*?结果：(.+?)。/);
-  if (m) return { hl: `${m[1].replace(/（.+?）/, '')} → ${m[2]}`, more: t.slice(m[1].length + 1) };
-  const i = t.indexOf('。');
-  if (i > 0 && i < t.length - 1) return { hl: t.slice(0, i), more: t.slice(i + 1) };
-  return { hl: t.replace(/。$/, ''), more: '' };
-}
+import { STANCE_NAME, VOL_NAME, isCoastal, verdictLine, FIELD_NAME, FIELD_ICON, CAT_ICON, POLICY_ICON, ORDER_ICON, HINT_KEY, PICK, ic, face, meter, mcol, splitReport, sameTarget, pct, shade, radar, envoyNote } from './common';
+export { ic, face, splitReport } from './common';
 
 export class App {
   s: GameState | null = null;
@@ -2940,49 +2876,4 @@ export class App {
     this.showHint();
     this.renderTop();
   }
-}
-
-function sameTarget(a: Order, b: Order): boolean {
-  switch (a.kind) {
-    case 'policy': return (b as any).node === a.node;
-    case 'army': return (b as any).army === a.army;
-    case 'supply': return (b as any).army === a.army;
-    case 'command': return (b as any).army === a.army;
-    case 'appoint': return (b as any).node === a.node;
-    case 'persuade': return (b as any).node === a.node;   // 同城只派一路使者，后派者替换前派
-    case 'trade': case 'loan': case 'evacuate': return (b as any).node === a.node;   // 同城一月一笔
-    default: return false;
-  }
-}
-const pct = (v: number) => Math.round(v * 100) + '%';
-function shade(hex: string, k: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const f = (c: number) => Math.max(0, Math.min(255, Math.round(c + (k < 0 ? c * k : (255 - c) * k))));
-  return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(f).map(v => v.toString(16).padStart(2, '0')).join('');
-}
-
-/** 五维能力的雷达图 */
-function radar(ab: { tong: number; zheng: number; mou: number; wai: number; wang: number }): HTMLCanvasElement {
-  const S = 170, cv = document.createElement('canvas'); cv.width = S * 2; cv.height = S * 2; cv.className = 'p-radar';
-  const g = cv.getContext('2d')!; g.scale(2, 2);
-  const cx = S / 2, cy = S / 2 + 6, R = 58;
-  const keys = ['tong', 'zheng', 'mou', 'wai', 'wang'] as const, names = ['统', '政', '谋', '外', '望'];
-  const pt = (i: number, r: number) => [cx + Math.cos(-Math.PI / 2 + i * Math.PI * 2 / 5) * r, cy + Math.sin(-Math.PI / 2 + i * Math.PI * 2 / 5) * r];
-  g.strokeStyle = 'rgba(217,173,91,0.3)'; g.lineWidth = 1;
-  for (const k of [0.25, 0.5, 0.75, 1]) { g.beginPath(); for (let i = 0; i <= 5; i++) { const [x, y] = pt(i % 5, R * k); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
-  for (let i = 0; i < 5; i++) { const [x, y] = pt(i, R); g.beginPath(); g.moveTo(cx, cy); g.lineTo(x, y); g.stroke(); }
-  g.beginPath(); keys.forEach((k, i) => { const [x, y] = pt(i, R * ab[k] / 100); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
-  g.fillStyle = 'rgba(224,80,63,0.45)'; g.fill(); g.strokeStyle = '#f0cf86'; g.lineWidth = 2; g.stroke();
-  keys.forEach((k, i) => { const [x, y] = pt(i, R * ab[k] / 100); g.fillStyle = '#fff3d9'; g.beginPath(); g.arc(x, y, 2.5, 0, Math.PI * 2); g.fill(); });
-  g.fillStyle = '#e8d9b4'; g.font = '700 13px "Noto Serif SC", serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  names.forEach((n, i) => { const [x, y] = pt(i, R + 15); g.fillText(n, x, y); });
-  return cv;
-}
-
-/** 遣使卡的把握分解：底数、使者本人的长处逐项写，其余局势（交战、兵势、同仇、主战主和）合成一项，各项加起来对得上总数 */
-function envoyNote(factors: string[], who: string): string {
-  const num = (f: string) => { const m = f.match(/([+−-])\s?(\d+)$/); return m ? (m[1] === '+' ? 1 : -1) * Number(m[2]) : 0; };
-  const personal = factors.filter(f => f.startsWith(who));
-  const rest = factors.filter(f => !f.startsWith(who) && !f.startsWith('底数')).reduce((n, f) => n + num(f), 0);
-  return [factors.find(f => f.startsWith('底数')) ?? '', ...personal, rest ? `局势 ${rest > 0 ? '+' : '−'}${Math.abs(rest)}` : ''].filter(Boolean).join(' · ');
 }
