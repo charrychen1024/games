@@ -137,10 +137,12 @@ export class App {
     this.map.econSource = () => (this.s && this.orders.length && !this.resolving ? this.proj() : null);
     window.addEventListener('keydown', e => this.onKey(e));
     try { this.hintStep = Number(localStorage.getItem(HINT_KEY) ?? 0) >= 4 ? 9 : 0; } catch { this.hintStep = 0; }
-    // 战斗画面铺满全屏时地图被挡住，不必每帧重画
+    // 战斗画面铺满全屏时地图被挡住，不必重画；地图按需渲染（A4-1），页面在后台时停掉循环（A4-5）
     const battle = $('#battle');
-    const loop = (t: number) => { if (battle.classList.contains('hidden')) { this.map.render(t); this.placeRing(); } else this.map.lastTime = t; requestAnimationFrame(loop); };
-    requestAnimationFrame(loop);
+    let raf = 0;
+    const loop = (t: number) => { if (battle.classList.contains('hidden')) { if (this.map.tick(t)) this.placeRing(); } else this.map.lastTime = t; raf = document.hidden ? 0 : requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf) { this.map.invalidate(); raf = requestAnimationFrame(loop); } });
     this.bindTips();
     document.addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault(); });
     document.addEventListener('pointerdown', e => { if (!$('#menu').classList.contains('hidden') && !(e.target as HTMLElement).closest('#menu, #btn-menu')) this.toggleMenu(false); });

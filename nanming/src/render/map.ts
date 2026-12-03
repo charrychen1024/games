@@ -18,6 +18,8 @@ import { supplyRoute } from '../core/route';
 import land from '../data/geo-land.json';
 import { ICONS } from '../ui/icons';
 import { emblem, flagAnchor, drawWavingFlag, type EmblemType } from './emblems';
+import { decorOn, pixelRatio, capScale, canvasCap, onQuality } from './quality';
+import { wantFrame, mapSig } from './frame';
 import { relationTone, frontEdge, cityStores, storeTier, monthsText, TONE_COLOR, TIER_COLOR, type LensId, type Stores } from './lens';
 
 const ICON_CACHE: Record<string, Path2D> = {};
@@ -131,17 +133,24 @@ export class MapRenderer {
       this.buildWater(r);
       this.base = this.buildBase(r);
       this.reliefReady = true;
+      this.invalidate();
     }).catch(err => console.warn('relief', err));
+    // 按需渲染：用户一有操作就连画一小段，接住随之而来的就地改动；字体到位、换画质也要重画
+    const poke = () => { this.dirty = true; this.urgentUntil = performance.now() + 400; };
+    for (const ev of ['pointerdown', 'pointerup', 'keydown', 'wheel', 'click']) window.addEventListener(ev, poke, { capture: true, passive: true });
+    document.fonts?.addEventListener?.('loadingdone', () => this.invalidate());
+    onQuality(() => { this.resize(); this.clamp(); });
     const [nx, ny] = P(118.2, 31.6);
     this.cam = { x: nx, y: ny, z: 1.6 };
   }
 
   resize() {
     const r = this.canvas.getBoundingClientRect();
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = pixelRatio();
     this.w = r.width; this.h = r.height;
     this.canvas.width = Math.round(r.width * this.dpr);
     this.canvas.height = Math.round(r.height * this.dpr);
+    this.invalidate();   // 改画布尺寸会清空画面
   }
 
   /* ---------- 预计算：势力分区（Voronoi） ---------- */
@@ -197,10 +206,13 @@ export class MapRenderer {
   /* ---------- 底图：真实地形晕渲 + 道路 + 长城 ---------- */
   buildBase(r: Relief | null): HTMLCanvasElement {
     const c = document.createElement('canvas');
-    c.width = Math.round(WORLD_W * BASE_SCALE);
-    c.height = Math.round(WORLD_H * BASE_SCALE);
+    // 底图面积压在画布上限之内（iOS Safari，规格 C4-4）
+    const BS = capScale(WORLD_W, WORLD_H, BASE_SCALE);
+    c.width = Math.round(WORLD_W * BS);
+    c.height = Math.round(WORLD_H * BS);
+    this.baseVer++;
     const g = c.getContext('2d')!;
-    g.scale(BASE_SCALE, BASE_SCALE);
+    g.scale(BS, BS);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
     const img = r ? paintRelief(r) : null;
@@ -223,7 +235,7 @@ export class MapRenderer {
     if (img) g.drawImage(img.land, 0, 0, WORLD_W, WORLD_H);
     // 细纹理
     const pat = g.createPattern(grainTile(), 'repeat');
-    if (pat) { g.save(); g.scale(1 / BASE_SCALE, 1 / BASE_SCALE); g.fillStyle = pat; g.fillRect(0, 0, WORLD_W * BASE_SCALE, WORLD_H * BASE_SCALE); g.restore(); }
+    if (pat) { g.save(); g.scale(1 / BS, 1 / BS); g.fillStyle = pat; g.fillRect(0, 0, WORLD_W * BS, WORLD_H * BS); g.restore(); }
     // 驿路：土路，浅黄路面 + 深色路肩，随势微曲
     g.lineCap = 'round'; g.lineJoin = 'round';
     const roads = ROUTES.filter(rt => rt.kind === 'land');
@@ -262,11 +274,35 @@ export class MapRenderer {
     return c;
   }
 
-  /* ---------- 每帧绘制 ---------- */
+  /* ---------- 按需渲染（规格 A4-1）：主循环每帧调 tick，要画才画 ---------- */
   lastTime = 0;
+  /** 装饰动画用的时钟：节能画质下停住，旗帜、水波、云影、光圈随之静止 */
+  decoT = 0;
+  dirty = true;
+  urgentUntil = 0;
+  lastSig = '';
+  lastDraw = -1e9;
+  baseVer = 0;
+  invalidate() { this.dirty = true; }
+  sig(): string { return mapSig(this.cam, this.view, { w: this.w, h: this.h, dpr: this.dpr, base: this.baseVer, expand: this.expand }); }
+  /** 要画就画，返回是否画了。时钟每帧都走（回放、特效以 lastTime 记起点） */
+  tick(time: number, hidden = typeof document !== 'undefined' && document.hidden): boolean {
+    this.lastTime = time;
+    const anim = this.view.anim;
+    const busy = !!this.target || this.fx.length > 0 || (!!anim && time - anim.t0 < anim.dur + 50) || time < this.urgentUntil;
+    if (!wantFrame({ now: time, sig: this.sig(), lastSig: this.lastSig, lastDraw: this.lastDraw, dirty: this.dirty, busy, decor: decorOn(), hidden })) return false;
+    this.dirty = false; this.lastDraw = time;
+    this.render(time);
+    this.lastSig = this.sig();
+    return true;
+  }
+
+  /* ---------- 绘制一帧 ---------- */
   target: { x: number; y: number; z: number } | null = null;
   render(time: number) {
     this.lastTime = time;
+    if (decorOn()) this.decoT = time;
+    const dt = this.decoT;
     if (this.target) {
       const t = this.target;
       this.cam.x += (t.x - this.cam.x) * 0.16; this.cam.y += (t.y - this.cam.y) * 0.16; this.cam.z += (t.z - this.cam.z) * 0.16;
@@ -284,6 +320,7 @@ export class MapRenderer {
     const made = tiles.map((t, i) => {
       const TW = Math.ceil(this.w * t.wMax) + 4, TH = Math.ceil(t.v1 - t.v0) + 4;
       const c = this.flats![i];
+      t.fd = capScale(TW, TH, t.fd, canvasCap());
       const pw = Math.round(TW * t.fd), ph = Math.round(TH * t.fd);
       if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
       const f = c.getContext('2d')!;
@@ -300,14 +337,14 @@ export class MapRenderer {
       f.fillStyle = eg; f.fillRect(WORLD_W - 90, 0, 90, WORLD_H);
       if (s) this.drawTerritory(f, s);
       this.drawWater(f);
-      if (s) this.drawRoutes(f, s, time);
-      if (s && this.lens === 'econ') this.drawSupply(f, s, time);
+      if (s) this.drawRoutes(f, s, dt);
+      if (s && this.lens === 'econ') this.drawSupply(f, s, dt);
       else if (s && this.view.selectedArmy) {
         // 选中本方（或下属）军队：画出它的粮道，断在哪里一目了然
         const a = s.armies[this.view.selectedArmy];
-        if (a && topOfSafe(s, a.faction) === s.player && a.supply && s.cities[a.supply] && !(a.location === a.supply && !a.progress)) this.supplyLine(f, s, a, time);
+        if (a && topOfSafe(s, a.faction) === s.player && a.supply && s.cities[a.supply] && !(a.location === a.supply && !a.progress)) this.supplyLine(f, s, a, dt);
       }
-      this.drawCloudShadows(f, time);
+      this.drawCloudShadows(f, dt);
       f.restore();
       return { ...t, c, TW };
     });
@@ -326,7 +363,7 @@ export class MapRenderer {
     haze.addColorStop(0, 'rgba(226,218,196,0.42)'); haze.addColorStop(0.5, 'rgba(226,218,196,0.14)'); haze.addColorStop(1, 'rgba(226,218,196,0)');
     g.fillStyle = haze; g.fillRect(0, 0, Wd, Hd * 0.32);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    if (s) this.drawScreen(g, s, time);
+    if (s) this.drawScreen(g, s, dt);
   }
 
   drawTerritory(g: CanvasRenderingContext2D, s: GameState) {
@@ -337,7 +374,7 @@ export class MapRenderer {
       const c = s.cities[n.id];
       const poly = this.cells[n.id];
       if (!c || !poly) continue;
-      const [fill, al] = hl ? [s.factions[c.controller]?.color ?? '#999', (c.controller === hl || s.factions[c.controller]?.overlord === hl) ? 0.5 + 0.08 * Math.sin(this.lastTime / 300) : 0.07] : this.tint(s, n.id);
+      const [fill, al] = hl ? [s.factions[c.controller]?.color ?? '#999', (c.controller === hl || s.factions[c.controller]?.overlord === hl) ? 0.5 + 0.08 * Math.sin(this.decoT / 300) : 0.07] : this.tint(s, n.id);
       g.globalAlpha = al;
       g.fillStyle = fill;
       g.beginPath(); poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill();
@@ -421,13 +458,13 @@ export class MapRenderer {
   }
   /** 敌我图层：我方阵营与交战之敌之间的前线，红色锯线并缓缓明灭 */
   drawFront(g: CanvasRenderingContext2D, s: GameState) {
-    const z = this.cam.z, pulse = 0.65 + 0.35 * Math.sin(this.lastTime / 380);
+    const z = this.cam.z, pulse = 0.65 + 0.35 * Math.sin(this.decoT / 380);
     for (const e of this.edges) {
       if (!frontEdge(s, e.a, e.b)) continue;
       g.beginPath(); e.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
       g.strokeStyle = `rgba(208,55,42,${0.35 * pulse})`; g.lineWidth = 9 / Math.sqrt(z); g.stroke();
       g.strokeStyle = `rgba(255,120,90,${0.95 * pulse})`; g.lineWidth = 2.4 / Math.sqrt(z);
-      g.setLineDash([7 / Math.sqrt(z), 4 / Math.sqrt(z)]); g.lineDashOffset = -this.lastTime / 60 / Math.sqrt(z); g.stroke();
+      g.setLineDash([7 / Math.sqrt(z), 4 / Math.sqrt(z)]); g.lineDashOffset = -this.decoT / 60 / Math.sqrt(z); g.stroke();
       g.setLineDash([]); g.lineDashOffset = 0;
     }
   }
@@ -508,7 +545,7 @@ export class MapRenderer {
       }
       if (rv.width >= 1.6) {
         g.beginPath(); rv.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-        g.setLineDash([5, 26]); g.lineDashOffset = -this.lastTime / 45;
+        g.setLineDash([5, 26]); g.lineDashOffset = -this.decoT / 45;
         g.strokeStyle = 'rgba(210,238,245,0.5)'; g.lineWidth = rv.width * 0.3;
         g.stroke();
         g.setLineDash([]);
@@ -874,7 +911,7 @@ export class MapRenderer {
     }
     this.drawStacks(g, s, focus);
     this.drawNames(g, s, focus);
-    this.drawFx(g, s, time);
+    this.drawFx(g, s, this.lastTime);
   }
 
   drawStacks(g: CanvasRenderingContext2D, s: GameState, focus: Set<string> | null) {
@@ -897,7 +934,7 @@ export class MapRenderer {
       if (!st.moving || Math.hypot(st.sx - st.ax, st.sy - st.ay) > 8) { g.strokeStyle = 'rgba(20,14,8,0.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(st.ax, st.ay - 4); g.lineTo(st.sx - 4, st.sy + 6); g.stroke(); }
       if (st.march) this.drawColumn(g, st, f?.color ?? '#888', s.armies[st.armies[0]]);
       g.translate(st.sx, st.sy);
-      if (st.moving) g.translate(0, Math.sin(this.lastTime / 180 + st.sx) * 1.2);
+      if (st.moving) g.translate(0, Math.sin(this.decoT / 180 + st.sx) * 1.2);
       const dk = Math.max(0.78, Math.min(1.2, depthAt(this.h, st.sy)));
       g.scale(dk, dk);
       // 落地之影
@@ -959,7 +996,7 @@ export class MapRenderer {
     const len = Math.hypot(st.march![0], st.march![1]) || 1;
     const ux = st.march![0] / len, uy = st.march![1] / len;
     const n = Math.max(4, Math.min(9, Math.round(Math.sqrt(a.troops) / 22)));
-    const cav = a.mix.cav >= 0.35, t = this.lastTime;
+    const cav = a.mix.cav >= 0.35, t = this.decoT;
     g.save();
     // 水师：画船影与尾波，不画步卒扬尘（2026-11-28 复核）
     if (a.mix.navy >= 0.3) {
