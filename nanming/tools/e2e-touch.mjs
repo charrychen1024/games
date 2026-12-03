@@ -322,6 +322,7 @@ async function flow(w, hgt) {
   const inFight = await page.evaluate(() => !!window.NM_siege && !window.NM_siege.sim.over);
   check(`${V} 攻城战开打`, inFight);
   check(`${V} D4-3 触屏操作条出现`, await T.visible('#btouch') && await T.visible('#bt-all') && await T.visible('#bt-grp-1') && await T.visible('#bt-deselect') && await T.visible('#bt-pause'));
+  check(`${V} D3-1 劝降的成算直接写在按钮上`, /成算 \d+%/.test(await T.text('#siege-persuade')), await T.text('#siege-persuade'));
   // 先暂停再操作，免得营伍跑动
   await T.tap('#bt-pause'); await T.wait(300);
   check(`${V} D4-3 点“暂停”即暂停`, (await T.text('#bt-pause')).includes('继续'), await T.text('#bt-pause'));
