@@ -17,7 +17,7 @@ export const FACTIONS = ['hongguang', 'qing', 'shun', 'xi', 'zheng'];
 const NAME: Record<string, string> = { hongguang: '弘光', qing: '大清', shun: '大顺', xi: '张献忠部', zheng: '郑氏' };
 
 interface Job { faction: string; seed: number; proxy: boolean; until?: number }
-interface Game { faction: string; seed: number; proxy: boolean; alive46: boolean; capital46: boolean; fellTurn: number | null; unified: boolean; crisisTurn: number | null; endTurn: number; end: string; error?: string; ms: number }
+interface Game { faction: string; seed: number; proxy: boolean; alive46: boolean; capital46: boolean; fellTurn: number | null; unified: boolean; crisisTurn: number | null; endTurn: number; cityMonths: number; endCities: number; peakCities: number; startCities: number; end: string; error?: string; ms: number }
 
 /** 跑一局：返回指标原始值；代玩统一时附逐月命令 */
 export function playOne(job: Job): Game & { orders?: Order[][] } {
@@ -26,7 +26,7 @@ export function playOne(job: Job): Game & { orders?: Order[][] } {
   const cap = s.factions[job.faction].capital;
   const start = citiesOf(s, s.player).length;
   const t46 = turnOf(1646, 12), stop = job.until ? Math.min(TOTAL_TURNS, turnOf(job.until, 12) + 1) : TOTAL_TURNS;
-  const g: Game = { faction: job.faction, seed: job.seed, proxy: job.proxy, alive46: false, capital46: false, fellTurn: null, unified: false, crisisTurn: null, endTurn: 0, end: '', ms: 0 };
+  const g: Game = { faction: job.faction, seed: job.seed, proxy: job.proxy, alive46: false, capital46: false, fellTurn: null, unified: false, crisisTurn: null, endTurn: 0, end: '', ms: 0, cityMonths: 0, endCities: 0, peakCities: start, startCities: start };
   const log: Order[][] = [];
   try {
     while (!s.ended && s.turn < stop) {
@@ -36,6 +36,7 @@ export function playOne(job: Job): Game & { orders?: Order[][] } {
       s = r.state;
       const n = s.factions[s.player]?.defunct ? 0 : citiesOf(s, s.player).length;
       if (g.crisisTurn === null && n <= start * 0.7) g.crisisTurn = turn;
+      g.cityMonths += n; g.endCities = n; g.peakCities = Math.max(g.peakCities, n);
       if (turn === t46) { g.alive46 = n > 0; g.capital46 = s.cities[cap]?.controller === s.player; }
     }
   } catch (e) { g.error = String((e as Error)?.stack ?? e).slice(0, 400); }
@@ -61,6 +62,10 @@ export function metrics(gs: Game[], lastYear = 1662) {
     unifyRate: pct(gs.map(g => g.unified)),
     crisisMonth: median(gs.map(g => g.crisisTurn ?? TOTAL_TURNS)),
     fall6m: pct(gs.map(g => g.fellTurn !== null && g.fellTurn <= 6)),
+    // 补充指标（B2 第一轮后增设）：城年 = 逐月城数之和 / 12，按开局城数折算；终局城数中位
+    cityYears: Math.round(median(gs.map(g => g.cityMonths / 12 / Math.max(1, g.startCities))) * 10) / 10,
+    endCities: median(gs.map(g => g.endCities)),
+    grow: pct(gs.map(g => g.endCities > g.startCities)),
     errors: gs.filter(g => g.error).length,
     avgMs: Math.round(gs.reduce((n, g) => n + g.ms, 0) / Math.max(1, gs.length)),
   };
@@ -113,13 +118,13 @@ async function main() {
     for (let i = 0; i < Math.min(workers, jobs.length); i++) spawn();
   });
   const lastYear = until ?? 1662;
-  const out: Record<string, { idle?: M; proxy?: M; gain?: { years: number; unify: number }; stars?: number }> = {};
+  const out: Record<string, { idle?: M; proxy?: M; gain?: { years: number; unify: number; cityYears: number }; stars?: number }> = {};
   for (const f of factions) {
     const pick = (p: boolean) => games.filter(g => g.faction === f && g.proxy === p).sort((a, b) => a.seed - b.seed);
     const r: (typeof out)[string] = {};
     if (pick(false).length) r.idle = metrics(pick(false), lastYear);
     if (pick(true).length) { r.proxy = metrics(pick(true), lastYear); r.stars = starsOf(r.proxy); }
-    if (r.idle && r.proxy) r.gain = { years: r.proxy.medianFallYear - r.idle.medianFallYear, unify: Math.round((r.proxy.unifyRate - r.idle.unifyRate) * 10) / 10 };
+    if (r.idle && r.proxy) r.gain = { years: r.proxy.medianFallYear - r.idle.medianFallYear, unify: Math.round((r.proxy.unifyRate - r.idle.unifyRate) * 10) / 10, cityYears: Math.round((r.proxy.cityYears - r.idle.cityYears) * 10) / 10 };
     out[f] = r;
   }
   let commit = '';
@@ -127,18 +132,18 @@ async function main() {
   mkdirSync('test-results', { recursive: true });
   writeFileSync('test-results/difficulty.json', JSON.stringify({ date: new Date().toISOString(), commit, n, seed0, until: until ?? null, seconds: Math.round((Date.now() - t0) / 1000), factions: out, games }, null, 1));
   // 对照表
-  const row = (m?: M) => m ? `${m.survive2y}% | ${m.capital2y}% | ${m.medianFallYear} | ${m.unifyRate}% | ${m.crisisMonth} | ${m.fall6m}%` : '— | — | — | — | — | —';
+  const row = (m?: M) => m ? `${m.survive2y}% | ${m.capital2y}% | ${m.medianFallYear} | ${m.unifyRate}% | ${m.crisisMonth} | ${m.fall6m}% | ${m.cityYears} | ${m.endCities} | ${m.grow}%` : '— | — | — | — | — | — | — | — | —';
   console.log(`\n难度测量 ${n} 局/家${until ? `（快速档：跑到 ${until} 年末）` : ''}，用时 ${Math.round((Date.now() - t0) / 1000)} 秒，提交 ${commit}`);
-  console.log('| 势力 | 方式 | 两年存活 | 都城保有 | 中位存活年 | 统一率 | 首次危机月 | 半年内覆灭 |');
-  console.log('|---|---|---|---|---|---|---|---|');
+  console.log('| 势力 | 方式 | 两年存活 | 都城保有 | 中位存活年 | 统一率 | 首次危机月 | 半年内覆灭 | 城年（开局城数倍） | 终局城数 | 终局多于开局 |');
+  console.log('|---|---|---|---|---|---|---|---|---|---|---|');
   for (const f of factions) {
     const r = out[f];
     console.log(`| ${NAME[f] ?? f} | 放任 | ${row(r.idle)} |`);
     console.log(`| ${NAME[f] ?? f} | 代玩 | ${row(r.proxy)} |`);
   }
-  console.log('\n| 势力 | 操作收益（存活年） | 操作收益（统一率） | 建议星级 | 报错局数 |');
-  console.log('|---|---|---|---|---|');
-  for (const f of factions) { const r = out[f]; console.log(`| ${NAME[f] ?? f} | ${r.gain?.years ?? '—'} | ${r.gain?.unify ?? '—'} | ${r.stars ?? '—'} | ${(r.idle?.errors ?? 0) + (r.proxy?.errors ?? 0)} |`); }
+  console.log('\n| 势力 | 操作收益（存活年） | 操作收益（统一率） | 操作收益（城年） | 建议星级 | 报错局数 |');
+  console.log('|---|---|---|---|---|---|');
+  for (const f of factions) { const r = out[f]; console.log(`| ${NAME[f] ?? f} | ${r.gain?.years ?? '—'} | ${r.gain?.unify ?? '—'} | ${r.gain?.cityYears ?? '—'} | ${r.stars ?? '—'} | ${(r.idle?.errors ?? 0) + (r.proxy?.errors ?? 0)} |`); }
 }
 
 if (!isMainThread) {

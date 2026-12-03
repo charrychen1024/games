@@ -155,7 +155,9 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
     if (underPlayer) continue;
     const { dist } = distancesFrom(a.location, sea);
     // 救援：本方受威胁的城（近者优先）；敌弱则就地出击
-    const help = danger.find(d => !claimed.has(d.node) && dist[d.node] !== undefined && dist[d.node] <= 20 && (d.node === capNode || dist[d.node] <= 12));
+    // 代玩：自己所驻之城受威胁，先守本城（B2 发现两军各弃本城去救对方之城、逐月对调；电脑一方暂不改，免得动了既有局面，留待下轮）
+    const help = (opt.proxy ? danger.find(d => d.node === a.location && !claimed.has(d.node)) : undefined)
+      ?? danger.find(d => !claimed.has(d.node) && dist[d.node] !== undefined && dist[d.node] <= 20 && (d.node === capNode || dist[d.node] <= 12));
     if (help && help.at && help.at !== a.location && power > help.foe * 1.5 && dist[help.at] !== undefined && dist[help.at] <= 12) {
       claimed.add(help.node);
       orders.push({ id: id(), kind: 'army', army: a.id, order: { kind: 'move', target: help.at, attack: true } });
@@ -795,8 +797,13 @@ export function planFor(s: GameState, f: string, _opt: { proxy: true } = { proxy
     const pool = Object.values(t.chars).filter(c => c.faction === f && c.status === 'active' && !busy.has(c.id) && c.id !== fac.leader && !c.royal && c.ab.tong >= min && !t.missions.some(m => (m.order as { char?: string }).char === c.id));
     return pool.filter(c => !govs.has(c.id)).sort((x, y) => y.ab.tong - x.ab.tong)[0] ?? pool.sort((x, y) => y.ab.tong - x.ab.tong)[0];
   };
-  const main = citiesOf(t, f).filter(c => !t.sieges[c.id]).sort((a, b) => b.garrison - a.garrison)[0];
-  if (main && main.garrison >= 27000) { const cmd = pickCmd(45); if (cmd) take({ id: id(), kind: 'raise', node: main.id, char: cmd.id, troops: Math.min(40000, main.garrison - 15000), navy: false }); }
+  // 玩家只能一城一城地出兵（电脑另有多城会兵），故门槛按单城余兵算：留足守兵（至少八千）后余一万以上即出兵
+  const spareOf = (c: GameState['cities'][string]) => Math.floor((c.garrison - Math.max(8000, keepOf(t, f, c.id))) / 500) * 500;
+  for (let k = 0; k < 2; k++) {
+    const main = citiesOf(t, f).filter(c => !t.sieges[c.id]).sort((a, b) => spareOf(b) - spareOf(a))[0];
+    const cmd = main && spareOf(main) >= 10000 ? pickCmd(45) : undefined;
+    if (!cmd || !take({ id: id(), kind: 'raise', node: main.id, char: cmd.id, troops: Math.min(40000, spareOf(main)), navy: false })) break;
+  }
   const mine = citiesOf(t, f);
   if (armiesOf(t, f).length < Math.max(2, Math.ceil(mine.length / 6))) {
     const spare = mine.filter(c => !t.sieges[c.id]).map(c => ({ c, n: Math.floor((c.garrison - keepOf(t, f, c.id)) / 500) * 500 })).filter(x => x.n >= 3000).sort((a, b) => b.n - a.n)[0];
