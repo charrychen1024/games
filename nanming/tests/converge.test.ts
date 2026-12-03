@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { createGame } from '../src/data/scenario1644';
 import { resolveMonth, runMonthAuto } from '../src/core/turn';
-import { autoResolve } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import type { GameState, Order } from '../src/core/types';
 
 function month(s: GameState, orders: Order[]) {

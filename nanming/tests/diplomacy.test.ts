@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { createGame } from '../src/data/scenario1644';
 import { resolveMonth } from '../src/core/turn';
-import { autoResolve } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { proposalsFor, strengthOf, applyOffer, aiDiplomacyTalks } from '../src/core/diplomacy';
 import { setStance, stance, citiesOf } from '../src/core/state';
 import type { GameState, Order } from '../src/core/types';

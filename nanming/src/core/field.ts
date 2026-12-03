@@ -206,15 +206,32 @@ function compose(units: FUnit[], side: 'att' | 'def', s: BattleSide, mode: 'fiel
   const morale = Math.max(22, avgMorale(s));
   const mix = s.mix;
   const parts: { kind: FKind; name: string; share: number; pos: [number, number] }[] = [];
+  // 编成随人数、兵种比例连续变化（B1-1a）：分翼、分营都按比例渐次长出，不因多一人整营改编
+  const side0 = rng.next() < 0.5 ? 180 : 820;
+  const ramp = (x: number, a: number, b: number) => clamp((x - a) / (b - a), 0, 1);
+  /** 主力（步营或主船）：一营 → 两翼 → 中军加两翼。t 为一分为二的进度，u 为再添中军的进度 */
+  const mains = (share: number, n: number, [lo1, hi1, lo2, hi2]: number[], names: [string, string, string], y: number) => {
+    const t2 = ramp(n, lo1, hi1), u = ramp(n, lo2, hi2);
+    const center = (1 - t2) + t2 * u / 3, wing = (1 - center) / 2, dx = 100 + 70 * u;
+    parts.push({ kind: 'inf', name: names[0], share: share * center, pos: [500, y] },
+      { kind: 'inf', name: names[1], share: share * wing, pos: [500 - dx, y + 5] }, { kind: 'inf', name: names[2], share: share * wing, pos: [500 + dx, y + 5] });
+  };
   if (mode === 'field') {
-    if (mix.gun >= 0.12) parts.push({ kind: 'art', name: '炮营', share: mix.gun * 0.4, pos: [500, 840] }, { kind: 'gun', name: '火器营', share: mix.gun * 0.6, pos: [500, 700] });
-    else if (mix.gun > 0.03) parts.push({ kind: 'gun', name: '弓铳营', share: mix.gun, pos: [500, 700] });
-    if (mix.cav > 0.22) parts.push({ kind: 'cav', name: '左骑', share: mix.cav / 2, pos: [170, 790] }, { kind: 'cav', name: '右骑', share: mix.cav / 2, pos: [830, 790] });
-    else if (mix.cav > 0.05) parts.push({ kind: 'cav', name: '骑营', share: mix.cav, pos: [rng.next() < 0.5 ? 180 : 820, 790] });
+    // 火器：炮营随火器比例（一成一至一成三）渐次分出，与攻城同一思路
+    if (mix.gun > 0.03) {
+      const art = mix.gun * 0.4 * ramp(mix.gun, 0.11, 0.13);
+      if (art > 0) parts.push({ kind: 'art', name: '炮营', share: art, pos: [500, 840] });
+      parts.push({ kind: 'gun', name: mix.gun >= 0.12 ? '火器营' : '弓铳营', share: mix.gun - art, pos: [500, 700] });
+    }
+    // 骑兵：一营在一侧；骑兵渐多（二成一至二成三），另一翼渐次长成，两翼均分
+    if (mix.cav > 0.05) {
+      const second = mix.cav * ramp(mix.cav, 0.21, 0.23) / 2;
+      const two = second > 0;
+      parts.push({ kind: 'cav', name: two ? (side0 < 500 ? '左骑' : '右骑') : '骑营', share: mix.cav - second, pos: [side0 < 500 ? 170 : 830, 790] });
+      if (two) parts.push({ kind: 'cav', name: side0 < 500 ? '右骑' : '左骑', share: second, pos: [side0 < 500 ? 830 : 170, 790] });
+    }
     const inf = 1 - parts.reduce((n, p) => n + p.share, 0);
-    const n = total * inf > 26000 ? 3 : total * inf > 10000 ? 2 : 1;
-    const slots: [string, [number, number]][] = n === 3 ? [['中军', [500, 770]], ['左翼', [320, 775]], ['右翼', [680, 775]]] : n === 2 ? [['左翼', [400, 770]], ['右翼', [600, 770]]] : [['中军', [500, 770]]];
-    for (const [name, pos] of slots) parts.push({ kind: 'inf', name, share: inf / n, pos });
+    mains(inf, total * inf, [9000, 11000, 24000, 28000], ['中军', '左翼', '右翼'], 770);
   } else {
     const fire = weather === 'wind' && mix.navy > 0.2 ? 0.04 : 0;
     if (mix.gun > 0.05) parts.push({ kind: 'art', name: '炮船', share: mix.gun, pos: [500, 860] });
@@ -222,14 +239,16 @@ function compose(units: FUnit[], side: 'att' | 'def', s: BattleSide, mode: 'fiel
     const fast = Math.max(mix.cav, mix.navy * 0.25);
     parts.push({ kind: 'cav', name: '快船', share: fast, pos: [800, 760] });
     const main = 1 - parts.reduce((n, p) => n + p.share, 0);
-    const n = total * main > 20000 ? 3 : total * main > 8000 ? 2 : 1;
-    const slots: [string, [number, number]][] = n === 3 ? [['中军', [500, 760]], ['左哨', [330, 780]], ['右哨', [670, 780]]] : n === 2 ? [['左哨', [420, 770]], ['右哨', [600, 770]]] : [['中军', [500, 770]]];
-    for (const [name, pos] of slots) parts.push({ kind: 'inf', name, share: main / n, pos });
+    mains(main, total * main, [7000, 9000, 18000, 22000], ['中军', '左哨', '右哨'], 760);
   }
-  let left = total;
+  // 按比例取整，零头给零头最大的几营（只给本有份额者），不凭舍入凭空多出一营
+  const raw = parts.map(p => Math.max(0, total * p.share));
+  const cnt = raw.map(Math.floor);
+  let rest = total - cnt.reduce((a, x) => a + x, 0);
+  const order = raw.map((x, i) => i).filter(i => raw[i] > 0).sort((a, b) => (raw[b] - cnt[b]) - (raw[a] - cnt[a]) || a - b);
+  for (let k = 0; rest > 0 && order.length; k++, rest--) cnt[order[k % order.length]]++;
   parts.forEach((p, i) => {
-    const n = i === parts.length - 1 ? left : Math.max(0, Math.round(total * p.share));
-    left -= n;
+    const n = cnt[i];
     if (n < 1) return;
     // 守方阵在上：纵向翻转；横向也翻转，好让“左翼”在守方镜头里仍在左
     const [x, y] = side === 'att' ? p.pos : [1000 - p.pos[0], 1000 - p.pos[1]];

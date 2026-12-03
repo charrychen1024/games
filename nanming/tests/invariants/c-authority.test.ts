@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildSiegeBattle } from '../../src/core/military';
 import { createSiege, defDecision, momentS } from '../../src/core/siege';
-import { autoResolve } from '../../src/core/battle';
+import { autoResolve } from '../../src/core/resolve';
 import { validateOrder } from '../../src/core/orders';
 import { runMonthAuto, type Interrupt, type Answer } from '../../src/core/turn';
 import { aiOrders, aiFixSupply, aiPayArmies, aiDefections, aiRaiseArmies, aiAttrition, aiDiplomacy, aiSorties, aiMusters, aiOpportunism, aiConduct, aiEvacuate, aiDiscord, aiIntrigue, aiRegarrison } from '../../src/core/ai';

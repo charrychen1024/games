@@ -396,6 +396,8 @@ export function applyBattle(s: GameState, b: BattleState, manual: boolean) {
     }
   }
   void winnerSide;
+  // 打光了的军队不再留在原地充作守军（B1-1g：零人之军挡在城中，城随后又被判空城陷落）
+  for (const a of [...attArmies, ...defArmies]) if (s.armies[a.id] && a.troops <= 0) disband(s, a);
 }
 
 /** 野战得胜之后的降卒：败兵中有一部分被俘（大胜约四分之一、小胜约八分之一）。

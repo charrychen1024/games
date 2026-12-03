@@ -19,7 +19,8 @@ import { setScene, setIntensity, click, gong, battleSfx } from './audio';
 import { barkLine } from './barks';
 import { isReduced } from './motion';
 import { scene, type SceneKind, type Party } from './scene';
-import { autoResolve, lossesOf } from '../core/battle';
+import { lossesOf } from '../core/battle';
+import { autoResolve } from '../core/resolve';
 import gsap from 'gsap';
 
 const ic = (name: string) => { const sp = h('span', { style: { display: 'contents' } }); sp.innerHTML = iconSvg(name); return sp; };

@@ -2,7 +2,7 @@
  * 统计开战多少秒结束、双方折损。npx tsx tools/field-audit.ts */
 import { createGame } from '../src/data/scenario1644';
 import { resolveMonth } from '../src/core/turn';
-import { autoResolve } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { createField, stepField, aiField } from '../src/core/field';
 import { createSiege, stepSiege, aiCommands } from '../src/core/siege';
 import type { BattleState } from '../src/core/types';

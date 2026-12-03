@@ -17,6 +17,8 @@ export interface ForAllOpts<P extends Params> {
   seed?: number;
   /** 自定义缩小：给出若干“更小”的候选参数。缺省按数值字段向 0 缩小 */
   shrink?: (p: P) => P[];
+  /** 缩小时最多再试几个候选（缺省 400；单个局面很慢时调小） */
+  budget?: number;
   /** 数值字段的下限（缺省 0） */
   floor?: Partial<Record<keyof P, number>>;
 }
@@ -70,7 +72,7 @@ export function forAll<P extends Params>(name: string, gen: (rng: Rng, i: number
     const p = gen(makeRng(base * 1_000_003 + i), i);
     const why = run1(check, p);
     if (!why) continue;
-    const sh = shrinkCase(p, why, check, opts);
+    const sh = shrinkCase(p, why, check, opts, opts.budget);
     const f: Failure<P> = { case: i, params: p, why, shrunk: sh.p, shrunkWhy: sh.why, steps: sh.steps };
     throw new Error(report(name, f));
   }

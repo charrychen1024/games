@@ -1,6 +1,7 @@
 /* 战役层与即时战斗的接口：自动结算、战报措辞、跨月城防、阵前劝降、围城粮道 */
 import { describe, it, expect } from 'vitest';
-import { createBattle, makeSide, autoResolve, lossesOf, outcomeText, sideTroops } from '../src/core/battle';
+import { createBattle, makeSide, lossesOf, outcomeText, sideTroops } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { createSiege, stepSiege, aiCommands, toBattleResult, persuade, persuadeOdds, runSiege, GATE_SEG, SEGMENTS, autoMomentS } from '../src/core/siege';
 import { supplyBlock } from '../src/core/economy';
 import { yangzhouSiegeState } from '../src/data/presets';

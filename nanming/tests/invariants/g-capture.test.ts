@@ -2,7 +2,7 @@
  * 守方仍有能战的部队、攻方未破城时，不得判“陷城”。 */
 import { describe, expect, it } from 'vitest';
 import { cityDefenders } from '../../src/core/military';
-import { autoResolve } from '../../src/core/battle';
+import { autoResolve } from '../../src/core/resolve';
 import { runMonthAuto, type Interrupt, type Answer } from '../../src/core/turn';
 import type { GameState } from '../../src/core/types';
 import { forAll, TIMEOUT, pick } from './run';
@@ -35,7 +35,9 @@ export function captureWhy(before: GameState, after: GameState): string | null {
     const lost = (fs: string[]) => fs.some(f => side.has(f));
     const routed = after.battles.some(b => b.turn === t && b.node === id && b.kind !== 'siege' && !b.draw
       && ((b.winner === 'attacker' && lost(b.defendingFactions ?? [b.defender])) || (b.winner === 'defender' && lost(b.attackingFactions ?? [b.attacker]))));
-    if (g0 <= 0 && (routed || !cityDefenders(after, id).length)) continue;
+    // 月末城中已无原守方之军（打光遣散或退走）
+    const left = Object.values(after.armies).some(a => a.location === id && a.progress === 0 && a.troops > 0 && side.has(a.faction));
+    if (g0 <= 0 && (routed || !left)) continue;
     return `${id} 未经破城而判陷城：月初驻军 ${g0}、城中之军 ${d0}，本月此地战事：${after.battles.filter(b => b.turn === t && b.node === id).map(b => `${b.kind}/${b.winner}${b.draw ? '/平' : ''}`).join('、') || '无'}`;
   }
   return null;
@@ -82,6 +84,14 @@ describe('B1-1g 易主有因', () => {
     expect(out.flags.lost_how_kaifeng).toBe('弃城');
     expect(out.reports.some(r => r.cat === '易主' && r.text.includes('开封') && r.text.includes('守军覆没'))).toBe(false);
     expect(captureWhy(s, out)).toBeNull();
+  });
+
+  it('B1-1g-5 反例：城中之军野战打光，不留零人之军守城', () => {
+    const p: CityParams = { role: 'overlord', player: 'hongguang', host: 'mingprov', attacker: 'qing', cityIdx: 0, garrison: 0, relief: 3, hostArmy: 0, attackers: 2280, blockers: 43695, wall: 3, grain: 4433, mix: 4, assault: 1, seed: 487632 };
+    expect(checkSiegeMonth(p)).toBeNull();
+    const { s, node } = buildCity(p)!;
+    const out = runMonthAuto(s, [], playerHolds(node));
+    expect(Object.values(out.armies).filter(a => a.troops <= 0).map(a => a.id)).toEqual([]);
   });
 
   it('B1-1g-2 围城局面：易主须有缘由，陷城须破城或城中无兵', () => {

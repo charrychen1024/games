@@ -1,7 +1,7 @@
 /* 人物够不够用：各家每年城数、主官空缺、可用人物（在职、被执、未出仕）。npx tsx tools/char-audit.ts */
 import { createGame } from '../src/data/scenario1644';
 import { resolveMonth } from '../src/core/turn';
-import { autoResolve } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 for (const p of ['hongguang', 'qing']) {
   let s = createGame(p, 7);
   for (let m = 0; m <= 48; m++) {

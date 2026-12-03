@@ -55,7 +55,7 @@ function checkConvoy(p: ConvoyParams): string | null {
   for (let m = 0; m < 14; m++) {
     if (m === p.cutMonth && p.cut) {
       setStance(s, foe, P, 'war');
-      const rest = last?.path ?? [];
+      const rest: string[] = last?.path ?? [];
       const at = rest[p.cutAt % Math.max(1, rest.length)] ?? B.id;
       if (p.cut === 1 && s.cities[at]) s.cities[at].controller = foe;
       if (p.cut === 2) s.cities[B.id].controller = foe;
@@ -65,7 +65,7 @@ function checkConvoy(p: ConvoyParams): string | null {
     const reps0 = s.reports.length;
     const ledger0 = s.ledger.length;
     arriveConvoys(s);
-    const now = s.convoys?.find(v => v.id === 'tr');
+    const now: Convoy | undefined = s.convoys?.find(v => v.id === 'tr');
     for (const e of s.ledger.slice(ledger0)) if (e.src.ref === 'tr' && e.delta > 0) {
       if (e.field === 'silver') delivered.silver += e.delta;
       if (e.field === 'grain') delivered.grain += e.delta;
