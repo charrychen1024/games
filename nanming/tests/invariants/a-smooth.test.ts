@@ -22,6 +22,14 @@ describe('B1-1a 兵力平滑', () => {
     ] as const) expect(Math.abs(wins(p, n - 1, seeds) - wins(p, n, seeds))).toBeLessThanOrEqual(3);
   }, TIMEOUT);
 
+  // 未解（深度档反例，留待下一轮）：水战主船过七千人、两哨初分时，哪怕两哨只有一两人，攻方 128 局胜场也由 64 升到 87。
+  // 已排除夹击加成与“小营引走敌军”两种解释（改后无效或牵动全局平衡），根因尚在战场行为里。
+  it.skip('B1-1a-4 未解：水战两哨初分（第二军 2300→2301 人）胜场跳变', () => {
+    const p: SmoothParams = { kind: 'naval', a1: 7474, m1: 3, a2: 111, m2: 0, def: 9199, dm: 3, garrison: 0, wall: 81, tong: 63, terrain: 1, seed: 342531 };
+    const seeds = seedsOf(128, p.seed);
+    expect(Math.abs(wins(p, 2300, seeds) - wins(p, 2301, seeds))).toBeLessThanOrEqual(16);
+  });
+
   it('B1-1a-2 原例：333/334 人攻 133、499/500 人攻 200、2,307/2,308 人攻 1,000', () => {
     const one = (a: number, d: number, kind: 'siege' | 'field', wall: number): SmoothParams => ({ kind, a1: 0, m1: 0, a2: a, m2: 0, def: kind === 'siege' ? 0 : d, dm: 0, garrison: kind === 'siege' ? d : 0, wall, tong: 60, terrain: 0, seed: 0 });
     const seeds = seedsOf(64, 0);
