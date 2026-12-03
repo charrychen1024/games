@@ -434,6 +434,23 @@ try {
   check('读档后日期一致', (await text('#date-label')) === saved, `${saved} vs ${await text('#date-label')}`);
   check('存档压缩存放', (await page.evaluate(() => localStorage.getItem('nanming:slot:1') ?? '')).startsWith('LZ1:'));
 
+  console.log('C-V2 存档双写（localStorage 与 IndexedDB）');
+  const idbSlots = () => page.evaluate(() => new Promise(res => { const o = indexedDB.open('nanming'); o.onerror = () => res([]); o.onsuccess = () => { const db = o.result; if (!db.objectStoreNames.contains('kv')) { db.close(); return res([]); } const r = db.transaction('kv').objectStore('kv').getAllKeys(); r.onsuccess = () => { db.close(); res(r.result.map(String).filter(k => k.startsWith('slot:'))); }; r.onerror = () => { db.close(); res([]); }; }; }));
+  await page.evaluate(() => NM.kv.flush?.());
+  check('C-V2 存档同时写进 IndexedDB', (await idbSlots()).includes('slot:1'), JSON.stringify(await idbSlots()));
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('nanming:slot:')) localStorage.removeItem(k); });
+  await page.reload();
+  await page.waitForSelector('#btn-new', { state: 'visible', timeout: 8000 }).catch(() => {});
+  check('C-V2 清空 localStorage 后刷新，标题页“继续”读到从 IndexedDB 恢复的存档', await visible('#btn-continue'));
+  check('C-V2 恢复后 localStorage 也补回', (await page.evaluate(() => localStorage.getItem('nanming:slot:1') ?? '')).startsWith('LZ1:'));
+  await page.evaluate(() => new Promise(res => { const o = indexedDB.open('nanming'); o.onsuccess = () => { const db = o.result; const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').clear(); t.oncomplete = () => { db.close(); res(); }; }; o.onerror = () => res(); }));
+  check('C-V2 （清空 IndexedDB）', (await idbSlots()).length === 0);
+  await page.reload();
+  await page.waitForSelector('#btn-new', { state: 'visible', timeout: 8000 }).catch(() => {});
+  check('C-V2 清空 IndexedDB 后刷新，存档仍在，并由 localStorage 补回 IndexedDB', await visible('#btn-continue') && (await page.evaluate(() => NM.kv.flush?.()), (await idbSlots()).includes('slot:1')), JSON.stringify(await idbSlots()));
+  await page.click('#btn-continue');
+  await wait(500);
+
   console.log('声音与演出（视听审查 2、4）');
   await page.click('#btn-menu');
   check('菜单有配乐、环境、音效三条滑杆', (await page.locator('#menu input[type=range]').count()) === 3 && await visible('#vol-amb'));
@@ -452,7 +469,16 @@ try {
 
   console.log('存档写入失败（审查 02）');
   const old1 = await page.evaluate(() => localStorage.getItem('nanming:slot:1'));
+  // localStorage 写满而 IndexedDB 收下：照常存入
   await page.evaluate(() => { window.__setItem = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('quota', 'QuotaExceededError'); }; });
+  await page.click('#btn-menu');
+  await page.click('#btn-save');
+  await page.click('[data-save="3"]');
+  await wait(400);
+  check('C2-1 localStorage 写满时由 IndexedDB 收下，仍报已存入', (await text('#toast')).includes('已存入存档 3') && !(await visible('#save-fail')), await text('#toast'));
+  await page.evaluate(() => { NM.closeModal(); document.querySelectorAll('#toast > *').forEach(e => e.remove()); });
+  // 两处都写不进：报未保存
+  await page.evaluate(() => { window.__put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function () { throw new DOMException('quota', 'QuotaExceededError'); }; });
   await page.click('#btn-menu');
   await page.click('#btn-save');
   await page.click('[data-save="1"]');
@@ -465,7 +491,8 @@ try {
   await page.click('[data-save="2"]');
   await wait(200);
   check('空槽写入失败也不出现存档', !(await page.evaluate(() => localStorage.getItem('nanming:slot:2'))));
-  await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; });
+  check('空槽写入失败，读档也读不到', await page.evaluate(() => !NM.kv.get('slot:2')));
+  await page.evaluate(() => { Storage.prototype.setItem = window.__setItem; IDBObjectStore.prototype.put = window.__put; });
   await page.keyboard.press('Escape');
   await page.evaluate(() => { document.querySelector('#save-fail')?.remove(); NM.closeModal(); });
 

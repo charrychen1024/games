@@ -8,6 +8,9 @@ import { saveTo, loadFrom, serialize, deserialize, SLOTS, type Slot } from '../.
 import type { App } from '../app';
 import { ic } from '../common';
 
+/** 本次打开是否已申请过持久存储 */
+let persistAsked = false;
+
 export const savesDialog = {
   openSaves(this: App, fromTitle: boolean) {
     const rows: HTMLElement[] = [];
@@ -37,10 +40,20 @@ export const savesDialog = {
     if (this.resolving) return;
     if (this.orders.length) this.toast('本月未结束的命令不会存入', 'info');
     if (!saveTo(this.kv, slot, this.s!, this.saveLabel(this.s!))) { this.saveFailed(`存档 ${slot}`); return; }
-    if (this.kv.volatile) this.volatileWarn();
-    else this.toast(`已存入存档 ${slot}`, 'save');
     this.closeModal();
     this.openSaves(false);
+    this.afterSave(slot, `存档 ${slot}`, () => { if (this.kv.volatile) this.volatileWarn(); else this.toast(`已存入存档 ${slot}`, 'save'); });
+  },
+
+  /** 写入落定后再报结果：双写存储两处都没留住时报未保存（旧档未动）；首次留住时申请持久存储（C2-2） */
+  afterSave(this: App, slot: Slot, what: string, ok: () => void) {
+    const kv = this.kv;
+    if (!kv.settle) { ok(); return; }
+    void kv.settle('slot:' + slot).then(good => {
+      if (!good) { this.saveFailed(what); if ($('#modal .slot')) { this.closeModal(); this.openSaves(false); } return; }
+      ok();
+      if (!persistAsked && !kv.volatile) { persistAsked = true; void import('../persist').then(m => m.requestPersist(kv)).catch(() => {}); }
+    });
   },
 
   autoSave(this: App) {
@@ -48,7 +61,7 @@ export const savesDialog = {
     // 样稿、试玩另存一档，不覆盖正篇的自动存档
     const slot: Slot = this.s.scenario === 'full' ? 'auto' : 'sample';
     if (!saveTo(this.kv, slot, this.s, this.saveLabel(this.s))) this.saveFailed('自动存档');
-    else if (this.kv.volatile && !this.warnedVolatile) this.volatileWarn();
+    else this.afterSave(slot, '自动存档', () => { if (this.kv.volatile && !this.warnedVolatile) this.volatileWarn(); });
   },
 
   /** 浏览器不许本地存储（隐私模式等）：存档只在这次打开期间有效 */

@@ -1,8 +1,17 @@
 import './assets/fonts/fonts.css';
 import './ui/style.css';
 import { App } from './ui/app';
+import { browserKV } from './ui/storage';
 
-const app = new App();
+const local = browserKV();
+// 存档双写（规格 C2-1）：IndexedDB 校对异步进行，模块按需取来、不进首屏 JS。先建地图（地形图同时开始加载），
+// 校对完再画标题页——“继续”才读得到从 IndexedDB 补回的存档
+const dual = import('./ui/persist').then(m => m.openPersistentKV(local)).catch(() => null);
+const app = new App(local, { title: false });
+void dual.then(kv => {
+  if (kv) app.kv = kv;
+  if (!app.s && !document.querySelector('#title .title-in')) app.showTitle();
+});
 // 新版上线后旧页面取不到已换名的资源：提示刷新，而不是报一串英文错误
 window.addEventListener('vite:preloadError', (e) => {
   e.preventDefault();

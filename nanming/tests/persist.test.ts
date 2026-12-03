@@ -80,6 +80,24 @@ describe('C2-1 存档双写', () => {
     expect(loadFrom({ ...memoryKV(), get: k => idb.map.get(k) ?? null }, '1')?.state.turn).toBe(2);
   });
 
+  it('C2-1 settle：写入后确认是否真的留住了（localStorage 写满且 IndexedDB 也失败时为假，读回旧档）', async () => {
+    const m = memoryKV();
+    let full = false, idbBad = false;
+    const local: KV = { ...m, set: (k, v) => full ? false : m.set(k, v) };
+    const mem = memoryAsyncKV();
+    const idb = { ...mem, set: async (k: string, v: string) => { if (idbBad) throw new Error('配额已满'); await mem.set(k, v); } };
+    const kv = await openDualKV(local, idb);
+    saveTo(kv, '1', { ...base, turn: 1 }, '旧');
+    expect(await kv.settle('slot:1')).toBe(true);
+    full = true;
+    saveTo(kv, '1', { ...base, turn: 2 }, '新');
+    expect(await kv.settle('slot:1')).toBe(true);          // IndexedDB 收下了
+    idbBad = true;
+    saveTo(kv, '1', { ...base, turn: 3 }, '更新');
+    expect(await kv.settle('slot:1')).toBe(false);         // 两处都没留住
+    expect(loadFrom(kv, '1')?.state.turn).toBe(2);          // 读到的是确实留住的那份
+  });
+
   it('C2-1 IndexedDB 不可用时退化为只写 localStorage，volatile 随 localStorage', async () => {
     const kv = await openDualKV(Object.assign(memoryKV(), { volatile: true }), null);
     expect(kv.volatile).toBe(true);

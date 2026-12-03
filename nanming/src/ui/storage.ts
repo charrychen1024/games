@@ -1,6 +1,9 @@
 /* 浏览器存储：把规则核心的 KV 接口接到 localStorage（核心不碰页面，见规格 A1-6） */
 import { memoryKV, type KV } from '../core/save';
 
+/** 界面用的存档存储：volatile 为真表示刷新即失；settle 为双写存储的“写入落定”（见 persist.ts） */
+export type AppKV = KV & { volatile?: boolean; settle?(key: string): Promise<boolean> };
+
 /** 浏览器本地存储；不可用时退回内存（隐私模式等），此时 volatile 为真，界面应告知玩家刷新即失 */
 export function browserKV(prefix = 'nanming:'): KV & { volatile?: boolean } {
   try {

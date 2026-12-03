@@ -11,7 +11,7 @@ import type { SceneKind, SceneOpts } from './scene';
 import { lunarOf } from '../core/calendar';
 import { friendly, nodeName } from '../core/state';
 import { orderBudget } from '../core/orders';
-import { browserKV } from './storage';
+import { browserKV, type AppKV } from './storage';
 import type { Ctx } from './ctx';
 import { yangzhouSiegeState } from '../data/presets';
 import { createGame } from '../data/scenario1644';
@@ -40,7 +40,8 @@ export class App implements Ctx {
   s: GameState | null = null;
   orders: Order[] = [];
   map: MapRenderer;
-  kv = browserKV();
+  /** 存档存储：main.ts 先给 localStorage，双写校对完换成 localStorage + IndexedDB（C2-1） */
+  kv: AppKV;
   seq = 0;
   resolving = false;
   /** 每次结算一个令牌：回到标题、读档、开新局时作废，旧的结算不再接着跑 */
@@ -60,7 +61,9 @@ export class App implements Ctx {
   targetMode: 'march' | 'supply' = 'march';
   drag: { x: number; y: number; moved: boolean } | null = null;
 
-  constructor() {
+  /** opts.title 为假时不立即画标题页（main.ts 等存档双写校对完再画，“继续”才读得到补回的存档） */
+  constructor(kv: AppKV = browserKV(), opts: { title?: boolean } = {}) {
+    this.kv = kv;
     const canvas = $('#map') as HTMLCanvasElement;
     this.map = new MapRenderer(canvas);
     this.map.resize();
@@ -79,7 +82,7 @@ export class App implements Ctx {
     this.bindTips();
     document.addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault(); });
     document.addEventListener('pointerdown', e => { if (!$('#menu').classList.contains('hidden') && !(e.target as HTMLElement).closest('#menu, #btn-menu')) this.toggleMenu(false); });
-    this.showTitle();
+    if (opts.title !== false) this.showTitle();
     (window as any).NM = this; // 调试与自动化测试入口
     (window as any).NM_nodePt = nodePt;
     (window as any).NM_newsArt = newsArt;
