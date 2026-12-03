@@ -2,8 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { layoutOf, askRotate } from '../src/ui/layout/tier';
-import { formOf, FORMS, PANEL_EL, swipeCloses, drawersToClose, type PanelId } from '../src/ui/layout/shell';
+import { layoutOf, askRotate, rotateMode } from '../src/ui/layout/tier';
+import { formOf, FORMS, PANEL_EL, swipeCloses, drawersToClose, overlaysToClose, mapShare, type PanelId } from '../src/ui/layout/shell';
 
 const root = path.join(__dirname, '..');
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
@@ -44,8 +44,8 @@ describe('A3-1 布局档位', () => {
 describe('A3-3 外壳', () => {
   it('A3-3 wide、desk 各面板一律为侧栏；未实现的形态退回侧栏', () => {
     for (const t of ['wide', 'desk'] as const) for (const p of Object.keys(PANEL_EL) as PanelId[]) expect(formOf(p, t)).toBe('side');
-    expect(Object.keys(FORMS).sort()).toEqual(['drawer', 'side']);
-    expect(formOf('city', 'phone')).toBe('side');
+    expect(Object.keys(FORMS).sort()).toEqual(['drawer', 'full', 'side']);
+    expect(formOf('dock', 'phone')).toBe('side');
   });
   it('D1-2 tablet：城池面板为右侧抽屉，军情为左侧抽屉，政令台与军队栏不变', () => {
     expect(formOf('city', 'tablet')).toBe('drawer');
@@ -65,6 +65,39 @@ describe('A3-3 外壳', () => {
     expect(drawersToClose('city', ['city', 'report'], 'tablet', 1180)).toEqual(['report']);
     expect(drawersToClose('city', ['city', 'report', 'dock'], 'tablet', 1366)).toEqual([]);
     expect(drawersToClose('city', ['city', 'report'], 'desk', 1100)).toEqual([]);
+  });
+});
+
+describe('E1 手机外壳', () => {
+  it('E2-2 E2-4 E2-5 phone：城池面板为右侧抽屉，军情为全屏，军队栏为左侧抽屉', () => {
+    expect(formOf('city', 'phone')).toBe('drawer');
+    expect(formOf('report', 'phone')).toBe('full');
+    expect(formOf('armybar', 'phone')).toBe('drawer');
+  });
+  it('E1-1 phone：打开一个抽屉或弹层，其余一概收起；其他档位不收', () => {
+    expect(overlaysToClose('city', ['city', 'armybar', 'menu'], 'phone')).toEqual(['armybar', 'menu']);
+    expect(overlaysToClose('report', ['city', 'report'], 'phone')).toEqual(['city']);
+    expect(overlaysToClose('menu', ['menu'], 'phone')).toEqual([]);
+    expect(overlaysToClose('city', ['city', 'armybar', 'menu'], 'tablet')).toEqual([]);
+    expect(overlaysToClose('city', ['city', 'menu'], 'wide')).toEqual([]);
+  });
+  it('E1-1 地图可见宽度：去掉左右遮挡后的占比', () => {
+    expect(mapShare(844, [[422, 844]])).toBeCloseTo(0.5);
+    expect(mapShare(667, [[0, 60], [327, 667]])).toBeCloseTo(267 / 667);
+    expect(mapShare(800, [])).toBe(1);
+    expect(mapShare(800, [[100, 300], [200, 500]])).toBeCloseTo(0.5);   // 重叠的遮挡只算一次
+  });
+});
+
+describe('E-V3 手机竖屏', () => {
+  it('E-V3 手机竖拿：全屏提示横过来，不能关；横过来即恢复', () => {
+    expect(rotateMode(390, 844, true, false)).toBe('lock');
+    expect(rotateMode(390, 844, true, true)).toBe('lock');     // 关不掉
+    expect(rotateMode(375, 667, false, false)).toBe('lock');   // 不看输入方式：手机尺寸的竖窗一律提示
+    expect(rotateMode(844, 390, true, false)).toBe('');
+    expect(rotateMode(768, 1024, true, false)).toBe('ask');    // 平板竖屏照旧可关
+    expect(rotateMode(768, 1024, true, true)).toBe('');
+    expect(rotateMode(1024, 768, true, false)).toBe('');
   });
 });
 
