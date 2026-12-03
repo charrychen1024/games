@@ -349,3 +349,15 @@ html[data-layout="phone"] .bm-art { height: 52px; }
 html[data-layout="phone"] .sresult { padding: 10px 30px 14px; }
 html[data-layout="phone"] .sresult .sr-scene { height: 90px; }
 html[data-layout="phone"] .sresult b { font-size: 56px; }
+
+/* ---------- E3-4 钱粮来由：按月折叠，每条一行，点按展开源头 ---------- */
+.lg-ph { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.lg-ph .lg-mh { width: 100%; min-height: 44px; border: none; color: var(--text); gap: 6px; font: inherit; }
+.lg-ph .lg-mh b { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; margin-left: 6px; }
+.lg-ph .lg-mh b .ic { width: 14px; height: 14px; }
+.lg-ph .lg-m:not(.open) .lg-mb { display: none; }
+.lg-ph .lg-r { width: 100%; min-height: 44px; border: none; background: rgba(0, 0, 0, 0.25); color: var(--text); font: inherit; text-align: left; gap: 8px; }
+.lg-ph .lg-r b { min-width: 70px; font-size: 14px; }
+.lg-ph .lg-r .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+.lg-ph .lg-why { display: flex; align-items: center; gap: 6px; padding: 4px 10px 8px 34px; font-size: 13px; color: var(--gold-2); line-height: 1.4; }
+.lg-ph .lg-why.hidden { display: none; }

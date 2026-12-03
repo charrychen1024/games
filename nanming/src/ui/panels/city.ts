@@ -17,6 +17,7 @@ import type { App } from '../app';
 import { FIELD_NAME, FIELD_ICON, POLICY_ICON, ic, meter, mcol, shade } from '../common';
 import { cmdAttr } from '../input/commands';
 import { detail, tierFold } from '../layout/tierFold';
+import { isPhone } from '../layout/tier';
 
 export const cityPanel = {
   refreshPanel(this: App) {
@@ -232,6 +233,7 @@ export const cityPanel = {
   },
 
   ledgerView(this: App, id: string, turn: number): HTMLElement {
+    if (isPhone()) return this.ledgerPhone(id, turn);
     const s = this.s!;
     const box = h('div', { class: 'rows', id: 'ledger', style: { marginTop: '10px' } });
     const entries = s.ledger.filter(e => e.turn === turn && e.node === id);
@@ -262,6 +264,34 @@ export const cityPanel = {
       box.append(h('div', { class: 'row head' }, ic('hourglass'), h('span', { class: 't' }, '此前的命令'), h('b', null, '')));
       const seen = new Set<string>();
       for (const e of orders.reverse()) { const k = e.src.ref + e.text; if (seen.has(k)) continue; seen.add(k); box.append(h('div', { class: 'row mine' }, ic('appoint'), h('span', { class: 't' }, `${shortDate(e.turn)} ${e.text} · 你的命令`), h('b', null, `${FIELD_NAME[e.field]} ${signed(e.delta)}`))); }
+    }
+    return box;
+  },
+
+  /** 手机的钱粮来由（规格 E3-4）：按月分组折叠，默认只展开本月；每条一行（图标、数值、来源），点按展开它的源头 */
+  ledgerPhone(this: App, id: string, turn: number): HTMLElement {
+    const s = this.s!;
+    const box = h('div', { class: 'rows lg-ph', id: 'ledger' });
+    const months = [...new Set(s.ledger.filter(e => e.node === id && e.turn <= turn && e.turn >= turn - 5).map(e => e.turn))].sort((a, b) => b - a);
+    if (!months.length) { box.append(h('div', { class: 'note' }, '结束本月后，这里逐项列出每一笔变化。')); return box; }
+    const SRC: Record<string, string> = { order: '你的命令', policy: '方针', event: '史事', battle: '战事', siege: '围城', upkeep: '军饷口粮', income: '赋税田粮', remit: '起运解饷', disaster: '灾异', diplomacy: '交涉' };
+    for (const t of months) {
+      const list = s.ledger.filter(e => e.node === id && e.turn === t && (e.field === 'grain' || e.field === 'silver' || e.field === 'garrison'));
+      if (!list.length) continue;
+      const net = (f: string) => list.filter(e => e.field === f).reduce((m, e) => m + e.delta, 0);
+      const grp = h('div', { class: 'lg-m' + (t === turn ? ' open' : '') });
+      const head = h('button', { class: 'row head lg-mh', type: 'button', 'aria-expanded': String(t === turn), onclick: () => { const o = grp.classList.toggle('open'); head.setAttribute('aria-expanded', String(o)); } },
+        ic('calendar'), h('span', { class: 't' }, shortDate(t)),
+        ...(['grain', 'silver'] as const).map(f => h('b', { class: net(f) >= 0 ? 'up' : 'down' }, ic(f), signed(net(f)))));
+      const body = h('div', { class: 'lg-mb' });
+      for (const e of [...list].sort((a, b) => a.delta - b.delta)) {
+        const mine = e.src.kind === 'order';
+        const why = h('div', { class: 'lg-why hidden' }, ic(mine ? 'appoint' : 'why'), mine ? `源自 ${shortDate(e.src.turn ?? e.turn)} 你的命令：${e.text}` : `${SRC[e.src.kind] ?? '常例'}：${e.text}`);
+        body.append(h('button', { class: 'row lg-r' + (mine ? ' mine' : ''), type: 'button', onclick: () => why.classList.toggle('hidden') },
+          ic(FIELD_ICON[e.field]), h('b', { class: e.delta >= 0 ? 'up' : 'down' }, signed(e.delta)), h('span', { class: 't' }, mine ? '你的命令' : SRC[e.src.kind] ?? e.text)), why);
+      }
+      grp.append(head, body);
+      box.append(grp);
     }
     return box;
   },
