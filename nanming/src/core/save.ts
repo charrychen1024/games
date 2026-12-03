@@ -6,7 +6,11 @@ const { compressToUTF16, decompressFromUTF16 } = LZ;
 export const SAVE_FORMAT = 'nanming-save';
 export const SAVE_VERSION = 1;
 
-export interface SaveFile { format: string; version: number; savedAt: string; label: string; state: GameState }
+/** app：写入时的游戏版本号（规格 C6-4，只作记录，读档不看） */
+export interface SaveFile { format: string; version: number; savedAt: string; label: string; app?: string; state: GameState }
+
+/** 写档附带的信息：界面启动时填入游戏版本号（核心不碰构建，见 src/ui/version.ts） */
+export const saveMeta = { app: '' };
 
 /** set 返回是否写入成功 */
 export interface KV { get(key: string): string | null; set(key: string, value: string): boolean; remove(key: string): void; keys(): string[] }
@@ -17,7 +21,7 @@ export function memoryKV(): KV {
 }
 
 export function serialize(state: GameState, label: string): string {
-  const f: SaveFile = { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), label, state };
+  const f: SaveFile = { format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), label, ...(saveMeta.app ? { app: saveMeta.app } : {}), state };
   return JSON.stringify(f);
 }
 
