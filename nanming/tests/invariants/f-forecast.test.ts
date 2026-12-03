@@ -5,11 +5,14 @@ import { runMonthAuto } from '../../src/core/turn';
 import { cityForecasts } from '../../src/core/economy';
 import { projectOrders } from '../../src/core/orders';
 import type { GameState } from '../../src/core/types';
+import { hostile } from '../../src/core/state';
+import { neighbors } from '../../src/data/geography';
 import { forAll, TIMEOUT, pick } from './run';
 import { baseState, PLAYABLE, randomOrders } from './gen';
 import { makeRng } from '../../src/core/rng';
 
 const stats = { compared: 0 };
+const foeNear = (s: GameState, id: string) => Object.values(s.armies).some(a => hostile(s, a.faction, s.cities[id].controller) && (a.location === id || neighbors(id).some(n => n.to === a.location)));
 const ECON = new Set(['income', 'upkeep', 'policy', 'remit']);
 
 export function forecastWhy(s: GameState, orders: Parameters<typeof runMonthAuto>[1], after: GameState): string | null {
@@ -34,7 +37,9 @@ export function forecastWhy(s: GameState, orders: Parameters<typeof runMonthAuto
       || es.some(e => !(ECON.has(e.src.kind) || e.src.ref === 'market' || (e.src.kind === 'order' && convoys.has(e.src.ref ?? ''))))
       || es.some(e => moved(e.src.ref))
       || [...Object.values(P.armies), ...Object.values(after.armies)].some(a => (a.supply === c.id || a.location === c.id) && moved(a.id) || (a.supply === c.id || a.location === c.id) && !P.armies[a.id])
-      || p.garrison !== c.garrison - es.filter(e => e.field === 'garrison').reduce((n, e) => n + e.delta, 0)) noisy.add(c.id);
+      || p.garrison !== c.garrison - es.filter(e => e.field === 'garrison').reduce((n, e) => n + e.delta, 0)
+      // 粮价随敌军压境上扬：近处敌军来去，急籴、市籴的价钱跟着变
+      || foeNear(P, c.id) !== foeNear(after, c.id)) noisy.add(c.id);
   }
   // 军队的粮台与驻地一头有事，另一头也算有事（就地征粮多少看粮台发了多少）
   for (let changed = true; changed;) {
