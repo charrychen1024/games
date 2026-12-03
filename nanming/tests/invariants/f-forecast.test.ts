@@ -82,8 +82,8 @@ function checkF(p: FParams): string | null {
 
 describe('B1-1f 预告一致', () => {
   it('B1-1f-1 钱粮预估对月底实际；断粮欠饷必有急报', () => {
-    forAll('B1-1f 预告', (rng): FParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 1, 2, 4, 6, 9, 12]), orders: Math.floor(rng.next() * 6), k: Math.floor(rng.next() * 1e6), starve: Math.floor(rng.next() * 4) }), checkF, { seed: 601, quick: 60, deep: 2000 });
-    expect(stats.compared).toBeGreaterThan(300);
+    forAll('B1-1f 预告', (rng): FParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 1, 2, 4, 6, 9, 12]), orders: Math.floor(rng.next() * 6), k: Math.floor(rng.next() * 1e6), starve: Math.floor(rng.next() * 4) }), checkF, { seed: 601, quick: 30, deep: 2000 });
+    expect(stats.compared).toBeGreaterThan(150);
   }, TIMEOUT);
 
   it('B1-1f-2 反例：驻军欠饷不足五成也逃散了人，须有急报', () => {

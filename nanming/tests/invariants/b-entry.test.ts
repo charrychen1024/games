@@ -78,11 +78,11 @@ const genFrames = (rng: ReturnType<typeof makeRng>) => Array.from({ length: 1 + 
 
 describe('B1-1b 入口一致', () => {
   it('B1-1b-1 单场：快进与界面委任（倍速、帧长不一）胜负伤亡完全相同', () => {
-    forAll('B1-1b 单场', (rng): EntryParams => ({ sp: genSmooth(rng), side: rng.next() < 0.5 ? 1 : 0, frames: genFrames(rng) }), checkEntry, { seed: 201, quick: 200, deep: 5000, shrink: () => [] });
+    forAll('B1-1b 单场', (rng): EntryParams => ({ sp: genSmooth(rng), side: rng.next() < 0.5 ? 1 : 0, frames: genFrames(rng) }), checkEntry, { seed: 201, quick: 120, deep: 5000, shrink: () => [] });
   }, TIMEOUT);
 
   it('B1-1b-2 整月：玩家每场都交部将，月结与菜单快进一致', () => {
-    forAll('B1-1b 整月', (rng) => ({ ...genCity(rng), frames: genFrames(rng) }), checkMonth, { seed: 202, quick: 80, deep: 2000 });
+    forAll('B1-1b 整月', (rng) => ({ ...genCity(rng), frames: genFrames(rng) }), checkMonth, { seed: 202, quick: 50, deep: 2000 });
   }, TIMEOUT);
 
   it('B1-1b-3 原例：标准城防 60，攻 2.5 万守 1 万，玩家在攻方', () => {

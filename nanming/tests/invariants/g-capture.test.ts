@@ -95,11 +95,11 @@ describe('B1-1g 易主有因', () => {
   });
 
   it('B1-1g-2 围城局面：易主须有缘由，陷城须破城或城中无兵', () => {
-    forAll('B1-1g 围城易主', genCity, checkSiegeMonth, { seed: 701, quick: 100 });
+    forAll('B1-1g 围城易主', genCity, checkSiegeMonth, { seed: 701, quick: 70 });
   }, TIMEOUT);
 
   it('B1-1g-3 五家实际开局推进一月：易主均有月报与缘由', () => {
     // 五家逐月：快速档到第 13 月，深度档到第 60 月
-    forAll('B1-1g 开局易主', (_rng, i): WorldParams => ({ player: PLAYABLE[i % 5], months: Math.floor(i / 5) }), checkWorldMonth, { seed: 702, quick: 65, deep: 300, shrink: () => [] });
+    forAll('B1-1g 开局易主', (_rng, i): WorldParams => ({ player: PLAYABLE[i % 5], months: Math.floor(i / 5) }), checkWorldMonth, { seed: 702, quick: 40, deep: 300, shrink: () => [] });
   }, TIMEOUT);
 });

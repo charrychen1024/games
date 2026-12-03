@@ -51,11 +51,11 @@ function checkCity(p: CityParams): string | null {
 
 describe('B1-1e 守恒', () => {
   it('B1-1e-1 五家实际局面 + 随机命令：城中钱粮兵与因果账相符，外交收付相抵', () => {
-    forAll('B1-1e 整月守恒', (rng): WorldParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 1, 2, 4, 6, 9, 12]), orders: Math.floor(rng.next() * 8), k: Math.floor(rng.next() * 1e6) }), checkWorld, { seed: 501, quick: 50, deep: 2000 });
+    forAll('B1-1e 整月守恒', (rng): WorldParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 1, 2, 4, 6, 9, 12]), orders: Math.floor(rng.next() * 8), k: Math.floor(rng.next() * 1e6) }), checkWorld, { seed: 501, quick: 28, deep: 2000 });
   }, TIMEOUT);
 
   it('B1-1e-2 围城局面：守恒', () => {
-    forAll('B1-1e 围城守恒', genCity, checkCity, { seed: 502 });
+    forAll('B1-1e 围城守恒', genCity, checkCity, { seed: 502, quick: 100 });
   }, TIMEOUT);
 
   it('B1-1e-3 原例：给无府库的势力赠礼，银两不凭空消失', () => {

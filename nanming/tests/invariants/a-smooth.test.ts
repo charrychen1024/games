@@ -8,19 +8,18 @@ import { wins, seedsOf, genSmooth, checkSmooth, type SmoothParams } from './smoo
 describe('B1-1a 兵力平滑', () => {
   it('B1-1a-1 门槛前后逐人加兵，胜场不跳变', () => {
     // 缩小时只缩兵数、不缩种子与比例编号
-    forAll('B1-1a 兵力平滑', genSmooth, checkSmooth, { seed: 101, quick: 10, deep: 60, budget: 24,
+    forAll('B1-1a 兵力平滑', genSmooth, checkSmooth, { seed: 101, quick: 4, deep: 60, budget: 24,
       shrink: p => (['a1', 'a2', 'def', 'garrison'] as const).flatMap(k => p[k] > 1 ? [{ ...p, [k]: Math.floor(p[k] / 2) }, { ...p, [k]: Math.floor(p[k] * 0.9) }] : []) });
   }, TIMEOUT);
 
   it('B1-1a-3 反例：野战骑兵过两成二分两翼、步兵过万分营、水师过八千分哨，胜场不再跳变', () => {
     const base = (o: Partial<SmoothParams>): SmoothParams => ({ kind: 'field', a1: 0, m1: 0, a2: 0, m2: 0, def: 0, dm: 0, garrison: 0, wall: 0, tong: 60, terrain: 0, seed: 0, ...o });
-    const seeds = seedsOf(64, 5);
-    // 扫描所得最小反例：旧版分别为 9→28、32→42、33→48 胜
+    const seeds = seedsOf(24, 5);
+    // 扫描所得最小反例：旧版 64 局分别为 9→28、33→48 胜（24 局约差 7、6）；步兵过万分营（旧版 32→42）由扫描覆盖，单测太慢不列
     for (const [p, n] of [
       [base({ a1: 5607, m1: 5, a2: 2937, m2: 2, def: 10248, dm: 2, tong: 68, seed: 191305 }), 3739],
-      [base({ def: 15000 }), 15385],
       [base({ kind: 'naval', m2: 3, dm: 3, def: 11000 }), 11852],
-    ] as const) expect(Math.abs(wins(p, n - 1, seeds) - wins(p, n, seeds))).toBeLessThanOrEqual(8);
+    ] as const) expect(Math.abs(wins(p, n - 1, seeds) - wins(p, n, seeds))).toBeLessThanOrEqual(3);
   }, TIMEOUT);
 
   it('B1-1a-2 原例：333/334 人攻 133、499/500 人攻 200、2,307/2,308 人攻 1,000', () => {

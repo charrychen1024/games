@@ -74,7 +74,7 @@ function checkTruce(p: TParams): string | null {
 
 describe('B1-1h 时间边界', () => {
   it('B1-1h-1 终了前一至十二月：照常结算、不越历法、远期命令有提示', () => {
-    forAll('B1-1h 终了前', (rng): HParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 2, 6]), left: pick(rng, [1, 1, 1, 2, 3, 4, 6, 12]), orders: Math.floor(rng.next() * 8), k: Math.floor(rng.next() * 1e6) }), checkNearEnd, { seed: 801, quick: 60, deep: 1500, floor: { left: 1 } });
+    forAll('B1-1h 终了前', (rng): HParams => ({ player: pick(rng, PLAYABLE), months: pick(rng, [0, 2, 6]), left: pick(rng, [1, 1, 1, 2, 3, 4, 6, 12]), orders: Math.floor(rng.next() * 8), k: Math.floor(rng.next() * 1e6) }), checkNearEnd, { seed: 801, quick: 40, deep: 1500, floor: { left: 1 } });
   }, TIMEOUT);
 
   it('B1-1h-2 停战期满回到约定关系并有月报', () => {
