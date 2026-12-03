@@ -23,7 +23,7 @@ import { tips } from './tips';
 import { mapInput } from './input/mapInput';
 import { trackInput } from './input/bind';
 import { watchLayout } from './layout/tier';
-import { applyShell, bindDrawers } from './layout/shell';
+import { applyShell, bindDrawers, bindOverlays } from './layout/shell';
 import { mountRotate } from './layout/rotate';
 import { floorFonts } from './layout/fontFloor';
 import { installBack } from './input/back';
@@ -76,9 +76,12 @@ export class App implements Ctx {
     window.addEventListener('resize', () => { this.map.resize(); this.map.clamp(); });
     trackInput(); watchLayout(t => applyShell(t));   // 输入方式与布局档位（规格 A2-8、A3）
     // 平板：左右抽屉互斥、横滑收起；竖屏提示横过来（规格 D1-2、D1-3）
-    bindDrawers({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden') });
+    bindDrawers({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden'), armybar: () => this.foldArmyBar(true) });
+    // 手机：同一时间只开一个抽屉或弹层（规格 E1-1）
+    bindOverlays({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden'), armybar: () => this.foldArmyBar(true), menu: () => this.toggleMenu(false),
+      legend: () => this.toggleLegend(false), orders: () => { $('#orders').classList.remove('open'); if (this.s) this.renderTop(); }, res: () => { this.resOpen = false; if (this.s) this.renderTop(); }, hint: () => $('#hint').classList.remove('open') });
     mountRotate($('#app'));
-    floorFonts();   // 平板字号下限 12px（D1-7）
+    floorFonts();   // 平板、手机字号下限 12px（D1-7、E1-4）
     this.bindMap(canvas);
     // 钱粮图层与城池账页同看排令之后的预计数
     this.map.econSource = () => (this.s && this.orders.length && !this.resolving ? this.proj() : null);
@@ -191,6 +194,10 @@ export class App implements Ctx {
 
   /** 月末结算期间按住顶栏旧数 */
   holdPills = false;
+  /** 手机顶栏的完整资源条是否展开（规格 E2-1） */
+  resOpen = false;
+  /** 下一张弹窗的“返回”去处（手机“列表 → 详情”两步，规格 E2-8）；不给则返回即关闭 */
+  backNext: (() => void) | undefined;
 
   /* ================= 城池卡 ================= */
   selectNode(id: string) {

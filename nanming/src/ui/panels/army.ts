@@ -12,6 +12,7 @@ import { supplyRoute } from '../../core/route';
 import type { App } from '../app';
 import { ic, face, meter, mcol, pct } from '../common';
 import { cmdAttr } from '../input/commands';
+import { detail, tierFold } from '../layout/tierFold';
 
 /** 军队栏开合（null 为按屏宽自动） */
 let armyFold: boolean | null = null;
@@ -42,8 +43,9 @@ export const armyPanel = {
       this.tile('morale', '士气', visible ? String(Math.round(a.morale)) : '不详', { meter: visible ? a.morale : undefined }),
       this.tile('supply', '粮台', visible ? nodeName(a.supply) : '不详', visible && s.cities[a.supply] && s.cities[a.supply].controller !== a.faction ? { unit: `${s.factions[s.cities[a.supply].controller]?.short ?? '友方'}供饷` } : {}),
     ));
-    if (visible) sec.append(h('div', { class: 'tiles', style: { marginTop: '6px', gridTemplateColumns: 'repeat(4,1fr)' } },
-      this.tile('inf', '步', pct(a.mix.inf)), this.tile('cav', '骑', pct(a.mix.cav)), this.tile('gun', '火器', pct(a.mix.gun)), this.tile('navy', '水师', pct(a.mix.navy))));
+    // 兵种构成归详情（规格 E3-1）：本月下令看兵力、士气、粮道与军令
+    if (visible) sec.append(detail(h('div', { class: 'tiles', style: { marginTop: '6px', gridTemplateColumns: 'repeat(4,1fr)' } },
+      this.tile('inf', '步', pct(a.mix.inf)), this.tile('cav', '骑', pct(a.mix.cav)), this.tile('gun', '火器', pct(a.mix.gun)), this.tile('navy', '水师', pct(a.mix.navy)))));
     sec.append(h('div', { class: 'rows', style: { marginTop: '6px' } },
       h('div', { class: 'row' }, ic('target'), h('span', { class: 't' }, visible && a.progress > 0 && a.path.length ? `${nodeName(a.location)} → ${nodeName(a.path[0])}` : nodeName(a.location)), h('b', null, '所在')),
       // 敌军的军令与日程不得而知
@@ -89,6 +91,7 @@ export const armyPanel = {
         A('act-reward', 'reward', '犒赏', () => this.formReward(a.faction)),
       ));
     }
+    tierFold(sec, 'army');
   },
 
   unitRow(this: App, id: string): HTMLElement {
@@ -127,6 +130,12 @@ export const armyPanel = {
     for (const a of mine) bar.append(chip(a));
     if (vas.length) { bar.append(h('div', { class: 'ab-h' }, ic('urgent'), `诸镇 ${vas.length}`)); for (const a of vas) bar.append(chip(a)); }
     if (!mine.length && !vas.length) bar.append(h('div', { class: 'ab-none' }, '尚无野战军：点一座城，用“出兵”从驻军编成新军'));
+  },
+
+  /** 军队栏开合（手机上由单一弹层管理收起，规格 E1-1） */
+  foldArmyBar(this: App, fold: boolean) {
+    if (armyFold === fold && $('#armybar').classList.contains('fold') === fold) return;
+    armyFold = fold; this.renderArmyBar();
   },
 
   showRing(this: App, id: string) {

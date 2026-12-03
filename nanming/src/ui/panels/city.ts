@@ -16,6 +16,7 @@ import { siegeAwe, siegeRatioText } from '../../core/military';
 import type { App } from '../app';
 import { FIELD_NAME, FIELD_ICON, POLICY_ICON, ic, meter, mcol, shade } from '../common';
 import { cmdAttr } from '../input/commands';
+import { detail, tierFold } from '../layout/tierFold';
 
 export const cityPanel = {
   refreshPanel(this: App) {
@@ -179,7 +180,7 @@ export const cityPanel = {
           h('div', { class: 'cfc-f' },
             h('span', null, ic('calendar'), `本月结算后预计余 ${fmt(stock + f.total)} ${unit}`),
             h('span', { class: short ? 'warn' : '' }, ic('calendar'), short ? `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：第 ${short} 个月供给不足，须外援或减兵` : `${ol.months >= 12 ? '一年展望（随季节）' : `剧本余 ${ol.months} 月展望`}：最低约 ${fmt(low)} ${unit}，预计能按时支给`),
-            h('small', null, '按现有部署、城权和方针逐月推算，含在途运输及市面粜籴。后续军令、战事和事件会改变收支。'))));
+            detail(h('small', null, '按现有部署、城权和方针逐月推算，含在途运输及市面粜籴。后续军令、战事和事件会改变收支。')))));
       }
       sec.append(h('div', { class: 'crings' },
         this.ring('wall', '城防', c.wall, String(Math.round(c.wall))),
@@ -190,13 +191,13 @@ export const cityPanel = {
           return h('div', { class: 'cpip' + (top ? ' top' : ''), id: 'city-dev-' + key, 'data-tip': devTip(s, c, key) }, ic(key), h('span', { class: 'k' }, k),
             h('div', { class: 'pips' }, ...Array.from({ length: 10 }, (_, i) => h('i', { class: (v >= (i + 1) * 10 ? 'on' : v > i * 10 ? 'half' : '') + (i === 6 ? ' ms' : '') }))), h('b', null, String(Math.round(v))),
             top ? h('em', { class: 'ms-tag' }, MILESTONE_NAME[key]) : null); };
-        sec.append(h('div', { class: 'cpips' }, pips('agri', '农'), pips('commerce', '商'), pips('edu', '文')));
+        sec.append(detail(h('div', { class: 'cpips' }, pips('agri', '农'), pips('commerce', '商'), pips('edu', '文'))));
         const pol = ((this.orders.find(o => o.kind === 'policy' && o.node === id) as any)?.policy ?? c.policy) as Policy;
         sec.append(h('div', { class: 'cchips' },
           h('span', { class: 'cseal', 'data-tip': POLICY_HINT[pol] }, ic(POLICY_ICON[pol]), h('small', null, '方针'), h('b', null, POLICY_NAME[pol])),
-          h('span', { class: 'cchip', id: 'city-pop', 'data-tip': popTip(s, c) }, ic('pop'), h('b', null, String(Math.round(c.pop))), h('small', null, '万口')),
-          h('span', { class: 'cchip', id: 'city-price', 'data-tip': `粮价随地区、季节、战事与本城存粮浮动；粮贱时籴、粮贵时粜。市面每月可容 ${wan(marketCap(s, c))} 石` }, ic('commerce'), h('b', null, grainPrice(s, c).toFixed(2)), h('small', null, '两/石')),
-          c.trade ? h('span', { class: 'cchip' }, ic('port'), h('b', null, `×${c.trade}`), h('small', null, '海贸')) : null));
+          detail(h('span', { class: 'cchip', id: 'city-pop', 'data-tip': popTip(s, c) }, ic('pop'), h('b', null, String(Math.round(c.pop))), h('small', null, '万口'))),
+          detail(h('span', { class: 'cchip', id: 'city-price', 'data-tip': `粮价随地区、季节、战事与本城存粮浮动；粮贱时籴、粮贵时粜。市面每月可容 ${wan(marketCap(s, c))} 石` }, ic('commerce'), h('b', null, grainPrice(s, c).toFixed(2)), h('small', null, '两/石'))),
+          c.trade ? detail(h('span', { class: 'cchip' }, ic('port'), h('b', null, `×${c.trade}`), h('small', null, '海贸'))) : null));
       } else {
         sec.append(h('div', { class: 'cfog' }, ic('info'), '非我方之城 · 钱粮虚实难知'));
         if (hostile(s, s.player, c.controller)) {
@@ -210,14 +211,16 @@ export const cityPanel = {
               h('span', { class: 'cost good' }, ic('silver'), `每月赋税约 ${wan(r(inc.silver + inc.trade, 500))} 两`),
               h('span', { class: 'cost good' }, ic('grain'), `每月田粮约 ${wan(r(inc.grain, 500))} 石`),
               h('span', { class: 'cost' }, ic('silver'), '府库仓粮所存，入城即得')),
-            h('div', { class: 'note' }, '攻破后，得城一方参战余兵最多的一军分兵驻守，按该军的“降卒”军略处置残卒。城中民心 −15、城防 −10。守将献城则守军随城归附，民心 −5。敌若弃城，会带走守军与半数府库；若已焦土，则只得空城。')));
+            detail(h('div', { class: 'note' }, '攻破后，得城一方参战余兵最多的一军分兵驻守，按该军的“降卒”军略处置残卒。城中民心 −15、城防 −10。守将献城则守军随城归附，民心 −5。敌若弃城，会带走守军与半数府库；若已焦土，则只得空城。'))));
         }
       }
+      // 城下军队另有“军队”页签，考据是背景：都归详情（规格 E3-1）
       if (here.length) {
-        sec.append(h('div', { class: 'sec-title' }, ic('army'), `城下军队 ${here.length}`));
-        for (const a of here.slice(0, 4)) sec.append(this.unitRow(a.id));
+        sec.append(detail(h('div', { class: 'sec-title' }, ic('army'), `城下军队 ${here.length}`)));
+        for (const a of here.slice(0, 4)) sec.append(detail(this.unitRow(a.id)));
       }
-      if (c.uncertain) sec.append(h('div', { class: 'note' }, '考据 · ', c.uncertain));
+      if (c.uncertain) sec.append(detail(h('div', { class: 'note' }, '考据 · ', c.uncertain)));
+      tierFold(sec, 'city');
     } else if (this.cityTab === 'ledger') {
       sec.append(this.ledgerView(id, last));
     } else {

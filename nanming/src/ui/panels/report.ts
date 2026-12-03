@@ -9,6 +9,7 @@ import { shortDate } from '../../core/calendar';
 import { nodeName, topOf } from '../../core/state';
 import type { App } from '../app';
 import { CAT_ICON, ic, splitReport } from '../common';
+import { isPhone } from '../layout/tier';
 
 export const reportPanel = {
   openReport(this: App, turn?: number) {
@@ -109,7 +110,10 @@ export const reportPanel = {
       if (open && !big) { const sc = this.reportScene(r, r.turn + 3, true); if (sc) { big = scene(sc.kind, sc.opts); big.el.classList.add('rmore-scene'); moreEl.prepend(big.el); } }
       if (!open && big) { big.stop(); big.el.remove(); big = null; }
     };
-    const card = h('div', { class: 'card entry' + (r.urgent ? ' urgent' : ''), onclick: toggle },
+    // 手机：军情是全屏列表，点一条即关掉列表、飞到对应城池（规格 E2-4）
+    const card = h('div', { class: 'card entry' + (r.urgent ? ' urgent' : ''), onclick: () => {
+      if (isPhone() && r.node) { $('#report').classList.add('hidden'); this.map.flyTo(r.node, Math.max(this.map.cam.z, 2.2)); this.selectNode(r.node); } else toggle();
+    } },
       thumb,
       h('div', { class: 'body' }, h('div', { class: 'hl' }, hl), h('div', { class: 'meta' }, r.cat, h('span', { style: { marginLeft: 'auto', color: 'var(--gold-dim)' } }, '▾')), moreEl, hist, btns.childNodes.length ? btns : null));
     if (ts) { card.addEventListener('pointerenter', () => ts.play()); card.addEventListener('pointerleave', () => ts.pause()); }

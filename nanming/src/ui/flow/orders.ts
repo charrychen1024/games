@@ -13,6 +13,7 @@ import { polityOf } from '../../core/regime';
 import { marchRoute } from '../../core/military';
 import { supplyRoute } from '../../core/route';
 import type { App } from '../app';
+import { isPhone } from '../layout/tier';
 import { POLICY_ICON, ORDER_ICON, ic, sameTarget } from '../common';
 import { cmdAttr } from '../input/commands';
 
@@ -53,6 +54,8 @@ export const orderFlow = {
     this.targetCb = cb;
     this.targetArmy = onArmy ?? null;
     ($('#map') as HTMLCanvasElement).classList.add('targeting');
+    // 手机：选目标要看整张地图，先收起半屏的抽屉（规格 E1-1）
+    if (isPhone()) { $('#panel').classList.add('hidden'); $('#cmddock').classList.add('hidden'); this.hideRing(); }
     document.getElementById('targetbar')?.remove();
     const bar = h('div', { id: 'targetbar', class: 'hud' }, ic('target'), h('span', null, text),
       h('small', null, '点空地、右键或 Esc 也可取消'),

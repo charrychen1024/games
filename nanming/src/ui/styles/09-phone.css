@@ -1,0 +1,351 @@
+/* 手机横屏（规格 E1、E2、E4）：只在 html[data-layout="phone"] 下生效，电脑网页与平板画面不变。
+ * 高度只有 360～430px：顶栏 44px，城池抽屉约半屏、政令台并入抽屉底部，军情、表单、菜单全屏；同一时间只开一个抽屉或弹层（shell.ts bindOverlays）。
+ * 所有贴边的东西都加上 --safe-*（横屏时刘海在左右两侧，E1-3）。触屏共用的规则（点按 44px、字号下限、长按不出菜单）在 08-tablet.css 里与平板共用。 */
+
+/* 只在手机显示的元素 */
+html:not([data-layout="phone"]) .ph-only { display: none !important; }
+.tier-more { display: none; }
+html[data-layout="phone"] .ab-fold { display: grid; }
+html[data-layout="phone"] #menu .tab-only { display: flex; }
+
+html[data-layout="phone"] {
+  --gap: 6px;
+  --top-h: 44px;
+  --top-y: calc(var(--top-h) + 2 * var(--gap));
+  --panel-w: max(340px, 50vw);
+  --report-w: 100vw;
+  --armybar-w: min(300px, 46vw);
+  --hit: 44px;
+  --fs-body: 14px;
+  --dock-h: 62px;
+  --side-x: calc(var(--gap) + var(--safe-l));
+  --side-w: 50px;
+}
+/* 竖屏全屏提示（E-V3）：不能关；对局状态照旧 */
+#rotate .rot-lock { display: none; }
+html[data-rotate="lock"] #rotate { display: grid; position: fixed; inset: 0; z-index: 500; place-items: center; background: #0b0806; }
+html[data-rotate="lock"] #rotate .rot-lock { display: block; }
+html[data-rotate="lock"] #rotate .rot-ask, html[data-rotate="lock"] #rotate-ok { display: none; }
+html[data-rotate="lock"] #rotate small.rot-lock { text-align: center; }
+
+/* ---------- E2-1 顶栏 ≤ 44px：势力印、年月、银粮兵、菜单、结束本月 ---------- */
+html[data-layout="phone"] #topbar { top: calc(var(--gap) + var(--safe-t)); height: var(--top-h); gap: 6px; padding: 0; border-radius: 9px; box-sizing: border-box; }
+html[data-layout="phone"] #topbar.hud::before { inset: 2px; }
+html[data-layout="phone"] .emblem { margin-left: 4px; width: 36px; height: 36px; font-size: 22px; border-radius: 8px; border-width: 1.5px; }
+html[data-layout="phone"] .datebox { padding-right: 6px; gap: 0; }
+html[data-layout="phone"] .datebox .era { font-size: 19px; }
+html[data-layout="phone"] .datebox .yr, html[data-layout="phone"] .datebox .pips { display: none; }
+html[data-layout="phone"] .res { display: flex; gap: 3px; cursor: pointer; }
+html[data-layout="phone"] .res .pill { min-height: 36px; padding: 0 6px 0 3px; gap: 3px; box-sizing: border-box; }
+html[data-layout="phone"] .res .pill .ic { width: 18px; height: 18px; }
+html[data-layout="phone"] .res .pill b { font-size: 14px; }
+html[data-layout="phone"] .res .pill small, html[data-layout="phone"] .res .pill-d { display: none; }
+html[data-layout="phone"] #topbar:not(.res-open) .res .pill-city, html[data-layout="phone"] #topbar:not(.res-open) .res .orders-pill { display: none; }
+/* 点按资源区展开完整资源条 */
+html[data-layout="phone"] #topbar.res-open .res { position: fixed; top: calc(var(--top-y) + var(--safe-t)); left: calc(var(--gap) + var(--safe-l) + 44px); z-index: 30; flex-direction: column; gap: 4px; padding: 8px;
+  border-radius: 10px; border: 1.5px solid var(--gold-dim); background: linear-gradient(180deg, rgba(42, 32, 25, 0.98), rgba(26, 20, 15, 0.98)); box-shadow: var(--panel-shadow); }
+html[data-layout="phone"] #topbar.res-open .res .pill { min-height: 44px; padding: 0 12px 0 6px; }
+html[data-layout="phone"] #topbar.res-open .res .pill small { display: inline; font-size: 12px; }
+html[data-layout="phone"] #topbar .ibtn { width: 44px; height: 44px; }
+html[data-layout="phone"] #topbar .ibtn .ic { width: 22px; height: 22px; }
+html[data-layout="phone"] #btn-transit, html[data-layout="phone"] #btn-diplomacy, html[data-layout="phone"] #btn-factions, html[data-layout="phone"] #btn-chars, html[data-layout="phone"] .lens-lg { display: none; }
+html[data-layout="phone"] .endturn { height: 44px; padding: 0 10px 0 6px; font-size: 14px; letter-spacing: 0.04em; gap: 4px; border-width: 1.5px; box-shadow: 0 2px 0 #5a120b; }
+html[data-layout="phone"] .endturn .ic { width: 20px; height: 20px; }
+html[data-layout="phone"] .endturn .badge { display: none; }
+/* E2-6 本月命令：“结束本月”右上角的角标，点按展开命令列表 */
+html[data-layout="phone"] #ph-orders { position: absolute; right: -2px; top: -4px; width: 44px; height: 44px; padding: 0; border: none; background: none; display: block; z-index: 2; }
+html[data-layout="phone"] #ph-orders .badge { top: -2px; right: -2px; min-width: 22px; height: 22px; border-radius: 11px; font-size: 13px; }
+html[data-layout="phone"] #orders:not(.open) { display: none; }
+html[data-layout="phone"] #orders.open { left: auto; right: calc(var(--gap) + var(--safe-r)); top: calc(var(--top-y) + var(--safe-t)); bottom: auto; transform: none; z-index: 30; flex-direction: column; flex-wrap: nowrap; align-items: stretch;
+  width: min(360px, 60vw); max-width: none; max-height: calc(100dvh - var(--top-y) - var(--safe-t) - var(--safe-b) - var(--gap)); overflow-y: auto; padding: 6px; border-radius: 10px;
+  border: 1.5px solid var(--gold-dim); background: linear-gradient(180deg, rgba(42, 32, 25, 0.98), rgba(26, 20, 15, 0.98)); box-shadow: var(--panel-shadow); pointer-events: auto; }
+html[data-layout="phone"] #orders.open .order { max-width: none; min-height: 44px; box-sizing: border-box; font-size: 14px; border-radius: 10px; }
+html[data-layout="phone"] #orders.open .order span { white-space: normal; }
+html[data-layout="phone"] #orders.open .ord-label { font-size: 12px; text-align: center; }
+html[data-layout="phone"] #orders.open .order button { flex: none; width: 44px; height: 44px; margin: -4px -4px -4px auto; background-clip: content-box; padding: 10px; box-sizing: border-box; }
+
+/* 视角三钮：浮在地图右下角，竖排；抽屉打开时让开 */
+html[data-layout="phone"] #lens { position: fixed; right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); margin: 0; z-index: 7; }
+html[data-layout="phone"] #lens .lens-row { flex-direction: column; gap: 4px; padding: 3px; }
+html[data-layout="phone"] #lens .lens-b { width: 44px; height: 44px; min-width: 44px; justify-content: center; padding: 0; }
+html[data-layout="phone"] #lens .lens-b span { display: none; }
+html[data-layout="phone"]:has(#panel:not(.hidden)) #lens, html[data-layout="phone"]:has(#armybar:not(.fold)) #lens { display: none; }
+/* 缩放 +/−：地图右下、视角三钮左侧；抽屉打开时贴着抽屉左缘 */
+html[data-layout="phone"][data-input="touch"] #mapctl { right: calc(2 * var(--gap) + var(--safe-r) + 50px); top: auto; bottom: calc(var(--gap) + var(--safe-b)); transform: none; flex-direction: row; }
+html[data-layout="phone"][data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel-w) + 2 * var(--gap) + var(--safe-r)); }
+
+/* ---------- E2-4、E2-5 地图左侧：“报”“军”两钮带角标 ---------- */
+html[data-layout="phone"] #topbar #btn-report { position: fixed; left: var(--side-x); top: calc(var(--top-y) + var(--safe-t)); width: 48px; height: 48px; z-index: 8; border-radius: 12px; border-width: 1.5px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5); }
+html[data-layout="phone"] #topbar #btn-report::after { content: '报'; position: absolute; left: 0; right: 0; bottom: 1px; font-size: 12px; font-weight: 900; color: var(--gold-2); line-height: 1; }
+html[data-layout="phone"] #topbar #btn-report .ic { width: 22px; height: 22px; margin-top: -10px; }
+html[data-layout="phone"] #armybar.fold { left: var(--side-x); top: calc(var(--top-y) + var(--safe-t) + 54px); bottom: auto; width: auto; max-height: none; overflow: visible; padding: 0; z-index: 8; }
+html[data-layout="phone"] #armybar.fold > :not(.ab-fold) { display: none; }
+html[data-layout="phone"] #armybar.fold .ab-fold { width: 48px; height: 48px; border-radius: 12px; border-width: 1.5px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5); }
+html[data-layout="phone"] #armybar.fold .ab-fold::after { content: '军'; position: absolute; left: 0; right: 0; bottom: 1px; font-size: 12px; font-weight: 900; color: var(--gold-2); line-height: 1; text-align: center; }
+html[data-layout="phone"] #armybar.fold .ab-fold .ic { margin-top: -10px; }
+/* 军队栏展开：左侧抽屉，占满高度 */
+html[data-layout="phone"] #armybar:not(.fold) { left: calc(var(--gap) + var(--safe-l)); top: calc(var(--top-y) + var(--safe-t)); bottom: calc(var(--gap) + var(--safe-b)); max-height: none; width: var(--armybar-w);
+  padding: 6px; border-radius: 10px; border: 1.5px solid var(--gold-dim); background: linear-gradient(180deg, rgba(42, 32, 25, 0.98), rgba(26, 20, 15, 0.98)); box-shadow: var(--panel-shadow);
+  touch-action: pan-y; overscroll-behavior: contain; z-index: 11; box-sizing: border-box; animation: drawerL 0.2s ease-out; }
+html[data-layout="phone"] #armybar:not(.fold) .ab-fold { order: -1; align-self: flex-end; position: sticky; top: 0; z-index: 2; width: 44px; height: 44px; flex: none; }
+html[data-layout="phone"] #armybar .achip { min-height: 48px; flex: none; }
+html[data-layout="phone"] #armybar .ab-h { font-size: 12px; }
+
+/* ---------- E2-13 开局三步：顶栏下一行小条，点按展开 ---------- */
+html[data-layout="phone"] #hint { left: calc(var(--side-x) + var(--side-w) + var(--gap)); top: calc(var(--top-y) + var(--safe-t)); width: auto; max-width: calc(50vw - var(--side-w) - 3 * var(--gap) - var(--safe-l));
+  padding: 0 0 0 10px; display: flex; align-items: center; gap: 4px; cursor: pointer; min-height: 44px; box-sizing: border-box; }
+html[data-layout="phone"] #hint:not(.open) > :not(.q-step.now):not(.q-h) { display: none; }
+html[data-layout="phone"] #hint:not(.open) .q-h > :not(.q-x) { display: none !important; }
+html[data-layout="phone"] #hint:not(.open) .q-h { order: 2; margin: 0; }
+html[data-layout="phone"] #hint:not(.open) .q-step.now { margin: 0; padding: 4px 6px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html[data-layout="phone"] #hint .q-x { min-width: 44px; min-height: 44px; }
+html[data-layout="phone"] #hint.open { flex-direction: column; align-items: stretch; padding: 6px 10px 8px; z-index: 30; }
+html[data-layout="phone"] #hint .q-done { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 0; }
+
+/* ---------- E2-2 城池 / 军队抽屉：约半屏、占满高度；政令台并入抽屉底部（E2-3） ---------- */
+html[data-layout="phone"] #panel { top: calc(var(--top-y) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); width: var(--panel-w); max-width: calc(60vw - var(--safe-r));
+  touch-action: pan-y; overscroll-behavior: contain; box-sizing: border-box; animation: drawerR 0.2s ease-out; padding-bottom: 8px; }
+html[data-layout="phone"] #panel:has(~ #cmddock:not(.hidden)) { bottom: calc(var(--dock-h) + var(--gap) + var(--safe-b)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+html[data-layout="phone"] #panel .banner { padding: 8px 12px 8px; }
+html[data-layout="phone"] #panel .banner h2 { font-size: 28px; }
+html[data-layout="phone"] #panel .city-banner { min-height: 0; padding-right: 108px; }
+html[data-layout="phone"] #panel .gov-top { top: 6px; right: 52px; width: 54px; }
+html[data-layout="phone"] #panel .gov-top img { width: 44px; height: 44px; }
+html[data-layout="phone"] #panel .gov-top small { font-size: 12px; margin-top: -6px; }
+html[data-layout="phone"] #panel .gov-top b { font-size: 12px; }
+html[data-layout="phone"] #panel .close { top: 4px; right: 4px; width: 44px; height: 44px; }
+html[data-layout="phone"] #panel .tags { margin-top: 4px; gap: 4px; }
+html[data-layout="phone"] #panel .tag { font-size: 12px; }
+html[data-layout="phone"] #panel .tabs { margin: 6px 10px 0; }
+html[data-layout="phone"] #panel .tab { min-height: 44px; font-size: 14px; }
+html[data-layout="phone"] #panel .sec { padding: 0 10px; }
+html[data-layout="phone"] .cres { gap: 6px; margin-top: 6px; }
+html[data-layout="phone"] .rc { padding: 22px 2px 6px; margin-top: 16px; }
+html[data-layout="phone"] .rc-v { font-size: 24px; }
+html[data-layout="phone"] .rc-k, html[data-layout="phone"] .rc-d, html[data-layout="phone"] .rc-d i { font-size: 12px; }
+html[data-layout="phone"] .crings { margin: 8px 0 2px; }
+html[data-layout="phone"] .cr-disc { width: 52px; height: 52px; }
+html[data-layout="phone"] .cring small { font-size: 12px; }
+/* 政令台：抽屉底部一行，横向滑动，按钮 ≥ 44px */
+html[data-layout="phone"] #cmddock { left: auto; right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); transform: none; width: var(--panel-w); max-width: calc(60vw - var(--safe-r)); height: var(--dock-h);
+  box-sizing: border-box; padding: 4px 6px; gap: 6px; border-radius: 0 0 10px 10px; align-items: stretch; z-index: 9; }
+html[data-layout="phone"] #panel:not(.hidden) ~ #cmddock { left: auto; }
+html[data-layout="phone"] #panel.hidden ~ #cmddock { display: none; }
+html[data-layout="phone"] .dk-seal { min-width: 46px; padding: 2px 4px; flex: none; justify-content: center; }
+html[data-layout="phone"] .dk-seal b { display: none; }
+html[data-layout="phone"] .dk-seal small { font-size: 12px; letter-spacing: 0.1em; }
+html[data-layout="phone"] .dk-row { gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; min-width: 0; padding: 0; touch-action: pan-x; overscroll-behavior-x: contain; align-items: stretch;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent 100%); }
+html[data-layout="phone"] .dk-row::-webkit-scrollbar { display: none; }
+html[data-layout="phone"] .dk-row.fade-l { --fade-l: 24px; }
+html[data-layout="phone"] .dk-row.fade-r { --fade-r: 24px; }
+html[data-layout="phone"] .dk-btn { width: 52px; min-height: 44px; flex: none; gap: 0; justify-content: center; }
+html[data-layout="phone"] .dk-medal { width: 32px; height: 32px; border-radius: 9px; }
+html[data-layout="phone"] .dk-medal .ic { width: 20px; height: 20px; }
+html[data-layout="phone"] .dk-btn b { font-size: 12px; letter-spacing: 0; }
+html[data-layout="phone"] .dk-sub { font-size: 12px; margin-top: 0; }
+
+/* ---------- E3-1 首屏与详情：手机只直接显示首屏，详情点按展开（layout/tierFold.ts） ---------- */
+html[data-layout="phone"] .tiered:not(.tier-open) [data-tier="detail"] { display: none !important; }
+html[data-layout="phone"] .tier-more { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; min-height: 44px; margin: 6px 0 2px; border-radius: 9px;
+  border: 1px dashed rgba(217, 173, 91, 0.45); background: rgba(0, 0, 0, 0.25); color: var(--gold-2); font-size: 14px; font-weight: 700; }
+html[data-layout="phone"] .tier-more .tm-less, html[data-layout="phone"] .tier-open > .tier-more .tm-more { display: none; }
+html[data-layout="phone"] .tier-open > .tier-more .tm-less { display: inline; }
+
+/* ---------- E2-4 军情：全屏列表 ---------- */
+html[data-layout="phone"] #report[data-form="full"] { top: calc(var(--safe-t)); left: var(--safe-l); right: var(--safe-r); bottom: var(--safe-b); width: auto; border-radius: 0; z-index: 40; touch-action: pan-y; }
+html[data-layout="phone"] #report .top { padding: 4px 8px 4px 12px; }
+html[data-layout="phone"] #report .top h2 { font-size: 24px; }
+html[data-layout="phone"] #report .nav button { width: 44px; height: 44px; font-size: 16px; }
+html[data-layout="phone"] #report .summary { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+html[data-layout="phone"] #report .filt { min-height: 44px; flex: none; font-size: 13px; }
+html[data-layout="phone"] #report .rhead { display: none; }
+html[data-layout="phone"] #report .entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px; align-content: start; }
+html[data-layout="phone"] #report .card { margin: 0; min-height: 48px; }
+html[data-layout="phone"] #report .card .hl { font-size: 14px; }
+html[data-layout="phone"] #report .card .meta { font-size: 12px; }
+html[data-layout="phone"] #report .card .mini { min-height: 44px; }
+
+/* ---------- 菜单、图例：全屏页面（E2-14） ---------- */
+html[data-layout="phone"] #menu { position: fixed; inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); width: auto; max-height: none; z-index: 45; border-radius: 0; padding: 8px 10px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-rows: min-content; align-content: start; gap: 6px; overflow-y: auto; }
+html[data-layout="phone"] #menu .mrow { min-height: 52px; }
+html[data-layout="phone"] #menu #m-close { grid-column: 1 / -1; justify-content: center; }
+html[data-layout="phone"] #legend { position: fixed; inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); width: auto; max-height: none; z-index: 45; border-radius: 0; overflow-y: auto;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-content: start; }
+html[data-layout="phone"] #legend .lg-h { grid-column: 1 / -1; }
+html[data-layout="phone"] #legend .lg-h .x { min-width: 44px; min-height: 44px; }
+
+/* ---------- E2-7 表单与弹窗：全屏，标题栏固定在顶（左侧返回），确认按钮固定在右下 ---------- */
+html[data-layout="phone"] #modal { place-items: stretch; backdrop-filter: none; }
+html[data-layout="phone"] .dialog, html[data-layout="phone"] .dialog.wide, html[data-layout="phone"] .dialog.pdlg {
+  position: absolute; inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); width: auto; max-width: none; max-height: none; border-radius: 0;
+  display: flex; flex-direction: column; overflow: hidden; padding: 0; box-sizing: border-box; }
+html[data-layout="phone"] .dialog > .scene { display: none; }
+html[data-layout="phone"] .dialog > .dh { flex: none; padding: 2px 12px 2px 4px; gap: 8px; min-height: 48px; }
+html[data-layout="phone"] .dialog .dh .emb { width: 36px; height: 36px; border-radius: 9px; }
+html[data-layout="phone"] .dialog .dh .emb .ic { width: 22px; height: 22px; }
+html[data-layout="phone"] .dialog .dh h2 { font-size: 22px; }
+html[data-layout="phone"] .dialog .dh small { font-size: 12px; }
+html[data-layout="phone"] .dh-back { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border: none; background: none; color: var(--gold-2); font-size: 34px; line-height: 1; padding: 0 0 4px; }
+html[data-layout="phone"] .dh-back .ic { width: 24px; height: 24px; }
+html[data-layout="phone"] .dialog > .db { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 14px 10px; touch-action: pan-y; }
+html[data-layout="phone"] .dialog.wide .db { overflow-y: auto; }
+html[data-layout="phone"] .dialog > .df { flex: none; padding: 6px 12px; border-top: 1px solid rgba(217, 173, 91, 0.2); justify-content: flex-end; flex-wrap: nowrap; overflow-x: auto; background: rgba(0, 0, 0, 0.25); }
+html[data-layout="phone"] .dialog > .df .btn { flex: none; }
+/* 有返回钮时，“取消”“关闭”之类不再占底栏（返回即取消） */
+html[data-layout="phone"] .dialog:has(.dh-back) > .df .btn:not(.primary):only-child { display: none; }
+html[data-layout="phone"] .dialog:has(.dh-back) > .df:not(:has(.btn.primary)):not(:has(.btn ~ .btn)) { display: none; }
+/* E2-11 史事抉择：插画与文字左右并排，插画高 ≤ 40% 视口；选项每项 ≥ 44px */
+html[data-layout="phone"] .dialog:has(.opts) { display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+html[data-layout="phone"] .dialog:has(.opts) > .scene { display: block; grid-column: 1; grid-row: 1 / span 2; height: 40dvh; max-height: 40vh; align-self: start; margin: 10px 0 0 10px; border-radius: 10px; }
+html[data-layout="phone"] .dialog:has(.opts) > .dh { grid-column: 2; padding-left: 12px; }
+html[data-layout="phone"] .dialog:has(.opts) > .db { grid-column: 2; grid-row: 2; }
+html[data-layout="phone"] .opt { min-height: 48px; box-sizing: border-box; }
+html[data-layout="phone"] .opt small { font-size: 12px; }
+/* E2-8 人物卡网格每行至少 3 张；外交卡横向滑动 */
+html[data-layout="phone"] .roster { grid-template-columns: repeat(auto-fill, minmax(min(140px, 30%), 1fr)) !important; }
+
+/* ---------- E2-9 标题页：360px 高内放下标题、开始、继续 ---------- */
+html[data-layout="phone"] .title-in { flex-direction: row; align-items: center; gap: 18px; }
+html[data-layout="phone"] .logo { padding: 10px 24px; }
+html[data-layout="phone"] .logo .t { font-size: 96px; }
+html[data-layout="phone"] .logo .seal { margin-top: 4px; font-size: 13px; padding: 3px 10px; }
+html[data-layout="phone"] .logo .years { margin-top: 6px; font-size: 13px; }
+html[data-layout="phone"] .title-actions { margin-top: 0; gap: 10px; }
+html[data-layout="phone"] .big-start { width: 210px; height: 60px; font-size: 30px; }
+html[data-layout="phone"] .title-icons { gap: 8px; }
+html[data-layout="phone"] .tbtn { width: 44px; height: 44px; }
+html[data-layout="phone"] #title .credit { position: absolute; bottom: calc(6px + var(--safe-b)); left: 0; right: 0; text-align: center; margin: 0; }
+
+/* ---------- E2-10 选势力：横向吸附轮播，一次一张半；“返回”“开局”固定在底部 ---------- */
+html[data-layout="phone"] #pick { padding: calc(4px + var(--safe-t)) 0 0; justify-content: flex-start; gap: 4px; }
+html[data-layout="phone"] .pick-h h1 { font-size: 26px; letter-spacing: 0.3em; }
+html[data-layout="phone"] .pick-h small { display: none; }
+html[data-layout="phone"] .pick-cards { width: 100%; box-sizing: border-box; margin: 0; flex: 1 1 auto; min-height: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; perspective: none;
+  padding: 16px calc(var(--safe-r) + 18vw) 8px calc(var(--safe-l) + 18vw); gap: 12px; align-items: stretch; touch-action: pan-x; overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+html[data-layout="phone"] .pick-cards::-webkit-scrollbar { display: none; }
+html[data-layout="phone"] .pcard { flex: 0 0 64vw; width: auto; scroll-snap-align: center; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto 1fr auto; column-gap: 12px; row-gap: 2px;
+  text-align: left; align-items: center; padding: 10px 14px; box-sizing: border-box; }
+html[data-layout="phone"] .pcard:hover { transform: none; }
+html[data-layout="phone"] .pcard.on { transform: translateY(-6px); }
+html[data-layout="phone"] .pseal { grid-row: 1 / span 3; width: 64px; height: 64px; }
+html[data-layout="phone"] .pseal i { font-size: 36px; }
+html[data-layout="phone"] .pname { font-size: 24px; margin: 0; }
+html[data-layout="phone"] .plead { font-size: 13px; }
+html[data-layout="phone"] .pstars::before { font-size: 12px; }
+html[data-layout="phone"] .pline { grid-column: 1 / -1; min-height: 0; font-size: 14px; align-self: start; margin-top: 4px; }
+html[data-layout="phone"] .pstat { grid-column: 1 / -1; font-size: 13px; }
+html[data-layout="phone"] .pick-f { flex: none; width: 100%; justify-content: center; margin: 0; padding: 6px calc(12px + var(--safe-r)) calc(6px + var(--safe-b)) calc(12px + var(--safe-l)); box-sizing: border-box;
+  background: linear-gradient(0deg, rgba(8, 5, 3, 0.92), rgba(8, 5, 3, 0)); }
+html[data-layout="phone"] .pick-back { min-height: 44px; box-sizing: border-box; }
+html[data-layout="phone"] .pick-go { height: 48px; padding: 0 26px; font-size: 18px; }
+
+/* ---------- E2-11 开局过场：印与文字左右并排 ---------- */
+html[data-layout="phone"] #intro .bar { height: 8vh; }
+html[data-layout="phone"] .intro-in { display: grid; grid-template-columns: auto minmax(0, 520px); column-gap: 22px; row-gap: 6px; text-align: left; align-items: center; justify-items: start; padding: 0 calc(20px + var(--safe-r)) 0 calc(20px + var(--safe-l)); }
+html[data-layout="phone"] .i-date { grid-column: 1 / -1; justify-self: center; font-size: 40px; }
+html[data-layout="phone"] .i-seal { grid-row: 2 / span 4; width: 84px; height: 84px; font-size: 52px; }
+html[data-layout="phone"] .i-name { font-size: 22px; }
+html[data-layout="phone"] .i-line { font-size: 14px; }
+html[data-layout="phone"] .i-goal { font-size: 14px; }
+html[data-layout="phone"] .i-skip { bottom: 9vh; text-align: center; }
+
+/* ---------- E2-12 月初要闻、战报卡：卡高 ≤ 70% 视口，“跳过”在右上角始终可见 ---------- */
+html[data-layout="phone"] #news { top: calc(var(--gap) + var(--safe-t)); bottom: auto; left: calc(var(--gap) + var(--safe-l)); right: calc(var(--gap) + var(--safe-r)); transform: none; width: auto; max-width: none; gap: 4px; }
+html[data-layout="phone"] .nw-head { align-self: flex-start; padding: 2px 12px; min-height: 44px; box-sizing: border-box; align-items: center; }
+html[data-layout="phone"] .nw-head b { font-size: 20px; }
+html[data-layout="phone"] .nw-card { max-height: 70dvh; box-sizing: border-box; padding: 8px; gap: 10px; }
+html[data-layout="phone"] .nw-art { width: 30%; max-width: 200px; height: auto; max-height: calc(70dvh - 20px); aspect-ratio: 210 / 146; align-self: flex-start; }
+html[data-layout="phone"] .nw-body { overflow-y: auto; }
+html[data-layout="phone"] .nw-hl { font-size: 22px; }
+html[data-layout="phone"] .nw-more { font-size: 14px; line-height: 1.5; }
+html[data-layout="phone"] .nw-ctl { position: static; }
+html[data-layout="phone"] .nw-skip { position: fixed; top: calc(var(--gap) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); height: 44px; z-index: 2; }
+html[data-layout="phone"] .nw-b { height: 44px; }
+
+/* 提示、小卡、选择条贴着顶栏下 */
+html[data-layout="phone"] #toast { top: calc(var(--top-y) + var(--safe-t)); max-width: calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r)); }
+html[data-layout="phone"] #pickbar { max-height: calc(100dvh - var(--top-y) - 2 * var(--gap)); overflow-y: auto; }
+
+/* 弹窗或全屏页打开时，其下的抽屉与地图浮钮不显示（同一时间只露出一层，E1-1） */
+html[data-layout="phone"]:has(#modal:not(.hidden)) :is(#panel, #cmddock, #armybar, #hint, #orders, #lens, #mapctl, #btn-report, #pickbar),
+html[data-layout="phone"]:has(#report:not(.hidden)) :is(#panel, #cmddock, #armybar, #hint, #lens, #mapctl, #btn-report),
+html[data-layout="phone"]:has(#menu:not(.hidden)) :is(#panel, #cmddock, #armybar, #hint, #lens, #mapctl, #btn-report),
+html[data-layout="phone"]:has(#legend:not(.hidden)) :is(#panel, #cmddock, #armybar, #hint, #lens, #mapctl, #btn-report) { visibility: hidden; }
+html[data-layout="phone"]:has(#armybar:not(.fold)) #hint, html[data-layout="phone"]:has(#topbar.res-open) #hint, html[data-layout="phone"]:has(#orders.open) #hint { visibility: hidden; }
+/* 全屏页不透底 */
+html[data-layout="phone"] :is(#menu, #legend, #report[data-form="full"], .dialog) { background: linear-gradient(180deg, #2a2019, #1a140f); }
+/* 选目标提示条：顶栏之下居中 */
+html[data-layout="phone"] #targetbar { top: calc(var(--top-y) + var(--safe-t)); max-width: calc(100vw - 2 * var(--side-w) - 4 * var(--gap) - var(--safe-l) - var(--safe-r)); padding: 0 0 0 10px; gap: 6px; }
+html[data-layout="phone"] #targetbar small { display: none; }
+html[data-layout="phone"] #targetbar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+html[data-layout="phone"] #targetbar button { height: 44px; flex: none; }
+/* 窄于 720 的手机省掉势力印，保证顶栏一行放下 */
+@media (max-width: 719px) { html[data-layout="phone"] .emblem { display: none; } html[data-layout="phone"] .datebox .era { font-size: 17px; } }
+
+/* ---------- E4 战斗：顶部双方信息压成一行，底部两行（全军号令、触屏操作条），战场居中一屏 ---------- */
+html[data-layout="phone"] .shud { grid-template-columns: 1fr auto 1fr; gap: 6px; padding: calc(4px + var(--safe-t)) calc(6px + var(--safe-r)) 0 calc(6px + var(--safe-l)); }
+html[data-layout="phone"] .shud .sh-side > div.sh-card { display: flex; align-items: center; gap: 6px; width: auto; min-width: 0; padding: 3px 8px; }
+html[data-layout="phone"] .sh-face, html[data-layout="phone"] .sh-info2 > small, html[data-layout="phone"] .sh-side .bm-tag, html[data-layout="phone"] .sh-mid .bh-who, html[data-layout="phone"] .sh-mid .scap { display: none; }
+html[data-layout="phone"] .sh-info2 { flex-direction: row; align-items: center; gap: 6px; flex: 1; }
+html[data-layout="phone"] .sh-side.foe .sh-info2 { flex-direction: row-reverse; }
+html[data-layout="phone"] .sh-l1 b { font-size: 16px; }
+html[data-layout="phone"] .sh-l3 .sh-troops { font-size: 18px; }
+html[data-layout="phone"] .sh-tic .ic, html[data-layout="phone"] .sh-tic svg { width: 16px; height: 16px; }
+html[data-layout="phone"] .sh-info2 .sres { flex: 1; min-width: 60px; height: 14px; }
+html[data-layout="phone"] .sres span { font-size: 12px; }
+html[data-layout="phone"] .shud .sh-mid { padding: 2px 10px; }
+html[data-layout="phone"] .sh-mid .bh-kind { font-size: 16px; }
+html[data-layout="phone"] .sh-info { margin-top: 0; gap: 8px; font-size: 12px; }
+html[data-layout="phone"] .bbark { top: 52px; max-width: 46%; padding: 4px 10px; }
+html[data-layout="phone"] .bbark b { font-size: 12px; } html[data-layout="phone"] .bbark span { font-size: 16px; }
+html[data-layout="phone"] .sbanner { top: 60px; font-size: 24px; }
+/* 战报滚动文字：默认收起为最近一行，点按展开 */
+html[data-layout="phone"] #battle .stoast { left: calc(8px + var(--safe-l)); bottom: 8px; max-width: 46%; pointer-events: auto; cursor: pointer; }
+html[data-layout="phone"] #battle .stoast:not(.open) .st-line:not(:last-child) { display: none; }
+html[data-layout="phone"] #battle .stoast:not(.open) .st-line:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-layout="phone"] .st-line { font-size: 13px; min-height: 24px; box-sizing: border-box; }
+html[data-layout="phone"] .selchip { bottom: 8px; max-width: 60%; padding: 4px 10px; }
+html[data-layout="phone"] .selchip .ot-tip { display: none; }
+html[data-layout="phone"] .rt-hint { bottom: 8px; font-size: 12px; white-space: normal; max-width: 60%; }
+/* 暂停缘故（E4-3）：战场正中上方一枚条 */
+.bpause { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 12px; border: 1.5px solid var(--gold);
+  background: rgba(20, 12, 6, 0.92); color: #fff3d9; font-size: 14px; white-space: nowrap; max-width: 80%; pointer-events: none; }
+.bpause.hidden { display: none; }
+.bpause .ic { width: 20px; height: 20px; color: var(--gold-2); }
+.bpause b { color: var(--gold-2); } .bpause small { color: var(--dim); font-size: 12px; }
+/* 底部：全军号令一行横滑；触屏操作条一行（E4-1） */
+html[data-layout="phone"] #battle-ui.rt-ui { padding: 4px calc(8px + var(--safe-r)) calc(4px + var(--safe-b)) calc(8px + var(--safe-l)); }
+html[data-layout="phone"] .su-body { gap: 6px; }
+html[data-layout="phone"] .ucards { display: none; }
+html[data-layout="phone"] .uall { flex: 1; min-width: 0; flex-direction: row; align-items: center; }
+html[data-layout="phone"] .uall .speed { display: none; }
+html[data-layout="phone"] .atiles { overflow-x: auto; scrollbar-width: none; gap: 4px; flex: 1; min-width: 0; touch-action: pan-x; }
+html[data-layout="phone"] .atiles::-webkit-scrollbar { display: none; }
+html[data-layout="phone"] .atile { width: auto; min-width: 56px; min-height: 44px; flex: none; flex-direction: row; gap: 4px; padding: 0 10px; font-size: 13px; }
+html[data-layout="phone"] .atile .ic { width: 20px; height: 20px; }
+html[data-layout="phone"] .atiles .drum { width: auto; height: 44px; margin: 0; }
+html[data-layout="phone"] .atiles .drum b { font-size: 13px; }
+html[data-layout="phone"] .btouch { margin-top: 4px !important; }
+html[data-layout="phone"] .btouch .bt-b { padding: 0 8px; font-size: 13px; }
+/* 战前选择卡：横排一行，“委任部将”放在最前、描金（E4-5） */
+html[data-layout="phone"] #battle-ui.deploy, html[data-layout="phone"] #battle-ui.fight { padding: 6px calc(8px + var(--safe-r)) calc(6px + var(--safe-b)) calc(8px + var(--safe-l)); }
+html[data-layout="phone"] .dchoices, html[data-layout="phone"] .dchoices.wide { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; align-items: stretch; touch-action: pan-x; }
+html[data-layout="phone"] .dc-head { flex: 0 0 34%; min-width: 0; }
+html[data-layout="phone"] .dc-head b { font-size: 20px; } html[data-layout="phone"] .dc-head small { font-size: 12px; line-height: 1.4; }
+html[data-layout="phone"] .dchoice { flex: 0 0 auto; width: 132px; padding: 6px 8px; min-height: 44px; }
+html[data-layout="phone"] .dchoice b { font-size: 15px; } html[data-layout="phone"] .dchoice small { font-size: 12px; line-height: 1.35; }
+html[data-layout="phone"] .dchoice .ic { width: 22px; height: 22px; }
+html[data-layout="phone"] .dchoice.auto-hl { order: -1; border: 2px solid var(--gold-2); background: linear-gradient(180deg, #6a4a1c, #2e1f0c); box-shadow: 0 0 14px rgba(240, 207, 134, 0.45); }
+html[data-layout="phone"] .dc-head { order: -2; }
+/* 战机卡：一行放下，不压满屏 */
+html[data-layout="phone"] .bmoment.cards { top: 50px; width: min(640px, 96%); padding: 6px 10px; max-height: calc(100% - 60px); overflow-y: auto; }
+html[data-layout="phone"] .bm-cards { flex-wrap: nowrap; gap: 6px; margin-top: 4px; }
+html[data-layout="phone"] .bm-card { width: auto; flex: 1 1 0; min-width: 0; }
+html[data-layout="phone"] .bm-art { height: 52px; }
+html[data-layout="phone"] .sresult { padding: 10px 30px 14px; }
+html[data-layout="phone"] .sresult .sr-scene { height: 90px; }
+html[data-layout="phone"] .sresult b { font-size: 56px; }
