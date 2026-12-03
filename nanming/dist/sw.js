@@ -3,8 +3,8 @@
  * 带哈希的资源（assets/）：先查缓存，安装时整批预取，断网也能玩。
  * 入口页：先走网络，取不到再用缓存——在线时总能拿到新版入口，新版资源随之按需取。
  * 新版 sw.js 装好后停在“等待”，不抢正在玩的页面；页面发来 SKIP_WAITING（玩家点“刷新”）才接管。 */
-const VERSION = "1efa6f4fa1";
-const PRECACHE = ["./","assets/battle-CdlYCsQE.js","assets/factions-D3QK38mg.js","assets/geo-land-B0MwpYIN.json","assets/index-BKw6FJo1.js","assets/index-CX2TVnbv.css","assets/ma-shan-zheng-sLo6rYxt.woff2","assets/newsArt-CfT2HXq2.js","assets/noto-serif-sc-500-BhAYu3p7.woff2","assets/people-nBEL2RhR.js","assets/portrait-2wWnvbhr.js","assets/relief-NE0OJHYO.png","assets/rng-DNlIkkBZ.js","assets/scene-C1d3Av0W.js","assets/turn-Dhexxaot.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
+const VERSION = "921b7e3a95";
+const PRECACHE = ["./","assets/battle-PRfqdJsv.js","assets/factions-D3QK38mg.js","assets/geo-land-B0MwpYIN.json","assets/index-CX2TVnbv.css","assets/index-DFmIX5Cb.js","assets/lazyDialogs-Z_hGrdD9.js","assets/ma-shan-zheng-sLo6rYxt.woff2","assets/newsArt-DANGeP8E.js","assets/noto-serif-sc-500-BhAYu3p7.woff2","assets/people-nBEL2RhR.js","assets/portrait-3ksBvDFb.js","assets/relief-NE0OJHYO.png","assets/rng-DNlIkkBZ.js","assets/scene-CVpbED7D.js","assets/turn-Bt_T-dhx.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
 const CACHE = 'nanming-' + VERSION;
 
 self.addEventListener('install', e => {

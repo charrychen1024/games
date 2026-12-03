@@ -76,6 +76,15 @@
 
 ## 开发决定
 
+### A1（2026-12-02，代理 A1）
+- app.ts 2987 → 217 行；`src/ui` 最大文件为 rtBattle.ts（740 行）。结构与依赖方向由 `tests/structure.test.ts` 检查。
+- **拆分方式**：拆出的模块写成带 `this: App` 的方法对象，经 `Object.assign(App.prototype, …)` 挂回，再用接口合并让类型可见。方法体原样搬动，`window.NM.xxx()` 不变，不需要转发方法。约束：方法默认参数不能引用 `this`（会造成类型循环）。
+- 与开发计划对照表的出入：`marchInfo` 放进 tips；`conductPanel`、`unityLine`、`party` 分别留在 panels/army、panels/topbar、dialogs/misc，因为首屏要同步用到它们。
+- A1-4 部分完成：`ui/ctx.ts` 定义 `Ctx`，由 `App implements Ctx`；各模块内部仍以 `this: App` 编写，收窄到 Ctx 的工作在 A2/A3 中逐步进行。
+- **CSS 拆分**：按原文件的连续段落切成 `ui/styles/01～06`，不按主题重排，保证层叠顺序不变。
+- **画面回归**（`tools/shot-regress.mjs`，11 个画面）：Playwright 假时钟、固定随机种子、简化演出、`animations: 'disabled'`。单像素任一通道差值 > 24 才计为差异，差异 > 0.5% 判为不通过。基准需在每次字体或画面有意改变后重拍（`node tools/shot-regress.mjs base`）。
+- **按需加载**：四类表单与外交、人物弹窗打成分包（gzip 15.6KB）。原型上先挂同名占位，首次调用时载入并替换；首屏空闲时预取。合并 A4 后，首屏 JS gzip 约 217KB。
+
 ### A4（2026-12-02，代理 A4）
 - 性能基准（`tools/perf.mjs`，1280×720，像素倍率 2，本机 Chrome）：首屏 JS gzip 359.0KB → 249.7KB；节能画质静止重画 60 → 1 次/秒；标准画质 49 → 30 次/秒；平移 95 分位 4.0 → 3.4ms；战斗约 60fps 不变。
 - 按需渲染 = 画面签名 + 外部标脏 + 操作后连续重画 400ms + 静止时每秒补画一次（兜住局势被直接改动、签名察觉不到的情况）。

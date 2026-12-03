@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 screenshots/*
 !screenshots/00-title.png
 !screenshots/01-overview.png
