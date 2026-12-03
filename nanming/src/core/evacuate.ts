@@ -60,6 +60,8 @@ export function applyEvacuate(s: GameState, f: string, o: { id: string; node: st
     bump(s, o.node, 'pop', -Math.round(c.pop * 0.05 * 100) / 100, '焦土，百姓流离', src);
   }
   if (p.besieged) delete s.sieges[o.node];
+  // 记下撤空的月份：此后敌至即入，按“弃城”易主，不算破城（B1-1g）
+  s.flags['evacuated_' + o.node] = s.turn;
   // 主官随军而走
   if (c.governor && s.chars[c.governor]?.faction === f) { s.chars[c.governor].location = o.to; delete c.governor; }
   dispatchConvoy(s, { id: o.id, faction: f, from: o.node, to: o.to, grain: p.grain, silver: p.silver, troops: p.troops, pop: p.pop, sent: s.turn, arrive: s.turn + p.months - 1, days: p.days, path: p.path });
