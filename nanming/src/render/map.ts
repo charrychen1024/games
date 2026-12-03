@@ -19,7 +19,7 @@ import { supplyRoute } from '../core/route';
 import landUrl from '../data/geo-land.json?url';
 import { ICONS } from '../ui/icons';
 import { emblem, flagAnchor, drawWavingFlag, type EmblemType } from './emblems';
-import { decorOn, pixelRatio, capScale, canvasCap, onQuality } from './quality';
+import { decorOn, pixelRatio, onQuality, sharedCanvasBudget as budget } from './quality';
 import { wantFrame, mapSig } from './frame';
 import { relationTone, frontEdge, cityStores, storeTier, monthsText, TONE_COLOR, TIER_COLOR, type LensId, type Stores } from './lens';
 
@@ -213,10 +213,11 @@ export class MapRenderer {
   /* ---------- 底图：真实地形晕渲 + 道路 + 长城 ---------- */
   buildBase(r: Relief | null): HTMLCanvasElement {
     const c = document.createElement('canvas');
-    // 底图面积压在画布上限之内（iOS Safari，规格 C4-4）
-    const BS = capScale(WORLD_W, WORLD_H, BASE_SCALE);
+    // 底图面积压在单画布上限与画布总内存预算之内（iOS Safari，规格 C4-4）
+    const BS = budget.scale('map:base', WORLD_W, WORLD_H, BASE_SCALE);
     c.width = Math.round(WORLD_W * BS);
     c.height = Math.round(WORLD_H * BS);
+    budget.track('map:base', c);
     this.baseVer++;
     const g = c.getContext('2d')!;
     g.scale(BS, BS);
@@ -327,9 +328,9 @@ export class MapRenderer {
     const made = tiles.map((t, i) => {
       const TW = Math.ceil(this.w * t.wMax) + 4, TH = Math.ceil(t.v1 - t.v0) + 4;
       const c = this.flats![i];
-      t.fd = capScale(TW, TH, t.fd, canvasCap());
+      t.fd = budget.scale('map:flat' + i, TW, TH, t.fd);
       const pw = Math.round(TW * t.fd), ph = Math.round(TH * t.fd);
-      if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+      if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; budget.track('map:flat' + i, c); }
       const f = c.getContext('2d')!;
       f.setTransform(t.fd, 0, 0, t.fd, 0, 0);
       f.fillStyle = SEA; f.fillRect(0, 0, TW, TH);
