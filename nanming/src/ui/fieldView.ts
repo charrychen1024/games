@@ -2,7 +2,7 @@
  * 野战画田野（丘陵画一道岗、有河画河与浅滩）；水战画江面、两岸、船队。画面只读模拟状态（core/field.ts）。 */
 import { RIDGE, RIVER, CONTACT, type FieldSim, type FUnit } from '../core/field';
 import { RtView, shade, type ViewOpts, type Camera } from './rtView';
-import { preferUnit, TOUCH_UNIT_R } from './battleTouch';
+import { preferUnit } from './battleTouch';
 import { ink, tint, mkRnd, tree, hut, grass, mound } from './ink';
 
 export class FieldView extends RtView {
@@ -321,13 +321,13 @@ export class FieldView extends RtView {
     const u = this.sim.units.find(x => x.id === id); if (!u) return null;
     const [x, y, s] = this.PU(u.x, u.y); return [x, y - this.H * s * 0.1];
   }
-  /** prefer：触屏选营时偏向这一方（规格 D4-4）；触屏点按半径纵横都不小于 22px */
+  /** prefer：触屏选营时偏向这一方（规格 D4-4）；触屏点按半径纵横都不小于 touchR（平板 22px、手机 24px） */
   pick(sx: number, sy: number, prefer?: string): { unit?: string; ground?: [number, number] } {
     const hits: { id: string; side: string; d: number }[] = [];
     for (const u of this.sim.units) {
       if (u.state === 'gone' || u.troops < 1 || (u.hidden && u.side !== this.o.me)) continue;
       const [x, y, s] = this.PU(u.x, u.y);
-      const r = Math.max(prefer ? TOUCH_UNIT_R * 1.3 : 28, this.H * s * 0.38);
+      const r = Math.max(prefer ? this.touchR * 1.3 : 28, this.H * s * 0.38);
       const d = Math.hypot(sx - x, (sy - (y - this.H * s * 0.1)) * 1.3);
       if (d < r) hits.push({ id: u.id, side: u.side, d });
     }

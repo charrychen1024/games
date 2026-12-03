@@ -23,6 +23,11 @@ export abstract class RtView {
   W = 0; H = 0; dpr = 1;
   o: ViewOpts;
   selected: string | null = null;
+  /** 触屏点按每营的半径下限（规格 D4-4：22px；手机 E4-2：24px）；读数字号下限（手机放大） */
+  touchR = 22;
+  labelMin = 10.5;
+  /** 当前点按半径（测试与说明用） */
+  hitR() { return this.touchR; }
   /** 框选、编组带上的其余诸营 */
   group: string[] = [];
   /** 框选中的矩形（屏幕坐标） */
@@ -190,7 +195,7 @@ export abstract class RtView {
   /** 一营头顶的读数：名、兵数、士气条；溃散时标红 */
   label(g: CanvasRenderingContext2D, u: VUnit, cx: number, top: number, px: number, note?: string) {
     const label = u.state === 'rout' ? `${u.name} 溃` : `${u.name} ${fmtN(u.troops)}${note ? ' · ' + note : ''}`;
-    g.font = `700 ${Math.max(10.5, Math.min(14, px * 0.32))}px "Noto Serif SC", serif`;
+    g.font = `700 ${Math.max(this.labelMin, Math.min(Math.max(14, this.labelMin), px * 0.32))}px "Noto Serif SC", serif`;
     const tw = g.measureText(label).width + 12;
     let ly = Math.max(14, top - 14);
     // 与已画的读数重叠就往上挪（最多挪四次），免得几营挤在一处时字压字

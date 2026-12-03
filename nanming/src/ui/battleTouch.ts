@@ -5,8 +5,13 @@ import { ic } from './common';
 import { cmdAttr } from './input/commands';
 import { LONG_MS } from './input/gesture';
 
-/** 触屏点按每营的半径下限（规格 D4-4） */
+/** 触屏点按每营的半径下限（规格 D4-4）；手机放大到 24px（E4-2） */
 export const TOUCH_UNIT_R = 22;
+export const PHONE_UNIT_R = 24;
+
+/** 速度档：手机多一档慢速 ½×，默认即此档（规格 E4-3） */
+export const speedsOf = (slow: boolean) => slow ? [0.5, 1, 2, 4] : [1, 2, 4];
+export const speedLabel = (v: number) => String(v);
 
 /** 几营重叠时取哪一营（纯函数）：优先我军中离点按处最近的一营，没有我军才取最近的（规格 D4-4） */
 export function preferUnit(hits: { id: string; side: string; d: number }[], side: string): string | undefined {
@@ -27,6 +32,8 @@ export interface TouchBarOpts {
   fight: boolean;
   /** 能否排队下令（只有野战、水战有命令队列；攻守城不显示此钮） */
   queueable: boolean;
+  /** 手机：多一档慢速 */
+  slow?: boolean;
 }
 
 /** 长按存入、点按调出：按住满 LONG_MS 即存入，之后的 click 吞掉 */
@@ -42,7 +49,8 @@ function holdBtn(attrs: Record<string, string>, label: string, on: boolean, onTa
 export function battleTouchBar(o: TouchBarOpts): HTMLElement {
   const B = (attrs: Record<string, string>, icon: string, label: string, on: boolean, fn: () => void, id?: string) =>
     h('button', { class: 'bt-b' + (on ? ' on' : ''), type: 'button', id, 'aria-pressed': String(on), ...attrs, onclick: fn }, ic(icon), h('b', null, label));
-  const nextSpeed = o.speed >= 4 ? '1' : o.speed >= 2 ? '4' : '2';
+  const sp = speedsOf(!!o.slow), cur = sp.indexOf(o.speed);
+  const nextSpeed = String(sp[(cur + 1) % sp.length]);
   return h('div', { class: 'btouch', id: 'btouch' },
     B(cmdAttr('b.all'), 'army', '全选', false, () => o.run('b.all'), 'bt-all'),
     ...TOUCH_GROUPS.map(([k, n]) => holdBtn({ ...cmdAttr('b.grpGet', k), 'data-hold': cmdAttr('b.grpSet', k)['data-cmd'], id: 'bt-grp-' + (TOUCH_GROUPS.findIndex(g => g[0] === k) + 1), 'aria-label': `编队${n}：点按调出，长按存入` }, n, !!o.groups[k]?.length, () => o.run('b.grpGet', k), () => o.run('b.grpSet', k))),
@@ -51,6 +59,6 @@ export function battleTouchBar(o: TouchBarOpts): HTMLElement {
     B(cmdAttr('b.deselect'), 'close', '取消', false, () => o.run('b.deselect'), 'bt-deselect'),
     ...(o.fight ? [
       B(cmdAttr('b.pause'), o.paused ? 'play' : 'hourglass', o.paused ? '继续' : '暂停', o.paused, () => o.run('b.pause'), 'bt-pause'),
-      B(cmdAttr('b.speed', nextSpeed), 'next', `${o.paused ? 1 : o.speed}×`, o.speed > 1 && !o.paused, () => o.run('b.speed', nextSpeed), 'bt-speed'),
+      B(cmdAttr('b.speed', nextSpeed), 'next', `${o.paused && !o.slow ? 1 : speedLabel(o.speed)}×`, o.speed > 1 && !o.paused, () => o.run('b.speed', nextSpeed), 'bt-speed'),
     ] : []));
 }

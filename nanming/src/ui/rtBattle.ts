@@ -23,7 +23,8 @@ import { quickTrials, liveBattle, liveTick, type LivePolicy } from '../core/reso
 import gsap from 'gsap';
 import { bindBattlePointer } from './input/battleInput';
 import { inputKind } from './input/bind';
-import { battleTouchBar, TOUCH_GROUPS } from './battleTouch';
+import { battleTouchBar, TOUCH_GROUPS, PHONE_UNIT_R } from './battleTouch';
+import { isPhone } from './layout/tier';
 import { dispatchKey, cmdAttr, type Handlers } from './input/commands';
 
 const ic = (name: string) => { const sp = h('span', { style: { display: 'contents' } }); sp.innerHTML = iconSvg(name); return sp; };
@@ -63,7 +64,10 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   const fview = fsim ? new FieldView(stage, fsim, { me: side, look }) : null;
   const view = (sview ?? fview)!;
   view.reduced = isReduced();
-  (window as unknown as { NM_siege?: unknown }).NM_siege = { sim, view };
+  // 手机：每营点按半径 24px、读数字号放大（规格 E4-2）
+  const phone = isPhone();
+  if (phone) { view.touchR = PHONE_UNIT_R; view.labelMin = 12; }
+  (window as unknown as { NM_siege?: unknown }).NM_siege = { sim, view, get speed() { return speed; }, get paused() { return paused; }, get pauseWhy() { return pauseWhy; } };
   const units = () => sim.units as AnyUnit[];
   const step = (dt: number) => { if (ssim) stepSiege(ssim, dt); else stepField(fsim!, dt); };
   // 电脑下令：野战带上该方军略（坚守营垒、强攻），与快算一致
@@ -86,7 +90,17 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     if (!sim.over && ssim) endSiegeAtLimit(ssim);
   };
   let phase: 'deploy' | 'fight' | 'end' = 'deploy';
-  let paused = true, speed = 1, autoMe = false, manual = false;
+  // 手机默认慢一档（½×，规格 E4-3）
+  let paused = true, speed = phone ? 0.5 : 1, autoMe = false, manual = false;
+  /** 手机遇事自动暂停的缘故（规格 E4-3）；继续之后清空 */
+  let pauseWhy = '';
+  const pauseEl = h('div', { class: 'bpause hidden', id: 'battle-pause-why', role: 'status' });
+  /** 手机：遇事自动暂停并写明缘故；部将代打、已暂停时不停 */
+  const autoPause = (why: string) => {
+    if (!phone || autoMe || paused || phase !== 'fight') return;
+    paused = true; pauseWhy = why; renderUi();
+  };
+  const warned = new Set<string>();
   let raf = 0, last = performance.now(), acc = 0, lastEv = 0, sfxNext = 0;
   const colorOf = (f: string) => s.factions[f]?.color ?? '#777';
   const myUnits = () => units().filter(u => controls(u) && u.troops >= 1 && (u.state !== 'gone' || phase === 'end'));
@@ -98,7 +112,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   const banner = h('div', { class: 'sbanner hidden' });
   const tray = h('div', { class: 'selchip hidden' });
   const hint = h('div', { class: 'rt-hint' });
-  stage.append(hud, toast, banner, tray, hint);
+  stage.append(hud, toast, banner, tray, hint, pauseEl);
+  // 手机：战报滚动文字默认收起为一行，点按展开（规格 E4-4）
+  toast.addEventListener('click', () => { if (phone) toast.classList.toggle('open'); });
   const face = (id: string, sz: number) => { const c = s.chars[id]; const f = c ? s.factions[c.faction] : undefined; return c ? h('img', { class: 'bface', src: portrait(c, f?.color ?? '#6a5a48', f?.polity ?? 'none'), style: { width: sz + 'px', height: sz + 'px' } }) : h('div', { class: 'bface coin', style: { width: sz + 'px', height: sz + 'px', background: '#555' } }, '守'); };
   const resolveBar = (sd: 'att' | 'def') => h('div', { class: 'sres' + (sd === side ? ' mine' : '') }, h('i', { 'data-res': sd }), h('span', { 'data-resv': sd }));
   /** 主帅铭牌：大头像嵌在框内（角上压本方字号印），右侧名号、所属、兵数大字与满宽军心条；敌方左右镜像 */
@@ -206,6 +222,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   /* ---------- 底栏：各营卡片 + 全军号令 ---------- */
   function renderUi() {
     const who = document.getElementById('battle-who'); if (who) who.textContent = whoText();
+    if (!paused || phase !== 'fight') pauseWhy = '';
+    clear(pauseEl).append(ic('hourglass'), h('b', null, '暂停'), h('span', null, pauseWhy), h('small', null, '点“继续”接着打'));
+    pauseEl.classList.toggle('hidden', !pauseWhy);
     // 触屏没有悬停：选中一营后，可下令的城段、敌营常亮（规格 D4-6）
     const hint = inputKind() === 'touch' && phase === 'fight' && !!selUnit();
     if (sview) sview.hintSegs = hint;
@@ -216,7 +235,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       // 守城大计：坚守、开城投降、弃城突围
       const ratio = siegeRatioText(ssim!.att.start / Math.max(1, ssim!.def.start));
       const fallback = retreatCity(s, b0.node);
-      const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
+      const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : '') + (id === 'battle-auto' ? ' auto-hl' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
       ui.append(h('div', { class: 'dchoices' },
         h('div', { class: 'dc-head' }, h('b', null, relief ? '援军助守' : '守城大计'), h('small', null, `敌众 ${wan(ssim!.att.start)}，守城共 ${wan(ssim!.def.start)}（约 ${ratio}），城防 ${Math.round(ssim!.segs[0].hp)}${relief ? ` · 你指挥援军 ${wan(myUnits().reduce((n, u) => n + u.troops, 0))}，开城与弃守由${b0.def.name}决定` : ''}`)),
         C('def-hold', 'wall', relief ? '率援军守城' : '坚守城池', relief ? '分守城段、修城或出击，城主另行指挥本城守军' : '分守各段，可修城、出击、调预备；战中仍可改弃城或投降', () => { start(); }, true),
@@ -236,7 +255,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const cost = `部将快算五局：胜 ${tWin}，我军平均折 ${wan(tLoss)}`;
       const advice = tWin <= 1 ? '强攻多半折兵而无功，宜先围困断粮，或增兵再攻' : tWin <= 3 ? '胜负难料：先炮击、擂鼓，城门一破再全军登城' : '兵力足以强攻：全军撞门登城，宜速战';
       void need;
-      const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
+      const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : '') + (id === 'battle-auto' ? ' auto-hl' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
       ui.append(h('div', { class: 'dchoices' },
         h('div', { class: 'dc-head' }, h('b', null, '攻城方略'), h('small', null, `我攻 ${wan(ssim!.att.start)}，敌守 ${wan(ssim!.def.start)}（约 ${ratio}），城防 ${wall} · ${advice} · ${cost}${b0.att.faction !== s.player ? ` · 城破归${b0.att.name}` : ''}`)),
         C('att-assault', 'battle', '亲自攻城', '你来指挥：选营撞门、登城、炮击、劝降', () => { start(); }, tWin >= 2),
@@ -250,7 +269,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const fs = fsim!, cur = fs.formation[side];
       const forms: Formation[] = naval ? ['normal', 'fangyuan', 'fengshi'] : ['normal', 'fengshi', 'heyi', 'fangyuan', 'yanxing'];
       const feats = fs.features.map(f => f.kind === 'woods' ? '林（可伏兵、避箭）' : '村（据守少伤）');
-      const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
+      const C = (id: string, icon: string, title: string, desc: string, fn: () => void, primary = false) => h('button', { class: 'dchoice' + (primary ? ' primary' : '') + (id === 'battle-auto' ? ' auto-hl' : ''), id, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, title), h('small', null, desc));
       ui.append(h('div', { class: 'dchoices wide' },
         h('div', { class: 'dc-head' }, h('b', null, '临阵布阵'), h('small', null, `敌布${FORMATIONS[fs.formation[foe]].name} · 我军战法：${fs.skills[side].map(k => SKILLS[k].name).join('、') || '无'}${feats.length ? ' · 战场有' + feats.join('、') : ''}`)),
         ...forms.map(f => C('form-' + f, f === 'yanxing' ? 'volley' : f === 'heyi' ? 'flank' : f === 'fangyuan' ? 'hold' : f === 'fengshi' ? 'charge' : 'army', FORMATIONS[f].name, FORMATIONS[f].desc, () => { setFormation(fs, side, f); renderUi(); }, cur === f)),
@@ -283,6 +302,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       all.append(
         h('div', { class: 'speed' },
           S('siege-pause', paused ? '▶' : '⏸', paused, () => { paused = !paused; renderUi(); }, '暂停 / 继续（空格）', cmdAttr('b.pause')),
+          ...(phone ? [S('siege-x05', '0.5×', !paused && speed === 0.5, () => { speed = 0.5; paused = false; renderUi(); }, '慢速', cmdAttr('b.speed', '0.5'))] : []),
           S('siege-x1', '1×', !paused && speed === 1, () => { speed = 1; paused = false; renderUi(); }, '一倍速（1）', cmdAttr('b.speed', '1')),
           S('siege-x2', '2×', !paused && speed === 2, () => { speed = 2; paused = false; renderUi(); }, '两倍速（2）', cmdAttr('b.speed', '2')),
           S('siege-x4', '4×', !paused && speed === 4, () => { speed = 4; paused = false; renderUi(); }, '四倍速（4）', cmdAttr('b.speed', '4'))),
@@ -486,7 +506,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     'b.queue': { when: () => !!fsim, run: () => { queueSticky = !queueSticky; say(queueSticky ? '排队下令：新令排在当前之令后面' : '排队下令已关'); renderUi(); } },
   };
   const runCmd = (id: string, arg = '') => { const c = keyCmds[id]; if (c && (c.when?.() ?? true)) { click(); c.run(arg); } };
-  const touchBar = () => battleTouchBar({ run: runCmd, queue: queueSticky, paused, speed, groups, fight: phase === 'fight', queueable: !!fsim });
+  const touchBar = () => battleTouchBar({ run: runCmd, queue: queueSticky, paused, speed, groups, fight: phase === 'fight', queueable: !!fsim, slow: phone });
   const onKey = (e: KeyboardEvent) => {
     if (e.key === ' ' && live() && (e.target as HTMLElement)?.closest('.ucard')) return;
     dispatchKey('battle', e, keyCmds);
@@ -499,6 +519,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   function start() {
     phase = 'fight'; paused = false; manual = manual || !autoMe;
     if (autoMe) speed = 4;
+    // 开战时已能用的计策不算“新可用”，之后才变得可用的才暂停提醒
+    if (fsim) for (const id of fsim.skills[side]) if (!skillBlock(fsim, side, id)) warned.add('skill:' + id);
     const who = document.getElementById('battle-who'); if (who) who.textContent = whoText();
     view.selected = null;
     say(siege ? (side === 'att' ? '开战！' : '敌军来攻，各段守军就位！') : naval ? '起锚，迎敌！' : '擂鼓进兵！');
@@ -521,11 +543,19 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
         if (liveTick(drive, policy)) break;
       }
       for (; lastEv < sim.events.length; lastEv++) onEvent(sim.events[lastEv]);
+      if (phone) watchMoments();
       if (now > sfxNext) { sfxNext = now + 1100; ambientSfx(); }
       if (sim.over && phase === 'fight') ending();
     }
     view.render(now);
     if (now - uiTick > 250) { uiTick = now; updateHud(); if (phase === 'fight') { refreshCards(); refreshTiles(); } }
+  }
+  /** 手机遇事自动暂停（规格 E4-3）：城门将破、计策可用（野战新得可用的战法、攻城劝降成算过半）；各只提醒一次 */
+  function watchMoments() {
+    const once = (k: string, why: string) => { if (warned.has(k)) return; warned.add(k); autoPause(why); };
+    if (ssim && ssim.gate.hp > 0 && ssim.gate.hp < ssim.gate.max * 0.25) once('gate', side === 'att' ? '城门将破：可调骑营待命入城' : '城门将破：速调预备守门');
+    if (ssim && side === 'att' && !ssim.flags.persuaded && persuadeOdds(ssim) >= 0.5) once('persuade', `计策可用：劝降成算 ${Math.round(persuadeOdds(ssim) * 100)}%`);
+    if (fsim) for (const id of fsim.skills[side]) if (!fsim.used[side].includes(id) && !skillBlock(fsim, side, id)) once('skill:' + id, `计策可用：${SKILLS[id].name}`);
   }
   /** 战场的声音：有人厮杀就有兵刃声，有人放铳放炮就有铳炮声 */
   function ambientSfx() {
@@ -569,7 +599,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     if (e.kind === 'enter') battleSfx.clash(8);
     if (e.kind === 'charge') { battleSfx.advance(true); const u = units().find(x => x.id === e.unit); if (u && fview) fview.burst(u as FUnit, 'dust'); }
     if (e.kind === 'fire') { battleSfx.fire(); const u = units().find(x => x.id === e.unit) as FUnit | undefined; const t = u?.target ? units().find(x => x.id === u.target) as FUnit : undefined; if (fview && (t || u)) fview.burst((t ?? u)!, 'fire'); }
-    if (e.kind === 'rout') battleSfx.rout();
+    if (e.kind === 'rout') { battleSfx.rout(); if (mine) autoPause(`我军一营溃退${e.unit ? '：' + (units().find(x => x.id === e.unit)?.name ?? '') : ''}`); }
     if (e.kind === 'skill' || e.kind === 'twist' || e.kind === 'ambush') { showBanner(e.text, !e.side || e.side === side ? 'good' : 'bad'); if (e.kind === 'ambush') { battleSfx.shout(); view.shake = 6; } renderUi(); }
     if (e.kind === 'shaky' || e.kind === 'waver') { showBanner(e.text, mine ? 'bad' : 'good'); bark('me', mine ? 'behind' : 'ahead'); }   // 总由我方主将开口：我军动摇时稳住阵脚，敌军动摇时催进
   }
@@ -592,6 +622,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   function showMoment(m: { title: string; text: string; icon?: string; options: MOpt[] }, after?: () => void) {
     const wasPaused = paused;
     paused = true;
+    if (phone && !autoMe) pauseWhy = '战机：' + m.title;
     battleSfx.shout();
     let done = false;
     const pick = (i: number) => {
