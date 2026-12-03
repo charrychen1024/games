@@ -1365,9 +1365,10 @@ export class MapRenderer {
   }
 
   /* ---------- 交互 ---------- */
-  pick(sx: number, sy: number): { kind: 'army' | 'node'; id: string } | null {
+  /** minR：点按半径下限（触屏 22px，规格 D2-2）；鼠标为 0，沿用原命中范围 */
+  pick(sx: number, sy: number, minR = 0): { kind: 'army' | 'node'; id: string } | null {
     // 军旗：取离指针最近的一枚（展开的小旗盘各指一支军队）
-    const h = nearestHit(this.armyHits, sx, sy);
+    const h = nearestHit(minR ? this.armyHits.map(x => ({ ...x, r: Math.max(x.r, minR) })) : this.armyHits, sx, sy);
     if (h) {
       if (h.id !== h.stack[0] || h.stack.length === 1) return { kind: 'army', id: h.id };
       // 叠放的旗盘本身：再点一次换下一支
@@ -1384,7 +1385,30 @@ export class MapRenderer {
     for (const sl of this.layout.values()) if (sl.label && sx > sl.label[0] && sx < sl.label[0] + sl.label[2] && sy > sl.label[1] && sy < sl.label[1] + sl.label[3]) return { kind: 'node', id: sl.id };
     let best: string | null = null, bd = Infinity;
     for (const sl of this.layout.values()) { const d = Math.hypot(sx - sl.sx, sy - sl.sy); if (d < bd) { bd = d; best = sl.id; } }
-    return best && bd < 14 ? { kind: 'node', id: best } : null;
+    return best && bd < Math.max(14, minR) ? { kind: 'node', id: best } : null;
+  }
+
+  /** 点按位置 r 像素内的全部城池与军队（规格 D2-3），按离点按处由近及远。叠放未展开的旗盘列出盘中各军 */
+  pickAll(sx: number, sy: number, r = 22): { kind: 'army' | 'node'; id: string; d: number }[] {
+    const best = new Map<string, { kind: 'army' | 'node'; id: string; d: number }>();
+    const add = (kind: 'army' | 'node', id: string, d: number) => { const k = kind + ':' + id, o = best.get(k); if (!o || d < o.d) best.set(k, { kind, id, d }); };
+    for (const h of this.armyHits) {
+      const d = Math.hypot(sx - h.x, sy - h.y);
+      if (d > Math.max(h.r, r)) continue;
+      if (h.id === h.stack[0] && h.stack.length > 1) for (const id of h.stack) add('army', id, d);
+      else add('army', h.id, d);
+    }
+    for (const sl of this.layout.values()) {
+      const big = sl.tier !== 'dot';
+      // 城郭以城心（略高于落脚点）计距离；点在城郭轮廓内也算
+      const cy = big ? sl.sy - sl.w * 0.35 : sl.sy;
+      let d = Math.hypot(sx - sl.sx, sy - cy);
+      const inside = big && sx > sl.sx - sl.w * 0.42 && sx < sl.sx + sl.w * 0.42 && sy > sl.sy - sl.w * 0.85 && sy < sl.sy + sl.w * 0.2;
+      if (sl.ax !== undefined && sl.ay !== undefined) d = Math.min(d, Math.hypot(sx - sl.ax, sy - sl.ay));
+      if (sl.label && sx > sl.label[0] && sx < sl.label[0] + sl.label[2] && sy > sl.label[1] && sy < sl.label[1] + sl.label[3]) d = Math.min(d, r * 0.5);
+      if (inside || d <= r) add('node', sl.id, inside ? Math.min(d, r * 0.5) : d);
+    }
+    return [...best.values()].sort((a, b) => a.d - b.d);
   }
 
   zoomAt(sx: number, sy: number, factor: number) {

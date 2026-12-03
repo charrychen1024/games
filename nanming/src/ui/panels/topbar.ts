@@ -88,7 +88,12 @@ export const topbar = {
     el.classList.toggle('hidden', !show);
     if (show) {
       const row = (id: string, icon: string, label: string, sub: string, onclick: () => void) => h('button', { class: 'mrow', id, onclick: () => { click(); onclick(); } }, ic(icon), h('div', null, h('b', null, label), h('small', null, sub)));
+      // 窄平板顶栏放不下的三枚按钮收进菜单（规格 D1，只在平板窄屏显示）
+      const tab = (r: HTMLElement) => { r.classList.add('tab-only'); return r; };
       clear(el).append(
+        tab(row('m-transit', 'hourglass', '在途', '运送 · 出使 · 行军', () => { this.toggleMenu(false); this.openTransit(); })),
+        tab(row('m-factions', 'factions', '天下', '诸家势力', () => { this.toggleMenu(false); this.openFactions(); })),
+        tab(row('m-chars', 'chars', '人物', '文武 · 俘虏', () => { this.toggleMenu(false); this.openChars(); })),
         row('btn-save', 'save', '存档 · 读档', this.resolving ? '本月结算中，稍后再来' : '三个栏位，可导出文件', () => { this.toggleMenu(false); if (this.resolving) { this.toast('本月结算中，结算完再存读档', 'hourglass', 'alert'); return; } this.openSaves(false); }),
         row('btn-legend', 'map', '图例', '色块、旗记、线路的意思', () => { this.toggleMenu(false); this.toggleLegend(); }),
         row('btn-settings', 'admin', '设置', '画质 · 字号 · 战斗 · 演出 · 声音', () => { this.toggleMenu(false); this.openSettings(); }),

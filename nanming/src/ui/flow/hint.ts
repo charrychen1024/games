@@ -20,6 +20,8 @@ export const hintFlow = {
     el.className = 'hud';
     el.append(h('div', { class: 'q-h' }, ic('goal'), h('b', null, '开局三步'), h('button', { class: 'q-x', 'aria-label': '不再提示', 'data-tip': '不再提示', onclick: () => { this.hintStep = 9; try { localStorage.setItem(HINT_KEY, '9'); } catch { /* ignore */ } this.showHint(); this.renderTop(); } }, ic('close'))));
     steps.forEach(([icon, text], i) => el.append(h('div', { class: 'q-step' + (i < this.hintStep ? ' done' : i === this.hintStep ? ' now' : '') }, h('i', { class: 'q-box' }, i < this.hintStep ? ic('ok') : String(i + 1)), ic(icon), h('span', null, text))));
+    // 触屏手势一句（规格 D3-3）：只在触屏输入时显示
+    el.append(h('div', { class: 'q-gest touch-only', id: 'hint-gesture' }, ic('pointing'), h('span', null, '双指缩放 · 长按看说明')));
     el.classList.remove('hidden');
     this.map.view.beacon = this.hintStep === 0 ? cap : null;
     gsap.from('#hint .q-step.now', { x: -10, opacity: 0.3, duration: 0.4 });

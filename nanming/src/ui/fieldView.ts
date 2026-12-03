@@ -2,12 +2,15 @@
  * 野战画田野（丘陵画一道岗、有河画河与浅滩）；水战画江面、两岸、船队。画面只读模拟状态（core/field.ts）。 */
 import { RIDGE, RIVER, CONTACT, type FieldSim, type FUnit } from '../core/field';
 import { RtView, shade, type ViewOpts, type Camera } from './rtView';
+import { preferUnit, TOUCH_UNIT_R } from './battleTouch';
 import { ink, tint, mkRnd, tree, hut, grass, mound } from './ink';
 
 export class FieldView extends RtView {
   sim: FieldSim;
   /** 鼠标悬停的敌营（下令时高亮） */
   hoverUnit: string | null = null;
+  /** 触屏选中一营时，敌营常亮（规格 D4-6） */
+  hintFoes = false;
   /** 正在等玩家点目标 */
   aiming = false;
 
@@ -176,7 +179,8 @@ export class FieldView extends RtView {
     const facing: 'back' | 'front' = mine ? 'back' : 'front';
     const px = this.H * s * 0.11;
     const moving = u.state === 'move' || u.state === 'rout';
-    const sel = this.selected === u.id || this.group.includes(u.id), hov = this.hoverUnit === u.id;
+    // 触屏：选中一营后，敌营常亮提示可点（规格 D4-6）
+    const sel = this.selected === u.id || this.group.includes(u.id), hov = this.hoverUnit === u.id || (this.hintFoes && !mine);
     if (u.state === 'rout') g.globalAlpha = 0.72;
     let top: number, spread: number;
     if (this.naval) {
@@ -317,15 +321,17 @@ export class FieldView extends RtView {
     const u = this.sim.units.find(x => x.id === id); if (!u) return null;
     const [x, y, s] = this.PU(u.x, u.y); return [x, y - this.H * s * 0.1];
   }
-  pick(sx: number, sy: number): { unit?: string; ground?: [number, number] } {
-    let best: string | undefined, bd = 1e9;
+  /** prefer：触屏选营时偏向这一方（规格 D4-4）；触屏点按半径纵横都不小于 22px */
+  pick(sx: number, sy: number, prefer?: string): { unit?: string; ground?: [number, number] } {
+    const hits: { id: string; side: string; d: number }[] = [];
     for (const u of this.sim.units) {
       if (u.state === 'gone' || u.troops < 1 || (u.hidden && u.side !== this.o.me)) continue;
       const [x, y, s] = this.PU(u.x, u.y);
-      const r = Math.max(28, this.H * s * 0.38);
+      const r = Math.max(prefer ? TOUCH_UNIT_R * 1.3 : 28, this.H * s * 0.38);
       const d = Math.hypot(sx - x, (sy - (y - this.H * s * 0.1)) * 1.3);
-      if (d < r && d < bd) { bd = d; best = u.id; }
+      if (d < r) hits.push({ id: u.id, side: u.side, d });
     }
+    const best = prefer ? preferUnit(hits, prefer) : hits.sort((a, b) => a.d - b.d)[0]?.id;
     if (best) return { unit: best };
     return { ground: this.unproject(sx, sy) };
   }

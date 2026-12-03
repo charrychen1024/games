@@ -1,0 +1,181 @@
+/* 平板（规格 D1、D2）：只在 html[data-layout="tablet"] 下生效，电脑网页（wide、desk）画面不变。
+ * 抽屉、政令台、军队栏的位置都由 --panel-w、--report-w、--dock-h 推出，保证四块区域两两不相交（D-V2）。 */
+
+/* 只在平板显示的元素；其余档位一概不占位 */
+.ab-fold, .tab-only, #rotate, .dk-sub { display: none; }
+
+html[data-layout="tablet"] {
+  --panel-w: 340px;
+  --report-w: 340px;
+  --armybar-w: 206px;
+  --hit: 44px;
+  --dock-h: 104px;
+  /* 抽屉打开时，政令台、命令条、军队栏让出的宽度 */
+  --left-open: 0px;
+  --right-open: 0px;
+}
+html[data-layout="tablet"]:has(#report:not(.hidden)) { --left-open: calc(var(--report-w) + var(--gap)); }
+html[data-layout="tablet"]:has(#panel:not(.hidden)) { --right-open: calc(var(--panel-w) + var(--gap)); }
+
+/* D2-8 长按地图、文字、图片不出系统菜单；输入框照常 */
+html[data-layout="tablet"] body, html[data-input="touch"] body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+html[data-layout="tablet"] input, html[data-layout="tablet"] textarea, html[data-input="touch"] input, html[data-input="touch"] textarea { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
+html[data-input="touch"] img, html[data-input="touch"] canvas { -webkit-user-drag: none; }
+
+/* ---------- 顶栏：一行放下；窄于 1180 时“在途、天下、人物”收进菜单 ---------- */
+html[data-layout="tablet"] #topbar { gap: 6px; padding: 0 8px; }
+html[data-layout="tablet"] .emblem { width: 44px; height: 44px; font-size: 24px; }
+html[data-layout="tablet"] .datebox .era { font-size: 19px; }
+html[data-layout="tablet"] .datebox .yr { font-size: 12px; }
+html[data-layout="tablet"] .res { gap: 4px; }
+html[data-layout="tablet"] .res .pill small { display: none; }
+html[data-layout="tablet"] .pill { padding: 3px 7px 3px 4px; min-height: 44px; box-sizing: border-box; }
+html[data-layout="tablet"] .pill b { font-size: 14px; }
+html[data-layout="tablet"] .pill .ic { width: 20px; height: 20px; }
+html[data-layout="tablet"] #lens .lens-b { height: 44px; min-width: 44px; justify-content: center; padding: 0 6px; }
+html[data-layout="tablet"] #lens .lens-b span { display: none; }
+html[data-layout="tablet"] .endturn { height: 48px; padding: 0 10px 0 8px; font-size: 15px; letter-spacing: 0.04em; }
+@media (max-width: 1179px) {
+  html[data-layout="tablet"] #btn-transit, html[data-layout="tablet"] #btn-factions, html[data-layout="tablet"] #btn-chars { display: none; }
+  html[data-layout="tablet"] #menu .tab-only { display: flex; }
+  html[data-layout="tablet"] .emblem { display: none; }
+}
+html[data-layout="tablet"] #menu { right: calc(var(--gap) + var(--safe-r)); max-height: calc(100dvh - 96px); overflow-y: auto; }
+html[data-layout="tablet"] #menu .mrow { min-height: 48px; }
+html[data-layout="tablet"] #legend { right: calc(var(--gap) + var(--safe-r)); max-height: calc(100dvh - 96px); overflow-y: auto; }
+
+/* ---------- 抽屉：城池、军队面板在右，军情在左（D1-2、D1-3） ---------- */
+html[data-layout="tablet"] #panel[data-form="drawer"], html[data-layout="tablet"] #report[data-form="drawer"] { touch-action: pan-y; overscroll-behavior: contain; }
+html[data-layout="tablet"] #panel[data-form="drawer"] { width: var(--panel-w); animation: drawerR 0.22s ease-out; }
+html[data-layout="tablet"] #report[data-form="drawer"] { width: var(--report-w); animation: drawerL 0.22s ease-out; }
+@keyframes drawerR { from { transform: translateX(40px); opacity: 0; } }
+@keyframes drawerL { from { transform: translateX(-40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { html[data-layout="tablet"] #panel, html[data-layout="tablet"] #report { animation: none !important; } }
+/* 关闭按钮放大到 44px */
+html[data-layout="tablet"] #panel .x, html[data-layout="tablet"] #panel .close { min-width: 44px; min-height: 44px; }
+html[data-layout="tablet"] #report .nav { gap: 6px; }
+html[data-layout="tablet"] #report .nav button { width: 44px; height: 44px; font-size: 15px; }
+html[data-layout="tablet"] #report .filt { min-height: 44px; }
+
+/* ---------- 政令台：底部、让开抽屉；放不下时横向滑动，两端渐隐（D1-4） ---------- */
+html[data-layout="tablet"] #cmddock {
+  left: calc(var(--gap) + var(--safe-l) + var(--left-open)); right: calc(var(--gap) + var(--safe-r) + var(--right-open));
+  bottom: calc(var(--gap) + var(--safe-b)); transform: none; margin: 0 auto; width: fit-content; box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--gap) - var(--safe-l) - var(--safe-r) - var(--left-open) - var(--right-open));
+  gap: 8px; padding: 8px; height: var(--dock-h); min-width: 0; align-items: stretch;
+}
+html[data-layout="tablet"] #panel:not(.hidden) ~ #cmddock { left: calc(var(--gap) + var(--safe-l) + var(--left-open)); }
+html[data-layout="tablet"] .dk-seal { min-width: 60px; padding: 4px 6px; flex: none; }
+html[data-layout="tablet"] .dk-seal b { font-size: 22px; }
+html[data-layout="tablet"] .dk-seal small { font-size: 12px; letter-spacing: 0.15em; }
+html[data-layout="tablet"] .dk-row {
+  gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; min-width: 0; padding: 6px 4px 0; touch-action: pan-x; overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent 100%);
+}
+html[data-layout="tablet"] .dk-row::-webkit-scrollbar { display: none; }
+html[data-layout="tablet"] .dk-row.fade-l { --fade-l: 28px; }
+html[data-layout="tablet"] .dk-row.fade-r { --fade-r: 28px; }
+html[data-layout="tablet"] .dk-btn { width: 60px; flex: none; min-height: 44px; }
+html[data-layout="tablet"] .dk-medal { width: 46px; height: 46px; border-radius: 13px; }
+html[data-layout="tablet"] .dk-medal .ic { width: 26px; height: 26px; }
+html[data-layout="tablet"] .dk-btn b { font-size: 13px; letter-spacing: 0.02em; }
+html[data-layout="tablet"] .dk-btn kbd { display: none; }
+/* D3-1 决策信息直接写在按钮下：花多少、可募多少 */
+html[data-layout="tablet"] .dk-sub { display: block; font-size: 12px; font-weight: 700; line-height: 1; color: var(--gold-2); white-space: nowrap; margin-top: -2px; }
+
+/* ---------- 本月命令条：政令台之上、两抽屉之间 ---------- */
+html[data-layout="tablet"] #orders { left: calc(var(--gap) + var(--left-open) + 60px); right: calc(var(--gap) + var(--right-open) + 8px); transform: none; margin: 0 auto; width: fit-content;
+  max-width: calc(100vw - 76px - var(--left-open) - var(--right-open)); bottom: calc(var(--gap) + var(--safe-b)); }
+html[data-layout="tablet"] #cmddock:not(.hidden) ~ #orders { bottom: calc(var(--dock-h) + 2 * var(--gap) + var(--safe-b)); }
+html[data-layout="tablet"] #orders .order { min-height: 44px; box-sizing: border-box; padding: 4px 4px 4px 10px; font-size: 13px; }
+html[data-layout="tablet"] #orders .ord-label { font-size: 12px; }
+
+/* ---------- 军队栏：左下，政令台之上；可折叠为一枚带数量角标的按钮（D1-5） ---------- */
+html[data-layout="tablet"] #armybar { left: calc(var(--gap) + var(--safe-l) + var(--left-open)); bottom: calc(var(--gap) + var(--safe-b)); max-height: calc(100dvh - var(--top-y) - var(--dock-h) - 5 * var(--gap)); }
+html[data-layout="tablet"] #cmddock:not(.hidden) ~ #armybar { bottom: calc(var(--dock-h) + 2 * var(--gap) + var(--safe-b)); }
+/* 开局三步还在时，军队栏不伸到它底下 */
+html[data-layout="tablet"]:has(#hint:not(.hidden)) #armybar { max-height: calc(100dvh - var(--top-y) - var(--dock-h) - 6 * var(--gap) - var(--hint-h, 190px)); }
+html[data-layout="tablet"] #report:not(.hidden) ~ #armybar { left: calc(var(--gap) + var(--safe-l) + var(--left-open)); }
+html[data-layout="tablet"] .ab-fold { display: grid; order: 99; align-self: flex-start; flex: none; }
+html[data-layout="tablet"] #armybar.fold { width: auto; overflow: visible; }
+html[data-layout="tablet"] #armybar.fold > :not(.ab-fold) { display: none; }
+html[data-layout="tablet"] .achip { min-height: 44px; flex: none; }
+html[data-layout="tablet"] .ab-h { font-size: 12px; }
+html[data-layout="tablet"] .ac-t small { font-size: 12px; }
+
+/* ---------- 地图角落：缩放与视角（D2-6） ---------- */
+html[data-layout="tablet"][data-input="touch"] #mapctl { right: calc(var(--gap) + var(--safe-r) + var(--right-open)); }
+
+/* ---------- 弹窗：宽 ≤ 92vw、高 ≤ 88vh，内容在内部滚动，确认按钮固定在底部（D1-6） ---------- */
+html[data-layout="tablet"] .dialog { max-width: 92vw; max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
+html[data-layout="tablet"] .dialog > .scene, html[data-layout="tablet"] .dialog > .dh, html[data-layout="tablet"] .dialog > .df { flex: none; }
+html[data-layout="tablet"] .dialog > .db { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+html[data-layout="tablet"] .dialog.wide { width: min(1080px, 92vw); }
+html[data-layout="tablet"] .dialog > .df { padding: 10px 20px 0; border-top: 1px solid rgba(217, 173, 91, 0.18); flex-wrap: wrap; }
+html[data-layout="tablet"] .btn { min-height: 44px; }
+html[data-layout="tablet"] .mini { min-height: 44px; }
+html[data-layout="tablet"] .dialog.pdlg { max-height: 88dvh; }
+@media (max-height: 820px) { html[data-layout="tablet"] .dialog > .scene { height: 96px; } html[data-layout="tablet"] .dialog.wide > .scene { height: 80px; } }
+
+/* ---------- 字号下限（D1-7）：正文 13px，辅助 12px；原 11px 的文字一律 12px ---------- */
+html[data-layout="tablet"] .pill small, html[data-layout="tablet"] .tile .k, html[data-layout="tablet"] .tile .v small,
+html[data-layout="tablet"] .unit .nm small, html[data-layout="tablet"] .cchip small, html[data-layout="tablet"] .badge,
+html[data-layout="tablet"] #legend .lg-row small, html[data-layout="tablet"] #legend .note, html[data-layout="tablet"] #targetbar small,
+html[data-layout="tablet"] #tooltip .tt-h small, html[data-layout="tablet"] .set-k small, html[data-layout="tablet"] .err-row small,
+html[data-layout="tablet"] .t-load small, html[data-layout="tablet"] #ring .rbtn span { font-size: 12px; }
+html[data-layout="tablet"] #tooltip, html[data-layout="tablet"] #gtip { font-size: 13px; }
+/* 没写字号的 <small> 走浏览器默认的 smaller（约 0.83 倍）：平板上不低于 12px。:where 不加特指度，写了字号的规则照旧 */
+:where(html[data-layout="tablet"]) small { font-size: max(12px, 0.8333em); }
+
+/* ---------- 点按区域 ≥ 44px（D2-2）：看得见的部分不变，点按范围向外扩 ---------- */
+html[data-layout="tablet"] .tab, html[data-layout="tablet"] .segb { min-height: 44px; }
+html[data-layout="tablet"] input[type="range"] { height: 44px; }
+html[data-layout="tablet"] #orders .order button { width: 44px; height: 44px; padding: 8px; background-clip: content-box; margin: -6px -4px -6px 0; }
+html[data-layout="tablet"] #ring .rbtn { width: 52px; height: 52px; margin: -26px 0 0 -26px; }
+html[data-layout="tablet"] #ring #ring-march { width: 60px; height: 60px; margin: -30px 0 0 -30px; }
+html[data-layout="tablet"] #targetbar button { height: 44px; }
+html[data-layout="tablet"] #legend .lg-h .x { min-width: 44px; min-height: 44px; }
+
+/* ---------- 竖屏提示 ---------- */
+html[data-rotate="ask"] #rotate { display: grid; position: fixed; inset: 0; z-index: 400; place-items: center; background: rgba(8, 5, 3, 0.92); }
+#rotate .rot-card { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 34px; border-radius: 16px; }
+#rotate .rot-ic .ic { width: 64px; height: 64px; color: var(--gold-2); animation: rotHint 2s ease-in-out infinite; }
+#rotate b { font-family: var(--brush); font-size: 34px; font-weight: 400; color: var(--gold-2); }
+#rotate small { color: var(--dim); font-size: 14px; }
+#rotate .btn { min-height: 44px; margin-top: 6px; }
+@keyframes rotHint { 30%, 70% { transform: rotate(90deg); } }
+@media (prefers-reduced-motion: reduce) { #rotate .rot-ic .ic { animation: none; } }
+
+/* ---------- 开局三步里的手势说明（D3-3）：只在触屏输入时显示 ---------- */
+.touch-only { display: none; }
+html[data-input="touch"] .touch-only { display: flex; }
+#hint .q-gest { align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(217, 173, 91, 0.3); color: var(--gold-2); font-size: 13px; font-weight: 700; }
+#hint .q-gest .ic { width: 18px; height: 18px; }
+html[data-layout="tablet"] #hint .q-x { min-width: 44px; min-height: 44px; }
+
+/* ---------- 决策信息直接显示（D3-1）：触屏或平板下才有，电脑网页仍在悬停提示里 ---------- */
+.tdi { display: none; }
+html[data-input="touch"] .tdi, html[data-layout="tablet"] .tdi { display: block; }
+.conduct-row .tdi { grid-column: 2; font-size: 12px; line-height: 1.35; color: var(--dim); margin: -2px 0 2px; }
+.gcard .gc-why { font-size: 12px; line-height: 1.3; color: #ff9a85; padding: 2px 8px 6px; }
+.segb .tdi { font-size: 12px; font-weight: 500; color: #ff9a85; white-space: normal; }
+.atile .tdi { font-size: 12px; font-weight: 700; color: var(--gold-2); line-height: 1; }
+.bm-card .bm-desc { font-size: 12px; line-height: 1.3; color: var(--dim); padding: 0 6px; text-align: center; }
+
+/* ---------- 战场触屏操作条（D4-3）：全选、编队一二三、排队、下一营、取消、暂停、速度 ---------- */
+html[data-input="touch"] .btouch { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 6px; margin-top: 8px; padding-bottom: 2px; }
+html[data-input="touch"] .btouch::-webkit-scrollbar { display: none; }
+html[data-input="touch"] .btouch .bt-b { min-width: 44px; height: 44px; flex: none; justify-content: center; }
+html[data-input="touch"] .btouch .bt-b .ic { width: 20px; height: 20px; }
+html[data-input="touch"] .btouch .bt-b.grp { min-width: 52px; }
+html[data-input="touch"] #battle-ui .spd, html[data-input="touch"] #battle-ui .atile { min-height: 44px; min-width: 44px; }
+
+/* ---------- 重叠选择条（D2-3）：触屏才会出现 ---------- */
+#pickbar { position: absolute; z-index: 35; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: 12px; border: 1.5px solid var(--gold); max-width: 260px; animation: pkIn 0.16s ease-out; }
+#pickbar .pk-b { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 8px; border-radius: 9px; border: 1px solid rgba(217, 173, 91, 0.3); background: linear-gradient(180deg, #3a2c21, #241a13); color: var(--text); text-align: left; }
+#pickbar .pk-b .ic { width: 20px; height: 20px; color: var(--gold-2); flex: none; }
+#pickbar .pk-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #fff3d9; flex: none; }
+#pickbar .pk-b b { font-size: 15px; white-space: nowrap; }
+#pickbar .pk-b small { margin-left: auto; padding-left: 10px; color: var(--dim); font-size: 12px; white-space: nowrap; }
+@keyframes pkIn { from { transform: scale(0.9); opacity: 0; } }

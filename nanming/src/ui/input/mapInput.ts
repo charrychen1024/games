@@ -7,6 +7,12 @@ import { bindGestures } from './bind';
 import { dispatchKey, cmdAttr, type Handlers } from './commands';
 import type { Intent } from './gesture';
 import { ic } from '../common';
+import { wan } from '../dom';
+import { nodeName } from '../../core/state';
+import { resolveTap, showPickbar, hidePickbar } from '../panels/pickbar';
+
+/** 触屏点按半径（规格 D2-2） */
+export const TOUCH_R = 22;
 
 /** 触屏两段确认（规格 A2-5）：选目标时第一次点按只预览，再点同一目标才确认 */
 let preview: string | null = null;
@@ -26,10 +32,10 @@ export const mapInput = {
       case 'pan':
         canvas.classList.add('dragging');
         this.map.pan(it.dx, it.dy);
-        this.hideTip();
+        this.hideTip(); hidePickbar();
         return;
       case 'panEnd': case 'cancel': canvas.classList.remove('dragging'); return;
-      case 'zoom': this.map.zoomAt(it.cx, it.cy, it.k); return;
+      case 'zoom': this.map.zoomAt(it.cx, it.cy, it.k); hidePickbar(); return;
       case 'hoverEnd': this.hideTip(); this.map.view.hover = null; this.map.expand = null; return;
       case 'hover': {
         if (!this.s) return;
@@ -43,7 +49,7 @@ export const mapInput = {
       case 'longPress': {
         // 触屏长按：显示城池、军队小卡，松手后保留，点按别处收起
         if (!this.s) return;
-        const p = this.map.pick(it.x, it.y);
+        const p = this.map.pick(it.x, it.y, TOUCH_R);
         this.map.view.hover = p?.kind === 'node' ? p.id : null;
         this.showTip(p, it.x + r.left, it.y + r.top);
         return;
@@ -65,8 +71,33 @@ export const mapInput = {
         canvas.classList.remove('dragging');
         if (!this.s) return;
         const touch = it.kind !== 'mouse';
-        if (touch) { this.hideTip(); this.map.view.hover = null; }
-        const p = this.map.pick(it.x, it.y);
+        if (!touch) { this.tapOn(this.map.pick(it.x, it.y), it.x, it.y, false); return; }
+        this.hideTip(); this.map.view.hover = null;
+        // 触屏：点按半径 22px；附近几个目标远近相当时弹出选择条（规格 D2-2、D2-3）
+        const res = resolveTap(this.map.pickAll(it.x, it.y, TOUCH_R));
+        if (res && 'choose' in res) {
+          const s = this.s;
+          showPickbar(res.choose.map(c => {
+            if (c.kind === 'node') { const f = s.factions[s.cities[c.id].controller]; return { cand: c, name: nodeName(c.id), sub: f.short, color: f.color, icon: 'city' }; }
+            const a = s.armies[c.id], f = s.factions[a.faction];
+            return { cand: c, name: a.name.replace(/本部$/, ''), sub: wan(a.troops), color: f.color, icon: 'army' };
+          }), it.x + r.left, it.y + r.top, c => this.tapOn({ kind: c.kind, id: c.id }, it.x, it.y, true));
+          return;
+        }
+        this.tapOn(res ? { kind: res.pick.kind, id: res.pick.id } : null, it.x, it.y, true);
+        return;
+      }
+    }
+    void e;
+  },
+
+  /** 点按落到某个目标上（鼠标直接点中，或触屏经选择条选定） */
+  tapOn(this: App, p: { kind: 'node' | 'army'; id: string } | null, x: number, y: number, touch: boolean) {
+    if (!this.s) return;
+    const r = this.map.canvas.getBoundingClientRect();
+    const it = { x, y };
+    hidePickbar();
+    {
         if (this.targetCb) {
           // 触屏：第一次点按显示路线与小卡，再点同一目标才确认；点别的城改为预览那座城
           const key = p?.kind === 'node' ? 'n:' + p.id : p?.kind === 'army' && this.targetArmy && !this.isMineOrVassal(this.s.armies[p.id]?.faction) ? 'a:' + p.id : null;
@@ -92,10 +123,9 @@ export const mapInput = {
         preview = null;
         if (!p) { this.closePanel(); return; }
         if (p.kind === 'node') this.selectNode(p.id); else this.selectArmy(p.id);
-        return;
-      }
+        // 触屏：打开面板的同时显示小卡（规格 D2-5），下一次点按收起
+        if (touch) this.showTip(p, it.x + r.left, it.y + r.top);
     }
-    void e;
   },
 
   /** 地图画面的命令处理器（规格 A2-3）：快捷键与屏幕按钮共用 */

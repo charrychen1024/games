@@ -23,7 +23,10 @@ import { tips } from './tips';
 import { mapInput } from './input/mapInput';
 import { trackInput } from './input/bind';
 import { watchLayout } from './layout/tier';
-import { applyShell } from './layout/shell';
+import { applyShell, bindDrawers } from './layout/shell';
+import { mountRotate } from './layout/rotate';
+import { floorFonts } from './layout/fontFloor';
+import { installBack } from './input/back';
 import { orderFlow } from './flow/orders';
 import { topbar } from './panels/topbar';
 import { cityPanel } from './panels/city';
@@ -72,6 +75,10 @@ export class App implements Ctx {
     this.map.resize();
     window.addEventListener('resize', () => { this.map.resize(); this.map.clamp(); });
     trackInput(); watchLayout(t => applyShell(t));   // 输入方式与布局档位（规格 A2-8、A3）
+    // 平板：左右抽屉互斥、横滑收起；竖屏提示横过来（规格 D1-2、D1-3）
+    bindDrawers({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden') });
+    mountRotate($('#app'));
+    floorFonts();   // 平板字号下限 12px（D1-7）
     this.bindMap(canvas);
     // 钱粮图层与城池账页同看排令之后的预计数
     this.map.econSource = () => (this.s && this.orders.length && !this.resolving ? this.proj() : null);
@@ -142,6 +149,7 @@ export class App implements Ctx {
     }
     if (fresh) this.autoSave();
     remindA2HS();   // iOS 浏览器首次进入地图：提示添加到主屏幕（C2-4）
+    installBack(this);   // 安卓“返回”依次关闭弹层（D2-7）
     // 读到已结束的局势：重新打开结局面板，按结局允许的操作继续
     if (state.ended) this.showEnd();
   }

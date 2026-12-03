@@ -239,7 +239,7 @@ export const cityForms = {
     const pick = h('div', { class: 'grid-opts', id: 'evac-dests', style: { gridTemplateColumns: 'repeat(3, 1fr)' } }, ...dests.slice(0, 6).map(d =>
       h('button', { class: 'gopt' + (d.x.id === dest ? ' on' : ''), 'data-to': d.x.id, onclick: () => again(d.x.id, people, scorch) }, ic('city'), h('b', null, nodeName(d.x.id)), h('small', null, `${d.p.days} 日 · 驻 ${wan(d.x.garrison)}`))));
     const tog = (on: boolean, id: string, icon: string, label: string, tip: string, fn: () => void, disabled?: string) =>
-      h('button', { class: 'segb' + (on ? ' on' : ''), id, disabled: !!disabled, 'data-tip': disabled ?? tip, onclick: fn }, ic(icon), label);
+      h('button', { class: 'segb' + (on ? ' on' : ''), id, disabled: !!disabled, 'data-tip': disabled ?? tip, onclick: fn }, ic(icon), label, disabled ? h('small', { class: 'tdi' }, disabled) : null);
     const opts = h('div', { class: 'seg', style: { margin: '8px 0' } },
       tog(people, 'evac-people', 'pop', '百姓随迁', '三成户口随军迁往，到后落籍（目的城民心 −3）；多带些粮', () => again(dest, !people, scorch), p.besieged ? '被围突围，百姓带不走' : undefined),
       tog(scorch, 'evac-scorch', 'fire', '焦土', '带不走的仓粮府库付之一炬、城防拆毁三成，敌得空城；本城民心 −20、户口 −5%', () => again(dest, people, !scorch)));

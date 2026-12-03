@@ -90,7 +90,9 @@ export function cardHand(cards: GameCard[], onPick: (id: string) => void, opts: 
     h('div', { class: 'gc-title' }, c.title),
     c.sub ? h('div', { class: 'gc-sub' }, c.sub) : null,
     c.chips?.length ? h('div', { class: 'gc-chips' }, ...c.chips.map(ch => h('span', { class: 'gc-chip ' + (ch.tone ?? 'plain') }, ic(ch.icon), ch.text))) : null,
-    c.note ? h('div', { class: 'gc-note' }, c.note) : null);
+    c.note ? h('div', { class: 'gc-note' }, c.note) : null,
+    // 不能选的缘故：触屏直接写在卡上（规格 D3-1）
+    c.disabled ? h('div', { class: 'tdi gc-why' }, c.disabled) : null);
     row.append(el);
   });
   wrap.append(row);
