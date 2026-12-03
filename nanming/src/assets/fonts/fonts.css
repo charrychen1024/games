@@ -1,0 +1,17 @@
+/* 自托管字体（规格 C1）：子集由 tools/build-fonts.mjs 生成，OFL 许可证见 fonts/OFL-*.txt。
+ * 只带一种正文字重：700、900 由浏览器合成粗体，所以这里只声明 400–500，不要写成 100–900（那样会关掉合成）。
+ * font-display: swap：字体到达之前先用系统宋体，不阻塞首屏；子集缺字时逐字回退到 --serif 里的系统字体。 */
+@font-face {
+  font-family: 'Noto Serif SC';
+  src: url('./noto-serif-sc-500.woff2') format('woff2');
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Ma Shan Zheng';
+  src: url('./ma-shan-zheng.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}

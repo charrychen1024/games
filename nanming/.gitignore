@@ -6,3 +6,5 @@ screenshots/*
 !screenshots/05-battle.png
 !screenshots/06-report.png
 test-results/
+# 完整字体只用于生成子集，不入库（tools/fetch-fonts.mjs 自动下载）
+assets/fonts/src/

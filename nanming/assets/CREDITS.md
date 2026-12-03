@@ -9,7 +9,7 @@
 | 地形高程 | 地图晕渲、设色、海深、河道入谷 | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)（Terrarium 编码，z6），由 `tools/build-relief.mjs` 重采样为 `src/assets/relief.png`。数据源包括 SRTM、GMTED2010、ETOPO1、GEBCO 等，按其要求致谢；着色全部由代码完成（`src/render/relief.ts`） | 公开数据，需署名 |
 | Phaser 3 | 战斗场景引擎（WebGL 渲染、粒子、补间、镜头、后期特效） | [phaser.io](https://phaser.io/)，npm 包 `phaser` | MIT |
 | GSAP 3 | 界面动画（面板、卡片、标题、数字滚动） | [gsap.com](https://gsap.com/)，npm 包 `gsap` | GSAP Standard License（免费，可商用） |
-| 字体 Noto Serif SC、Ma Shan Zheng | 正文与标题 | Google Fonts，运行时加载；离线时退回系统宋体、楷体 | SIL Open Font License 1.1 |
+| 字体 Noto Serif SC（500）、Ma Shan Zheng | 正文与标题、印章大字 | Google Fonts 发布的字体文件，经 npm 包 `@expo-google-fonts/noto-serif-sc`、`@expo-google-fonts/ma-shan-zheng` 取得（与 [google/fonts](https://github.com/google/fonts) 同源）。由 `tools/build-fonts.mjs` 用 harfbuzz（npm 包 `subset-font`）按游戏实际用到的字**子集化**为 woff2，随游戏自托管发布到 `assets/`，不再从 Google 加载；缺字时逐字退回系统宋体、楷体。OFL 允许子集化后再分发，许可证原文随产物发布在 `fonts/OFL-NotoSerifSC.txt`、`fonts/OFL-MaShanZheng.txt`。两款字体的许可证都没有声明“保留字体名”，子集沿用原字体名 | SIL Open Font License 1.1（OFL） |
 
 以下内容为原创，由代码生成：
 - 地图城池标志（城郭、城楼、宫殿、港口、渡口、关隘）与飘动的旗帜

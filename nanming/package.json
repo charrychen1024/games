@@ -7,10 +7,13 @@
   "description": "南明：1644—1662 历史地图策略游戏（网页版）",
   "scripts": {
     "dev": "vite --port 8110",
-    "build": "tsc --noEmit && vite build",
+    "build": "node tools/build-fonts.mjs && tsc --noEmit && vite build",
+    "fonts": "node tools/build-fonts.mjs",
     "start": "node tools/serve.mjs 8110",
     "test": "vitest run",
     "e2e": "node tools/e2e.mjs",
+    "e2e:webkit": "PW_BROWSER=webkit node tools/e2e.mjs",
+    "e2e:firefox": "PW_BROWSER=firefox node tools/e2e.mjs",
     "verify": "npm run build && npm test && npm run e2e"
   },
   "devDependencies": {
@@ -18,7 +21,10 @@
     "@types/d3-delaunay": "^6.0.4",
     "@types/node": "^26.6.6",
     "@types/topojson-client": "^3.1.5",
+    "fake-indexeddb": "^6.2.8",
+    "playwright-core": "^1.58.2",
     "pngjs": "^7.0.0",
+    "subset-font": "^2.10.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.3.8",

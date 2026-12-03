@@ -11,11 +11,16 @@ let pass = 0, fail = 0;
 const check = (name, ok, detail) => { if (ok) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ ' + name + (detail ? '  [' + detail + ']' : '')); } };
 
 const server = await serve(PORT);
-const browser = await pw.chromium.launch();
+const browser = await pw.launch(); // PW_BROWSER=webkit|firefox 换内核（规格 C4-2）
+console.log('浏览器：' + pw.browserName);
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
-page.on('console', m => { if (m.type() === 'error' && !m.text().includes('fonts.g')) errors.push(m.text()); });
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+// C-V1：运行时不得请求任何 Google 域名
+const googleReqs = [];
+const watchGoogle = p => p.on('request', r => { if (/(^|\.)(google(apis)?|gstatic)\.com$/.test(new URL(r.url()).hostname)) googleReqs.push(r.url()); });
+watchGoogle(page);
 const wait = ms => page.waitForTimeout(ms);
 const visible = sel => page.locator(sel).first().isVisible().catch(() => false);
 const text = sel => page.locator(sel).first().innerText().catch(() => '');
@@ -93,6 +98,37 @@ async function nextMonth(manualBattle = false, probe = null) {
   }
   await wait(200);
   return { fall, summary, before, after: await text('#date-label'), battles, choices, battleScene, newsSeen, newsArtMotion, marched, siegeProbe };
+}
+
+/** C-V5：Service Worker 生效后断网刷新，游戏仍能打开并读档（用主流程留下的自动存档） */
+let serverDown = false;
+async function offlineCheck() {
+  console.log('离线（Service Worker）');
+  const auto = await page.evaluate(() => localStorage.getItem('nanming:slot:auto'));
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await ctx.newPage();
+  watchGoogle(p);
+  p.on('pageerror', e => errors.push('[离线页] ' + e.message));
+  await p.goto(`http://127.0.0.1:${PORT}/`);
+  const sw = await p.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(r => !!r.active), new Promise(r => setTimeout(() => r(false), 15000))]));
+  check('C3-4 构建产物注册了 Service Worker', sw);
+  await p.evaluate(a => { localStorage.setItem('nanming:slot:auto', a); }, auto);
+  await p.reload();
+  await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 10000 }).catch(() => {});
+  check('C3-4 刷新后页面由 Service Worker 接管', await p.evaluate(() => !!navigator.serviceWorker.controller));
+  // Playwright 的 WebKit 在离线模拟下导航直接报内部错误、不经 Service Worker，改为停掉本地服务器来模拟“断网”
+  if (pw.browserName === 'webkit') { server.closeAllConnections?.(); await new Promise(r => server.close(r)); serverDown = true; }
+  else await ctx.setOffline(true);
+  await p.reload();
+  await p.waitForTimeout(1500);
+  check('C-V5 断网刷新，标题页仍能打开', await p.locator('#btn-new').first().isVisible().catch(() => false));
+  check('C-V5 断网时自带字体仍可用', await p.evaluate(() => document.fonts.check('16px "Noto Serif SC"', '南明')));
+  const cont = p.locator('#btn-continue').first();
+  if (auto && await cont.isVisible().catch(() => false)) {
+    await cont.click(); await p.waitForTimeout(1500);
+    check('C-V5 断网时读档进入地图', /年/.test(await p.locator('#date-label').first().innerText().catch(() => '')));
+  } else check('C-V5 断网时标题页有“继续”可读档', false, auto ? '无继续按钮' : '主流程没有留下自动存档');
+  await ctx.close();
 }
 
 try {
@@ -764,8 +800,11 @@ try {
   console.log('  ✗ 测试异常：' + e.message);
   await page.screenshot({ path: `${OUT}/e2e-fail.png` }).catch(() => {});
 }
+try { await offlineCheck(); } catch (e) { fail++; console.log('  ✗ 离线检查异常：' + e.message); }
+check('C-V1 全程没有请求 Google 域名', googleReqs.length === 0, googleReqs.slice(0, 3).join(' | '));
+check('C-V1 构建产物里没有 Google 域名', !fs.readdirSync('dist', { recursive: true }).some(f => /\.(html|js|css|webmanifest)$/.test(f) && /fonts\.(googleapis|gstatic)\.com/.test(fs.readFileSync('dist/' + f, 'utf8'))));
 check('全程没有页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));
 console.log(`\n通过 ${pass}，失败 ${fail}`);
 await browser.close();
-server.close();
+if (!serverDown) server.close();
 process.exit(fail ? 1 : 0);

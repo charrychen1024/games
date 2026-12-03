@@ -1,0 +1,82 @@
+# 南明 · nginx 配置示例（规格 C5-3）
+# 放到 /etc/nginx/conf.d/nanming.conf，把 nanming.example.com 与证书路径换成自己的，然后 nginx -t && systemctl reload nginx。
+# 站点文件由 tools/deploy.sh 上传到 /var/www/nanming（即 dist/ 的内容）。
+# 要求 nginx ≥ 1.25.1（http2 on; 写法）。brotli 需要 ngx_brotli 模块（多数发行版包名 nginx-mod-brotli / libnginx-mod-http-brotli），没有时删掉 brotli 几行，gzip 照样生效。
+
+# 只走 HTTPS：80 端口全部跳转（Let's Encrypt 的 HTTP 验证目录除外）
+server {
+    listen 80;
+    listen [::]:80;
+    server_name nanming.example.com;
+    location /.well-known/acme-challenge/ { root /var/www/letsencrypt; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name nanming.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/nanming.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/nanming.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+
+    root /var/www/nanming;
+    index index.html;
+    charset utf-8;
+
+    # 补充 MIME：清单与 woff2（老版本 nginx 的 mime.types 里可能没有）
+    types {
+        application/manifest+json webmanifest;
+        font/woff2 woff2;
+    }
+
+    # 压缩：woff2、png、webp 本身已压缩，不再压
+    gzip on;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_types text/plain text/css application/javascript text/javascript application/json application/manifest+json image/svg+xml;
+    brotli on;
+    brotli_comp_level 6;
+    brotli_types text/plain text/css application/javascript text/javascript application/json application/manifest+json image/svg+xml;
+    # 有预压缩文件（.br / .gz）时直接发
+    brotli_static on;
+    gzip_static on;
+
+    # 带内容哈希的资源：一年，不可变
+    location ^~ /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options nosniff always;
+        try_files $uri =404;
+    }
+
+    # Service Worker 与入口页：每次都向服务器确认，新版本发布后立即生效
+    location = /sw.js {
+        add_header Cache-Control "no-cache";
+        try_files $uri =404;
+    }
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+    location = / {
+        add_header Cache-Control "no-cache";
+        try_files /index.html =404;
+    }
+
+    # 清单、图标、许可证：一天
+    location / {
+        add_header Cache-Control "public, max-age=86400";
+        try_files $uri =404;
+    }
+}
+
+# 部署在子路径（如 https://example.com/nanming/）时：构建产物是相对路径（base: './'），无需重新构建，
+# 把上面各 location 前缀改成 /nanming/ 并用 alias 指向站点目录即可，例如：
+#   location ^~ /nanming/assets/ { alias /var/www/nanming/assets/; add_header Cache-Control "public, max-age=31536000, immutable"; }
+#   location = /nanming/sw.js   { alias /var/www/nanming/sw.js; add_header Cache-Control "no-cache"; }
+#   location = /nanming/        { alias /var/www/nanming/; try_files index.html =404; add_header Cache-Control "no-cache"; }

@@ -1,3 +1,4 @@
+import './assets/fonts/fonts.css';
 import './ui/style.css';
 import { App } from './ui/app';
 
