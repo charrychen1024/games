@@ -7,7 +7,8 @@ import { capture, moveArmies } from '../src/core/military';
 import { armyRoute } from '../src/core/route';
 import { setStance } from '../src/core/state';
 import { aiConduct, aiOrders } from '../src/core/ai';
-import { autoResolve, createBattle, makeSide } from '../src/core/battle';
+import { createBattle, makeSide } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 
 describe('一、分营门槛不再改胜负', () => {
   it('攻城 13,846 与 13,847 对 5,500：胜场相差不过几场', () => {

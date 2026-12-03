@@ -1,5 +1,6 @@
 /* 战斗是否“兵多必胜”：按兵力比、主将统谋扫一遍自动战斗的胜率。npx tsx tools/ai-audit.ts */
-import { createBattle, makeSide, autoResolve } from '../src/core/battle';
+import { createBattle, makeSide } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 const side = (name: string, troops: number, tong: number, mou: number, garrison = false) => makeSide({ faction: name, name, commander: name, commanderName: name, tong, mou, wai: 50, surrender: 30,
   mix: { inf: 0.65, cav: 0.2, gun: 0.15, navy: 0 }, stratagems: 2, armies: [], garrison, troops, morale: 70 });
 const SEEDS = Array.from({ length: 24 }, (_, i) => (i + 1) * 7919);

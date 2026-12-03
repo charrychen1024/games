@@ -39,7 +39,8 @@ function revolt(s: GameState, node: string, to: string, chief: string, troops: n
   const old = c.controller;
   c.controller = to;
   c.governor = chief;
-  c.garrison = Math.max(c.garrison, Math.round(troops * 0.4));
+  // 驻军增补记入因果账（B1-1e）
+  if (c.garrison < Math.round(troops * 0.4)) bump(s, node, 'garrison', Math.round(troops * 0.4) - c.garrison, `${s.chars[chief]?.name ?? ''}举城反正，部众入城`, { kind: 'event', ref: 'revolt:' + node });
   delete s.sieges[node];
   const ch = s.chars[chief];
   for (const a of Object.values(s.armies)) if (a.commander === chief) delete s.armies[a.id];
@@ -48,7 +49,8 @@ function revolt(s: GameState, node: string, to: string, chief: string, troops: n
   s.armies[id] = { id, name: `${ch?.name ?? ''}部`, faction: to, commander: chief, troops: Math.round(troops * 0.6), mix: { inf: 0.6, cav: 0.25, gun: 0.15, navy: 0 }, morale: 70,
     location: node, path: [], progress: 0, order: { kind: 'hold' }, supply: node, hunger: 0 };
   for (const a of armiesAt(s, node)) if (a.id !== id && hostile(s, a.faction, to)) retreat(s, a, true);
-  s.flags['lost_' + node] = s.turn;
+  // 易主缘由写明“反正”（B1-1g：月报写了，标记却空着）
+  s.flags['lost_' + node] = s.turn; s.flags['lostfrom_' + node] = old; s.flags['lost_how_' + node] = '反正';
   report(s, { cat: '易主', act: 'revolt', from: old, to, urgent: true, node, text: `${nodeName(node)}易主（反正）：${ch?.name ?? ''}据城反正，${s.factions[to]?.leader === chief ? '自成一部，奉明室正朔' : `改奉${s.factions[to]?.name ?? ''}`}。此城原属${s.factions[old]?.name ?? ''}。` });
 }
 

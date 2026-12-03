@@ -1,9 +1,7 @@
 /* 战斗：战役层与即时战斗之间的接口。
  * 进来一场战斗（双方兵力、兵种、主将、地形、天候、城防），出去伤亡、城防、胜负。
- * 攻城、守城的即时模拟在 siege.ts；野战、水战在 field.ts。两者手动与自动用同一套规则，autoResolve 只是由部将代为指挥、快进打完。 */
+ * 攻城、守城的即时模拟在 siege.ts；野战、水战在 field.ts。两者手动与自动用同一套规则，autoResolve（在 resolve.ts，只被月结与战斗界面按需引用，免得把即时战斗规则拉进首屏）只是由部将代为指挥、快进打完。 */
 import type { TroopMix } from './types';
-import { runSiege, toBattleResult } from './siege';
-import { runField, toFieldResult } from './field';
 
 export type BattleKind = 'field' | 'siege' | 'naval';
 /** 兵力暂存：沿用“三份”的格式，只作战役层写回伤亡与士气之用 */
@@ -81,12 +79,6 @@ export function makeSide(p: Omit<BattleSide, 'lanes' | 'startTroops'> & { troops
 
 export function createBattle(p: { id: string; kind: BattleKind; node: string; nodeName: string; roadTo?: string; terrain: Terrain; weather: Weather; att: BattleSide; def: BattleSide; wall?: number; segs?: number[]; gate?: number; seed: number }): BattleState {
   return { ...p, round: 0, wall: p.wall ?? 0, over: false };
-}
-
-/** 由部将代为指挥，快进打完（与玩家亲征同一套模拟） */
-export function autoResolve(b: BattleState): BattleState {
-  if (b.kind === 'siege') return toBattleResult(b, runSiege(b));
-  return toFieldResult(b, runField(b));
 }
 
 export function lossesOf(b: BattleState, side: 'att' | 'def'): number {

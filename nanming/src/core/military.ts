@@ -396,6 +396,8 @@ export function applyBattle(s: GameState, b: BattleState, manual: boolean) {
     }
   }
   void winnerSide;
+  // 打光了的军队不再留在原地充作守军（B1-1g：零人之军挡在城中，城随后又被判空城陷落）
+  for (const a of [...attArmies, ...defArmies]) if (s.armies[a.id] && a.troops <= 0) disband(s, a);
 }
 
 /** 野战得胜之后的降卒：败兵中有一部分被俘（大胜约四分之一、小胜约八分之一）。
@@ -577,6 +579,12 @@ export function retreatLeg(s: GameState, node: string): { to: string; days: numb
 }
 export function retreatCity(s: GameState, node: string): string | undefined { return retreatLeg(s, node)?.to; }
 
+/** 本方撤离后城中一直无兵：撤离之后未曾易手 */
+export const evacuatedEmpty = (s: GameState, node: string) => {
+  const e = s.flags['evacuated_' + node];
+  return typeof e === 'number' && !(Number(s.flags['lost_' + node] ?? -1) >= e) && (s.cities[node]?.garrison ?? 0) <= 0;
+};
+
 /** 易主：陷城 / 献城 / 归附 */
 export function capture(s: GameState, node: string, newCtrl: string, how: '陷城' | '献城' | '归附' | '弃城', by?: string, participants = s.sieges[node]?.armies) {
   const c = s.cities[node];
@@ -588,7 +596,10 @@ export function capture(s: GameState, node: string, newCtrl: string, how: '陷�
   const lead = occupiers[0];
   // 弃城：守军带走八成兵马与半数府库，退往最近的本方之城；主官随军而走
   let fled = '';
-  if (how === '弃城') {
+  // 已先撤空之城：兵银粮早随撤离而走，不再分走一次
+  const preEvac = how === '弃城' && evacuatedEmpty(s, node);
+  if (how === '弃城' && preEvac) fled = '守军先已撤离，城中空虚';
+  else if (how === '弃城') {
     const leg = retreatLeg(s, node);
     const dest = leg ? s.cities[leg.to] : undefined;
     if (leg && dest) {
@@ -838,7 +849,8 @@ export function updateSieges(s: GameState): string[] {
       }
       continue;
     }
-    if (city.garrison <= 0 && !cityDefenders(s, node).length) { capture(s, node, here[0].faction, '陷城', here[0].commander, here.map(a => a.id)); continue; }
+    // 空城：本方先已撤空（撤离、突围，其后未曾易手）者敌至即入，记作弃城；否则是守军尽没，城破（B1-1g）
+    if (city.garrison <= 0 && !cityDefenders(s, node).length) { capture(s, node, here[0].faction, evacuatedEmpty(s, node) ? '弃城' : '陷城', here[0].commander, here.map(a => a.id)); continue; }
     if (!existing) {
       s.sieges[node] = { node, attacker: here[0].faction, armies: here.map(a => a.id), startTurn: s.turn, months: 0 };
       s.flags['sieged_' + node] = s.turn;

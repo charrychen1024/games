@@ -3,7 +3,7 @@
  * 输入的局势不被修改；结算在副本上进行。 */
 import type { GameState, Order } from './types';
 import type { BattleState } from './battle';
-import { autoResolve } from './battle';
+import { autoResolve } from './resolve';
 import { applyOrder, validateOrder, describeOrder, resolveMissions, orderBudget, orderCost, answerCounter } from './orders';
 import { proposalsFor, applyOffer, aiDiplomacyTalks, aiBreakAlliances, aiCommerceAndGifts } from './diplomacy';
 import { moveArmies, buildFieldBattle, buildSiegeBattle, applyBattle, updateSieges, blockadeEffects, tidyPeople, unrest } from './military';

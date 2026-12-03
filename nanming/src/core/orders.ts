@@ -1,4 +1,5 @@
 /* 命令：校验、执行、留痕。玩家与电脑用同一套命令。 */
+import { TOTAL_TURNS } from './calendar';
 import { supplyRoute, passOn, grantPassage } from './route';
 import type { ArmyOrder, City, GameState, Order, EnvoyAim } from './types';
 import { bump, report, nodeName, factionName, charName, troopsText, friendly, topOf, hostile, adjustLoyalty, adjustAtt, setStance, stance, treasuryOf } from './state';
@@ -304,6 +305,9 @@ export { supplyBlock } from './economy';
 export const maxRecruit = (c: City, s?: GameState) => Math.max(0, Math.round(c.pop * 10000 * 0.004 * (0.5 + c.minxin / 100) * (s ? govEffects(s, c).recruitMul : 1) / 100) * 100);
 
 /** 执行一道命令（已在月初校验）。交涉类只建立任务，下月抵达。 */
+/** 结果落在剧本终了之后：月报写明来不及（B1-1h） */
+export const lateNote = (s: GameState, turn: number, what: string) => turn >= TOTAL_TURNS ? `剧本终了前等不到${what}。` : '';
+
 export function applyOrder(s: GameState, f: string, o: Order) {
   const err = validateOrder(s, f, o);
   const isPlayer = f === s.player;
@@ -343,7 +347,7 @@ export function applyOrder(s: GameState, f: string, o: Order) {
       if (silver) bump(s, o.from, 'silver', -silver, `调银往${nodeName(o.to)}`, src);
       if (months > 1) {
         dispatchConvoy(s, { id: o.id, faction: f, from: o.from, to: o.to, grain: arrive, silver, sent: s.turn, arrive: s.turn + months - 1, days: leg.days, path: leg.path });
-        if (isPlayer) report(s, { cat: '内政', node: o.from, text: `${txt}，路程 ${leg.days} 日，约 ${months} 个月后运到${loss}。`, src });
+        if (isPlayer) report(s, { cat: '内政', node: o.from, text: `${txt}，路程 ${leg.days} 日，约 ${months} 个月后运到${loss}。${lateNote(s, s.turn + months - 1, '运到')}`, src });
         break;
       }
       if (arrive) bump(s, o.to, 'grain', arrive, `自${nodeName(o.from)}调来粮${loss ? `（${loss.slice(1)}）` : ''}`, src);
@@ -462,7 +466,7 @@ export function applyOrder(s: GameState, f: string, o: Order) {
     case 'envoy': case 'persuade': {
       const months = envoyMonths(s, o.char, o.kind === 'persuade' ? o.node : s.factions[o.target]?.capital);
       s.missions.push({ id: o.id, order: o, faction: f, issuedTurn: s.turn, arriveTurn: s.turn + months });
-      if (isPlayer) report(s, { cat: '交涉', node: o.kind === 'persuade' ? o.node : s.factions[o.target]?.capital, text: `${describeOrder(s, o)}，${months <= 1 ? '下月' : `路远，约 ${months} 个月后`}可有回音。`, src });
+      if (isPlayer) report(s, { cat: '交涉', node: o.kind === 'persuade' ? o.node : s.factions[o.target]?.capital, text: `${describeOrder(s, o)}，${months <= 1 ? '下月' : `路远，约 ${months} 个月后`}可有回音。${lateNote(s, s.turn + months, '回音')}`, src });
       break;
     }
     case 'command':

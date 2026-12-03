@@ -6,7 +6,8 @@ import { createGame } from '../src/data/scenario1644';
 import { moveArmies, paceOf } from '../src/core/military';
 import { applyOrder, validateOrder, persuadeChance, orderCost } from '../src/core/orders';
 import { runEconomy, upkeepOf, armyForage } from '../src/core/economy';
-import { createBattle, makeSide, autoResolve, lossesOf } from '../src/core/battle';
+import { createBattle, makeSide, lossesOf } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { pathDays } from '../src/data/geography';
 import type { GameState, Army } from '../src/core/types';
 

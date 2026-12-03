@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { createGame } from '../src/data/scenario1644';
 import { buildSiegeBattle, siegeAwe } from '../src/core/military';
-import { autoResolve, createBattle, makeSide } from '../src/core/battle';
+import { createBattle, makeSide } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { arriveConvoys } from '../src/core/economy';
 import { applyOffer, proposalsFor } from '../src/core/diplomacy';
 import { passOn } from '../src/core/orders';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../src/data/scenario1644';
-import { autoResolve } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { aiCommerceAndGifts, applyOffer, type OfferKind } from '../src/core/diplomacy';
 import { applyBattle, buildFieldBattle, marchRoute, moveArmies, setArmyOrder } from '../src/core/military';
 import { applyOrder, pactKey, validateOrder } from '../src/core/orders';

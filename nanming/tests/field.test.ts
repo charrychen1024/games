@@ -1,6 +1,7 @@
 /* 野战、水战（即时模拟）：见 Docs/战斗重做方案-2026-11-24.md */
 import { describe, it, expect } from 'vitest';
-import { createBattle, makeSide, autoResolve, type BattleState } from '../src/core/battle';
+import { createBattle, makeSide, type BattleState } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { createField, stepField, aiField, momentF, runField, toFieldResult, commandF, strengthF, DUSK, CONTACT, type FieldSim } from '../src/core/field';
 
 function side(name: string, troops: number, o: Partial<{ gun: number; cav: number; navy: number; tong: number; morale: number }> = {}) {
@@ -80,7 +81,8 @@ describe('野战：过程', () => {
   });
   it('丘陵：守方据高地，同等兵力攻方吃亏更多', () => {
     let hillA = 0, plainA = 0;
-    for (const seed of [1, 2, 3]) {
+    // 2026-12-02 B1-1a：野战编成连续化后随机流有变；三局时新旧版各为 0.81、1.00，二十四局新旧版都在 1.0 上下（1.01、0.99）。改用二十四局
+    for (let seed = 1; seed <= 24; seed++) {
       const h = runField(fieldB(24000, 24000, seed, {}, {}, 'hills')), p = runField(fieldB(24000, 24000, seed, {}, {}, 'plain'));
       hillA += h.att.start - h.units.filter(u => u.side === 'att').reduce((n, u) => n + u.troops, 0);
       plainA += p.att.start - p.units.filter(u => u.side === 'att').reduce((n, u) => n + u.troops, 0);
@@ -88,7 +90,7 @@ describe('野战：过程', () => {
     }
     // 至少仰攻的损失不比平地少
     expect(hillA).toBeGreaterThanOrEqual(plainA * 0.95);
-  });
+  }, 120000);
 });
 
 describe('野战：胜负有预兆、不突然', () => {

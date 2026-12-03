@@ -1,7 +1,8 @@
 /* 主将之能左右胜负（2026-11-27 玩家：只要兵多，全自动就能打赢，主将属性看不出作用）。
  * 统军：营伍战力与临阵镇定（受创时士气掉得慢）；谋略：战法更多更烈，能识破敌计。名将以少胜多不再是空话，庸将兵多也未必稳赢。 */
 import { describe, it, expect } from 'vitest';
-import { createBattle, makeSide, autoResolve, type BattleState } from '../src/core/battle';
+import { createBattle, makeSide, type BattleState } from '../src/core/battle';
+import { autoResolve } from '../src/core/resolve';
 import { createField, useSkill, skillsFor } from '../src/core/field';
 
 const side = (name: string, troops: number, tong: number, mou: number, garrison = false) => makeSide({ faction: name, name, commander: name, commanderName: name + '将', tong, mou, wai: 50, surrender: 30,
