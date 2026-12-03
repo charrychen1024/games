@@ -44,18 +44,26 @@
 npm install
 npm run dev        # 开发服务器
 npm test           # 规则核心测试（vitest，含制作要求第六节的验收）
-npm run build      # 类型检查 + 构建到 dist/（构建产物提交到仓库，供 GitHub Pages 使用）
-npm run e2e        # 端到端测试：用浏览器真实操作选势力、下令、推进、存读档、自立、手动守城，截图写入 test-results/
+npm run build      # 字体子集 + 类型检查 + 构建到 dist/（构建产物提交到仓库，供 GitHub Pages 使用）
+npm run e2e        # 端到端测试：用浏览器真实操作选势力、下令、推进、存读档、自立、手动守城、断网刷新，截图写入 test-results/
+npm run e2e:webkit # 同上，换 WebKit（Safari 内核）；e2e:firefox 换 Firefox
+npm run fonts      # 只重新生成字体子集（build 会自动做）
 npx tsx tools/simfull.ts qing 1  # 无界面跑完整局（玩家不下令），看天下大势与耗时
 npx tsx tools/sim.ts 12 1644   # 无界面模拟，打印每月军情，用于调平衡
 npx tsx tools/compare.ts 30    # 成对局面：同一组种子比较放任、增援、补给、交涉四种策略
 ```
 
-浏览器测试需要 Playwright。`tools/pw.mjs` 依次尝试环境变量 `PLAYWRIGHT_CORE`、项目依赖 `playwright-core`、本机 Homebrew 安装，都没有时可以这样装：
+浏览器测试需要 Playwright（`playwright-core` 已在开发依赖里）。`tools/pw.mjs` 依次尝试环境变量 `PLAYWRIGHT_CORE`、项目依赖 `playwright-core`、本机 Homebrew 安装；用 `PW_BROWSER=chromium|webkit|firefox` 选浏览器。Chromium 内核缺失时自动改用本机 Chrome；WebKit 与 Firefox 需要先装内核：
 
 ```bash
-npm i -D playwright-core && npx playwright-core install chromium
+npx playwright-core install webkit     # Safari 内核，npm run e2e:webkit 用
+npx playwright-core install firefox    # npm run e2e:firefox 用
+npx playwright-core install chromium   # 可选；不装就用本机 Chrome
 ```
+
+国内下载内核慢时，可设镜像：`PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright npx playwright-core install webkit`。
+
+字体是自托管的子集（`src/assets/fonts/`，已入库）。改了界面文字后 `npm run build` 会自动重新切子集；第一次需要联网从 npm 取完整字体（放在 `assets/fonts/src/`，不入库）。部署到自有服务器见 [`Docs/上线改造/部署说明.md`](Docs/上线改造/部署说明.md)。
 
 ```
 nanming/

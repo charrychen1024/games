@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 // @ts-ignore 构建插件是纯 JS
-import { DEV_ENTRY_RE, stripDevEntry, precacheList, fillServiceWorker } from '../tools/vite-plugins.mjs';
+import { DEV_ENTRY_RE, stripDevEntry, precacheList, fillServiceWorker, serviceWorker, SW_REGISTER } from '../tools/vite-plugins.mjs';
 
 const ROOT = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -55,21 +55,41 @@ describe('C3-4 Service Worker', () => {
     expect(install).not.toMatch(/skipWaiting/);
     expect(src).toMatch(/SKIP_WAITING[\s\S]*skipWaiting\(\)/);
   });
-  it('C3-4 pwa：开发模式不注册；已有控制者时新装好的 SW 触发“有新版本”', async () => {
-    const { registerSW, onUpdateReady, updateReady } = await import('../src/ui/pwa');
-    expect(await registerSW({ enabled: false })).toBeNull();
-    const listeners: Record<string, () => void> = {};
-    const sw: any = { state: 'installing', addEventListener: (_: string, f: () => void) => { sw.onchange = f; }, postMessage: vi.fn() };
-    const reg: any = { waiting: null, installing: sw, addEventListener: (e: string, f: () => void) => { listeners[e] = f; }, update: vi.fn(async () => {}) };
-    vi.stubGlobal('navigator', { serviceWorker: { controller: {}, register: vi.fn(async () => reg), addEventListener: vi.fn() } });
-    vi.stubGlobal('document', { addEventListener: vi.fn(), visibilityState: 'visible' });
+  it('C3-4 注册脚本只在构建时内联注入，不进首屏 JS，开发入口与 main.ts 都不注册', () => {
+    const plugin = serviceWorker();
+    expect(plugin.apply).toBe('build');
+    expect(plugin.transformIndexHtml.handler('<body></body>')).toMatch(/id="nm-sw"[\s\S]*register\('\.\/sw\.js'/);
+    expect(html).not.toMatch(/serviceWorker/);
+    expect(fs.readFileSync(path.join(ROOT, 'src', 'main.ts'), 'utf8')).not.toMatch(/pwa|serviceWorker/);
+  });
+
+  it('C3-4 已有控制者时新装好的 SW 触发“有新版本”，首次安装不提示；pwa 封装能收到', async () => {
+    const win = new EventTarget() as any, listeners: Record<string, () => void> = {};
+    const mkSw = () => { const w: any = { state: 'installing', addEventListener: (_: string, f: () => void) => { w.onchange = f; }, postMessage: vi.fn() }; return w; };
+    const boot = async (controller: unknown) => {
+      const sw = mkSw();
+      const reg: any = { waiting: null, installing: sw, addEventListener: vi.fn(), update: vi.fn(async () => {}) };
+      const nav = { serviceWorker: { controller, register: vi.fn(async () => reg), addEventListener: vi.fn() } };
+      win.addEventListener = ((orig) => (t: string, f: any) => { if (t === 'load') listeners.load = f; else orig.call(win, t, f); })(EventTarget.prototype.addEventListener);
+      vm.runInNewContext(/<script id="nm-sw">([\s\S]*)<\/script>/.exec(SW_REGISTER)![1], { window: win, navigator: nav, location: { protocol: 'https:', reload: vi.fn() }, document: { addEventListener: vi.fn() }, Event, setTimeout });
+      listeners.load(); await new Promise(r => setTimeout(r, 0));
+      sw.state = 'installed'; sw.onchange();
+      return win.NM_SW;
+    };
+    expect((await boot(null)).waiting).toBeNull();
+    vi.stubGlobal('addEventListener', win.addEventListener.bind(win));
+    vi.stubGlobal('removeEventListener', win.removeEventListener.bind(win));
+    const { onUpdateReady } = await import('../src/ui/pwa');
     let fired = 0;
     onUpdateReady(() => fired++);
-    expect(await registerSW({ enabled: true })).toBe(reg);
-    expect(updateReady()).toBe(false);
-    sw.state = 'installed'; sw.onchange();
-    expect(updateReady()).toBe(true);
+    const st = await boot({});
+    expect(st.waiting).toBeTruthy();
     expect(fired).toBe(1);
+    st.apply();
+    expect(st.waiting.postMessage).toHaveBeenCalledWith({ type: 'SKIP_WAITING' });
+    vi.stubGlobal('NM_SW', st);
+    const { updateReady } = await import('../src/ui/pwa');
+    expect(updateReady()).toBe(true);
     vi.unstubAllGlobals();
   });
 });

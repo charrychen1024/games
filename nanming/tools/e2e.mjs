@@ -6,7 +6,7 @@ import fs from 'node:fs';
 // 运行截图写入独立结果目录（不进仓库）
 const OUT = process.env.E2E_OUT ?? 'test-results';
 fs.mkdirSync(OUT, { recursive: true });
-const PORT = Number(process.env.NM_E2E_PORT ?? 8212);
+const PORT = Number(process.env.NM_E2E_PORT) || 8212;
 let pass = 0, fail = 0;
 const check = (name, ok, detail) => { if (ok) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ ' + name + (detail ? '  [' + detail + ']' : '')); } };
 
