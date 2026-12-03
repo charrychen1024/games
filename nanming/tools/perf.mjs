@@ -6,7 +6,9 @@
  * 端口：NM_PERF_PORT，默认 8252。
  * 限速模式（C-V3）：PERF_NET=fast4g（或 slow4g）只量首次、再次打开到标题可点击的时间，见下。
  * 平板替代指标（规格 D5-2）：PERF_VIEWPORT=1180x820 PERF_CPU=4 PERF_TOUCH=1 PERF_BATTLE=siege PERF_GATE=d5
- *   视口、CPU 降速倍数（CDP Emulation.setCPUThrottlingRate）、触屏上下文（平板档位）、量攻城战而非野战；门槛为平移 95 分位 ≤ 16ms、战场 ≥ 50fps。 */
+ *   视口、CPU 降速倍数（CDP Emulation.setCPUThrottlingRate）、触屏上下文（平板档位）、量攻城战而非野战；门槛为平移 95 分位 ≤ 16ms、战场 ≥ 50fps。
+ * 手机替代指标（规格 E5-3）：PERF_VIEWPORT=844x390 PERF_CPU=6 PERF_TOUCH=1 PERF_BATTLE=siege PERF_GATE=e5
+ *   门槛为平移 95 分位 ≤ 24ms、攻城战场 ≥ 30fps，另查首屏 JS gzip ≤ 250KB。 */
 import { serve } from './serve.mjs';
 import pw from './pw.mjs';
 import fs from 'node:fs';
@@ -14,7 +16,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-const PORT = Number(process.env.NM_PERF_PORT ?? 8252);
+const PORT = Number(process.env.NM_PERF_PORT ?? (process.env.PERF_GATE === 'e5' ? 8314 : 8252));
 const OUT = process.env.PERF_OUT ?? 'test-results/perf.json';
 const LABEL = process.env.PERF_LABEL ?? 'run';
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -186,6 +188,13 @@ if (process.env.PERF_GATE === 'd5') {
   if (!battleFps || battleFps.fps < 50) bad.push(`战场 ${battleFps?.fps ?? '—'}fps < 50`);
   if (bad.length) { console.log('  D5-2 未达标：' + bad.join('；')); process.exit(1); }
   console.log('  D5-2 达标');
+} else if (process.env.PERF_GATE === 'e5') {
+  const bad = [];
+  if (result.panFrameMs.p95 > 24) bad.push(`平移 95 分位 ${result.panFrameMs.p95}ms > 24`);
+  if (!battleFps || battleFps.fps < 30) bad.push(`攻城战场 ${battleFps?.fps ?? '—'}fps < 30`);
+  if (js.gz > 250 * 1024) bad.push(`首屏 JS gzip ${kb(js.gz)} > 250KB`);
+  if (bad.length) { console.log('  E5-3 未达标：' + bad.join('；')); process.exit(1); }
+  console.log('  E5-3 达标');
 } else if (process.env.PERF_GATE) {
   const bad = [];
   if (idleEco > 2) bad.push(`静止重画 ${idleEco}/s > 2`);

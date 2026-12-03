@@ -31,7 +31,7 @@ export const diplomacyDialog = {
       return { id: f.id, title: f.name.length <= 5 ? f.name : f.short, sub: lead?.name ?? '', art: lead ? portrait(lead, f.color, f.polity) : cardArt('factions', f.color, cities), portrait: !!lead, color: f.color, badge: `${cities} 城`,
         chips: [{ icon: ST_IC[st] ?? 'crown', text: STANCE_NAME[st] ?? st, tone: st === 'war' ? 'bad' : st === 'alliance' || st === 'overlord' ? 'good' : 'plain' }, ...pacts] };
     });
-    this.modal('envoy', '外交', '点一家，定对策', [cardHand(cards, id => { this.closeModal(); setTimeout(() => s.factions[id].overlord === s.player ? this.formReward(id) : this.formEnvoy(id), 0); }, { stampText: '使' })], [this.cancelBtn()], 'wide');
+    this.modal('envoy', '外交', '点一家，定对策', [cardHand(cards, id => { this.closeModal(); setTimeout(() => { this.backNext = () => this.openDiplomacy(); if (s.factions[id].overlord === s.player) this.formReward(id); else this.formEnvoy(id); }, 0); }, { stampText: '使' })], [this.cancelBtn()], 'wide');
   },
 
   /* ================= 势力 / 人物 ================= */
@@ -44,8 +44,8 @@ export const diplomacyDialog = {
       const cities = Object.values(s.cities).filter(c => c.controller === f.id).length;
       const troops = Object.values(s.armies).filter(a => a.faction === f.id).reduce((n, a) => n + a.troops, 0) + Object.values(s.cities).filter(c => c.controller === f.id).reduce((n, c) => n + c.garrison, 0);
       const st = stance(s, s.player, f.id);
-      const btn = f.id === s.player ? null : f.overlord === s.player ? h('button', { class: 'mini', onclick: () => { this.closeModal(); this.formReward(f.id); } }, ic('reward'), `服从 ${f.loyalty}`)
-        : h('button', { class: 'mini', 'data-envoy': f.id, onclick: () => { this.closeModal(); this.formEnvoy(f.id); } }, ic('envoy'), '遣使');
+      const btn = f.id === s.player ? null : f.overlord === s.player ? h('button', { class: 'mini', onclick: () => { this.closeModal(); this.backNext = () => this.openFactions(); this.formReward(f.id); } }, ic('reward'), `服从 ${f.loyalty}`)
+        : h('button', { class: 'mini', 'data-envoy': f.id, onclick: () => { this.closeModal(); this.backNext = () => this.openFactions(); this.formEnvoy(f.id); } }, ic('envoy'), '遣使');
       list.append(h('div', { class: 'lrow' },
         h('div', { class: 'coin', style: { background: f.color } }, POLITIES[f.polity].mark || f.short),
         h('div', { class: 'nm' }, h('b', null, f.name), h('small', null, `奉${POLITIES[f.polity].name} · ${cities} 城 · ${friendly(s, s.player, f.id) ? wan(troops) : roughTroops(troops)} 兵`)),

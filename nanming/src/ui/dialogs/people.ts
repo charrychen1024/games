@@ -27,7 +27,7 @@ export const peopleDialog = {
       const best = ([['统', c.ab.tong], ['政', c.ab.zheng], ['谋', c.ab.mou], ['外', c.ab.wai]] as const).slice().sort((x, y) => y[1] - x[1])[0];
       const post = Object.values(s.cities).find(x => x.governor === c.id)?.id;
       const leads = Object.values(s.armies).find(a => a.commander === c.id);
-      grid.append(h('button', { class: 'rcard' + (c.status !== 'active' ? ' gone' : ''), 'data-char': c.id, style: { '--cc': f?.color ?? '#6a5a48' } as any, onclick: () => { click(); this.openChar(c.id); } },
+      grid.append(h('button', { class: 'rcard' + (c.status !== 'active' ? ' gone' : ''), 'data-char': c.id, style: { '--cc': f?.color ?? '#6a5a48' } as any, onclick: () => { click(); this.backNext = () => this.openChars(group); this.openChar(c.id); } },
         face(s, c.id, 96, 'rface'),
         f?.leader === c.id ? h('span', { class: 'r-lead' }, ic('crown')) : null,
         c.status !== 'active' ? h('span', { class: 'r-st' }, c.status === 'captured' ? '被执' : '已故') : null,
