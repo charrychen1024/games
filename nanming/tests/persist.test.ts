@@ -98,6 +98,36 @@ describe('C2-1 存档双写', () => {
     expect(loadFrom(kv, '1')?.state.turn).toBe(2);          // 读到的是确实留住的那份
   });
 
+  it('C2-1 连写同一槽、不等落定且两笔都失败：读回原有的 A，而不是从未存住的 B（2026-12-04 多端审查问题 4）', async () => {
+    const m = memoryKV();
+    let full = false;
+    const local: KV = { ...m, set: (k, v) => full ? false : m.set(k, v) };
+    const mem = memoryAsyncKV();
+    let idbBad = false;
+    const idb = { ...mem, set: async (k: string, v: string) => { if (idbBad) throw new Error('配额已满'); await mem.set(k, v); } };
+    const kv = await openDualKV(local, idb);
+    saveTo(kv, '1', { ...base, turn: 1 }, 'A');
+    await kv.flush();
+    full = true; idbBad = true;
+    saveTo(kv, '1', { ...base, turn: 2 }, 'B');
+    saveTo(kv, '1', { ...base, turn: 3 }, 'C');
+    expect(await kv.settle('slot:1')).toBe(false);
+    expect(loadFrom(kv, '1')?.state.turn).toBe(1);
+  });
+
+  it('C2-1 连写同一槽：先成功后失败，读回最后成功的一份', async () => {
+    const m = memoryKV();
+    const local: KV = { ...m, set: () => false };   // localStorage 一直写满
+    const mem = memoryAsyncKV();
+    let n = 0;
+    const idb = { ...mem, set: async (k: string, v: string) => { if (++n > 1) throw new Error('配额已满'); await mem.set(k, v); } };
+    const kv = await openDualKV(local, idb);
+    saveTo(kv, '1', { ...base, turn: 2 }, 'B');
+    saveTo(kv, '1', { ...base, turn: 3 }, 'C');
+    expect(await kv.settle('slot:1')).toBe(false);
+    expect(loadFrom(kv, '1')?.state.turn).toBe(2);
+  });
+
   it('C2-1 IndexedDB 不可用时退化为只写 localStorage，volatile 随 localStorage', async () => {
     const kv = await openDualKV(Object.assign(memoryKV(), { volatile: true }), null);
     expect(kv.volatile).toBe(true);
