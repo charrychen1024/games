@@ -226,6 +226,8 @@ export class App implements Ctx {
 
   /** 战报播放偏好：all 择要播放；major 只播与我方相关的要紧事（易主、急报） */
   newsMode: 'all' | 'major' = (() => { try { return localStorage.getItem('nanming:news') === 'major' ? 'major' : 'all'; } catch { return 'all'; } })();
+  /** 本月得失卡上点了“要事”：新的一月开始时飞到这座城（2026-12-04 独立审查） */
+  summaryGo: string | null = null;
   /** 存储不可用的提醒只说一次 */
   warnedVolatile = false;
 }

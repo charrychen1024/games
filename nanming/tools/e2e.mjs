@@ -102,6 +102,77 @@ async function nextMonth(manualBattle = false, probe = null) {
 
 /** C-V5：Service Worker 生效后断网刷新，游戏仍能打开并读档（用主流程留下的自动存档） */
 let serverDown = false;
+/** 另一页推进一个月：抉择选第一项、战斗交部将、战报跳过、本月得失点掉 */
+async function skipMonth(p) {
+  const before = await p.locator('#date-label').first().innerText();
+  await p.click('#btn-next');
+  for (const t0 = Date.now(); Date.now() - t0 < 120000;) {
+    const vis = sel => p.locator(sel).first().isVisible().catch(() => false);
+    if (await vis('[data-choice]')) await p.click('[data-choice="0"]', { timeout: 1000 }).catch(() => {});
+    else if (await vis('#battle .shud')) await p.evaluate(() => window.NM_siegeSkip?.());
+    else if (await vis('#news-skip')) await p.click('#news-skip').catch(() => {});
+    else if (await vis('#summary-ok')) await p.click('#summary-ok').catch(() => {});
+    else if (await vis('#fall')) await p.click('#fall').catch(() => {});
+    else if (!(await p.evaluate(() => NM.resolving))) break;
+    await p.waitForTimeout(150);
+  }
+  await p.waitForTimeout(300);
+  return before !== await p.locator('#date-label').first().innerText();
+}
+
+/* 2026-12-04 独立审查问题 2：已有几个月进度的郑氏，开清军新局——取消后接着玩原局；保留后刷新，两局都能读回；覆盖则只换自动档 */
+async function newGameCheck() {
+  console.log('开新局保留旧局（2026-12-04 独立审查问题 2）');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', e => errors.push('[新局页] ' + e.message));
+  const t = sel => p.locator(sel).first().innerText().catch(() => '');
+  const vis = sel => p.locator(sel).first().isVisible().catch(() => false);
+  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.evaluate(() => { localStorage.clear(); localStorage.setItem('nanming:hint', '9'); localStorage.setItem('nanming:motion', 'reduced'); localStorage.setItem('nanming:news', 'major'); });
+  await p.reload(); await p.waitForSelector('#btn-new', { state: 'visible' });
+  await p.click('#btn-new'); await p.waitForTimeout(600);
+  await p.click('#pick-zheng'); await p.click('#pick-go'); await p.waitForTimeout(500);
+  check('R1204-2 没有旧档：开局一步直达，不弹旧局卡', !(await vis('#oldrun')) && await vis('#intro'));
+  await p.click('#intro').catch(() => {}); await p.waitForTimeout(800);
+  await p.evaluate(() => { NM.autoBattle = true; });
+  let moved = 0;
+  for (let k = 0; k < 3; k++) moved += await skipMonth(p) ? 1 : 0;
+  const zdate = await t('#date-label');
+  check('R1204-2 郑氏已玩三个月', moved === 3, zdate);
+  await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+  await p.click('#btn-new'); await p.waitForTimeout(600);
+  await p.click('#pick-qing'); await p.click('#pick-go'); await p.waitForTimeout(400);
+  const card = await t('#oldrun');
+  check('R1204-2 已有自动档：开局前弹卡，写明旧档势力与日期', await vis('#oldrun') && card.includes('郑') && card.includes(zdate), card);
+  check('R1204-2 三个选项：保留、覆盖、取消', await vis('#newgame-keep') && await vis('#newgame-over') && await vis('#newgame-cancel'));
+  await p.click('#newgame-cancel'); await p.waitForTimeout(300);
+  check('R1204-2 取消：仍在选势力页，没有开局', await vis('#pick') && !(await vis('#intro')));
+  await p.click('#pick-back'); await p.waitForTimeout(500);
+  await p.click('#btn-continue'); await p.waitForTimeout(900);
+  check('R1204-2 取消后“继续”接着玩原来的郑氏', (await t('#date-label')) === zdate && await p.evaluate(() => NM.s.player === 'zheng'), await t('#date-label'));
+  await p.evaluate(() => { NM.closeModal(); document.querySelector('#report')?.classList.add('hidden'); NM.showTitle(); }); await p.waitForTimeout(500);
+  await p.click('#btn-new'); await p.waitForTimeout(600);
+  await p.click('#pick-qing'); await p.click('#pick-go'); await p.waitForTimeout(400);
+  await p.click('#newgame-keep'); await p.waitForTimeout(700);
+  check('R1204-2 保留：新局开场', await vis('#intro'));
+  await p.waitForTimeout(400);
+  await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+  check('R1204-2 保留后刷新：“继续”是清的新局', (await t('#btn-continue')).includes('清'), await t('#btn-continue'));
+  await p.click('#btn-load'); await p.waitForTimeout(400);
+  check('R1204-2 保留后刷新：存档 1 里是郑氏旧局', (await t('#modal')).includes('郑'), (await t('#modal')).slice(0, 200));
+  await p.click('[data-load="1"]'); await p.waitForTimeout(900);
+  check('R1204-2 读回旧局：郑氏，日期一致', (await t('#date-label')) === zdate && await p.evaluate(() => NM.s.player === 'zheng'), await t('#date-label'));
+  await p.evaluate(() => { NM.closeModal(); document.querySelector('#report')?.classList.add('hidden'); NM.showTitle(); }); await p.waitForTimeout(500);
+  await p.click('#btn-new'); await p.waitForTimeout(600);
+  await p.click('#pick-shun'); await p.click('#pick-go'); await p.waitForTimeout(400);
+  check('R1204-2 旧局卡写明会移入下一个空栏', (await t('#modal')).includes('存档 2'), (await t('#modal')).slice(0, 160));
+  await p.click('#newgame-over'); await p.waitForTimeout(700);
+  await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+  check('R1204-2 覆盖：自动档换成新局，手动栏不动', (await t('#btn-continue')).includes('顺 · ') && await p.evaluate(() => !localStorage.getItem('nanming:slot:2') && !!localStorage.getItem('nanming:slot:1')), await t('#btn-continue'));
+  await ctx.close();
+}
+
 async function offlineCheck() {
   console.log('离线（Service Worker）');
   const auto = await page.evaluate(() => localStorage.getItem('nanming:slot:auto'));
@@ -156,12 +227,28 @@ try {
   check('C2-6 未设迁站网址时不显示迁站公告', !(await visible('#moved')));
   await page.click('#btn-new');
   await wait(700);
+  // 2026-12-04 独立审查问题 3：焦点落在第一张卡，背后的标题页不可交互；Tab、Shift+Tab 不出本页；“返回”后焦点回到“开始”；Enter 走完开局
+  const act = () => page.evaluate(() => { const a = document.activeElement; return { id: a?.id ?? '', inPick: !!a?.closest('#pick'), titleInert: document.querySelector('#title')?.hasAttribute('inert') }; });
+  const a0 = await act();
+  check('R1204-3 进入选势力：焦点在第一张卡，标题页设为 inert', a0.id === 'pick-hongguang' && a0.titleInert, JSON.stringify(a0));
+  const trail = [];
+  for (let k = 0; k < 8; k++) { await page.keyboard.press('Tab'); trail.push(await act()); }
+  for (let k = 0; k < 3; k++) { await page.keyboard.press('Shift+Tab'); trail.push(await act()); }
+  check('R1204-3 Tab、Shift+Tab 只在选势力页内轮转，不落到背后的读档按钮', trail.every(a => a.inPick), trail.map(a => a.id).join(','));
+  check('R1204-3 按 Tab 打不开背后的存档', !(await visible('#modal .slot')));
+  for (let k = 0; k < 10 && (await act()).id !== 'pick-back'; k++) await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter'); await wait(600);
+  check('R1204-3 返回标题页，焦点回到“开始”，标题页恢复可交互', await page.evaluate(() => document.activeElement?.id === 'btn-new' && !document.querySelector('#title').hasAttribute('inert')), (await act()).id);
+  await page.keyboard.press('Enter'); await wait(700);
   check('择一方：五家可选', (await page.locator('#pick .pcard').count()) === 5);
   check('未选势力前不能开局', await page.locator('#pick-go').isDisabled());
-  await page.click('#pick-hongguang');
+  check('R1204-3 再进选势力，焦点仍在第一张卡', (await act()).id === 'pick-hongguang');
+  await page.keyboard.press('Enter');
   check('选中后可开局', await page.locator('#pick-go').isEnabled());
   await page.evaluate(() => { window.NM_IOS = true; });   // 当作 iPhone 上的浏览器（C2-4）
-  await page.click('#pick-go');
+  for (let k = 0; k < 10 && (await act()).id !== 'pick-go'; k++) await page.keyboard.press('Tab');
+  check('R1204-3 Tab 走到“以弘光开局”', (await act()).id === 'pick-go');
+  await page.keyboard.press('Enter');
   await wait(900);
   check('C2-4 iOS 浏览器首次进入地图提示“添加到主屏幕”', await visible('#remind-a2hs'));
   await page.evaluate(() => { document.querySelector('#remind-a2hs-ok')?.click(); delete window.NM_IOS; });
@@ -930,6 +1017,7 @@ try {
   await page.screenshot({ path: `${OUT}/e2e-fail.png` }).catch(() => {});
 }
 try { await offlineCheck(); } catch (e) { fail++; console.log('  ✗ 离线检查异常：' + e.message); }
+try { await newGameCheck(); } catch (e) { fail++; console.log('  ✗ 开新局保留旧局检查异常：' + e.message); }
 check('C-V1 全程没有请求 Google 域名', googleReqs.length === 0, googleReqs.slice(0, 3).join(' | '));
 check('C-V1 构建产物里没有 Google 域名', !fs.readdirSync('dist', { recursive: true }).some(f => /\.(html|js|css|webmanifest)$/.test(f) && /fonts\.(googleapis|gstatic)\.com/.test(fs.readFileSync('dist/' + f, 'utf8'))));
 check('全程没有页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));

@@ -99,14 +99,18 @@ export const turnFlow = {
     if (!live()) return;
     const wantAll = await this.showSplash();
     if (!live() || !this.s) return;
+    this.summaryGo = null;
     if (!this.s.ended) await this.showSummary(before, this.s);
     if (!live() || !this.s) return;
-    // 新的一月从本方一带开始
-    if (!this.s.ended) this.flyHome();
+    // 新的一月从本方一带开始；在本月得失卡上点了“要事”，就飞到那座城并打开（2026-12-04 独立审查）
+    const go = this.summaryGo as string | null;
+    this.summaryGo = null;
+    if (!this.s.ended && !go) this.flyHome();
     this.resolving = false;
     this.renderTop();
     $('#report').classList.add('hidden');
-    if (wantAll && !this.s.ended) this.toggleReport();
+    if (wantAll && !this.s.ended && !go) this.toggleReport();
+    if (go && !this.s.ended && this.s.cities[go]) { this.map.flyTo(go, Math.max(this.map.cam.z, 2.2)); this.selectNode(go); }
     gsap.fromTo('#btn-report', { scale: 1.4 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
     if (this.hintStep === 2) this.advanceHint(3);
     if (this.s.ended) this.showEnd();

@@ -20,7 +20,7 @@ import { polityOf } from '../../core/regime';
 
 export const miscDialog = {
   /* ================= 弹窗 ================= */
-  modal(this: App, icon: string, title: string, sub: string, body: (HTMLElement | string | null)[], buttons: { label: string; icon?: string; primary?: boolean; id?: string; onclick: () => void | boolean }[], size?: 'wide') {
+  modal(this: App, icon: string, title: string, sub: string, body: (HTMLElement | string | null)[], buttons: { label: string; icon?: string; primary?: boolean; id?: string; disabled?: boolean; onclick: () => void | boolean }[], size?: 'wide') {
     if ($('#modal').classList.contains('hidden')) this.modalOpener = document.activeElement as HTMLElement | null;
     this.forcedModal = false;
     const m = clear($('#modal'));
@@ -41,7 +41,7 @@ export const miscDialog = {
     if (buttons.length) {
       const foot = h('div', { class: 'df' });
       // 取消、关闭：手机上有了返回钮就不再占底栏
-      for (const b of buttons) foot.append(h('button', { class: 'btn' + (b.primary ? ' primary' : '') + (!b.primary && /^(取消|关闭)$/.test(b.label) ? ' btn-cancel' : ''), id: b.id, onclick: () => { if (b.onclick() !== false) this.closeModal(); } }, b.icon ? ic(b.icon) : null, b.label));
+      for (const b of buttons) foot.append(h('button', { class: 'btn' + (b.primary ? ' primary' : '') + (!b.primary && /^(取消|关闭)$/.test(b.label) ? ' btn-cancel' : ''), id: b.id, disabled: b.disabled ? true : undefined, onclick: () => { if (b.onclick() !== false) this.closeModal(); } }, b.icon ? ic(b.icon) : null, b.label));
       dlg.append(foot);
     }
     m.append(dlg);
@@ -98,15 +98,33 @@ export const miscDialog = {
       big: own ? rec(sm.battlesWon, sm.battlesLost, sm.battlesDrawn) : rec(sm.vassalWon, sm.vassalLost, sm.vassalDrawn), bigTone: (own ? sm.battlesWon >= sm.battlesLost : sm.vassalWon >= sm.vassalLost) ? 'up' : 'down',
       sub: own && vas ? `所属诸镇 ${rec(sm.vassalWon, sm.vassalLost, sm.vassalDrawn)}` : undefined }] : [];
     const band = (icon: string, label: string, el: HTMLElement) => h('div', { class: 'ms-band' }, h('div', { class: 'ms-tag' }, ic(icon), label), el);
+    // 要事（2026-12-04 独立审查）：你的一道命令带来了什么、下个月最急的一件事；点一下关掉总结、飞到那座城
+    const FIELD: Record<string, [string, string]> = { garrison: ['troops', '驻军'], grain: ['grain', '仓粮'], silver: ['silver', '府库'], wall: ['wall', '城防'], minxin: ['minxin', '民心'], order: ['order', '吏治'], agri: ['agri', '农'], commerce: ['commerce', '商'], edu: ['edu', '文'] };
+    const clip = (t: string, n = 14) => { const x = t.replace(/^【[^】]*】/, '').split(/[。；]/)[0]; return x.length > n ? x.slice(0, n) + '…' : x; };
+    const go = (node: string) => { this.summaryGo = node; this.closeModal(); };
+    const tile = (id: string, tone: string, icon: string, tag: string, big: string, label: string, node: string) =>
+      h('button', { class: 'ms-focus-t ' + tone, id, type: 'button', 'data-node': node, onclick: () => go(node) },
+        h('span', { class: 'mf-tag' }, ic(icon), tag), h('b', { class: 'mf-big' }, big), h('span', { class: 'mf-lb' }, label), h('span', { class: 'mf-city' }, ic('locate'), nodeName(node)));
+    const hit = sm.hit, nx = sm.next;
+    const hitTile = hit ? (() => {
+      if (hit.ok !== undefined) return tile('ms-hit', hit.ok ? 'up' : 'down', 'appoint', '你的命令', hit.ok ? '成' : '未成', clip(hit.text), hit.node);
+      const [icn, nm] = FIELD[hit.field!] ?? ['appoint', ''];
+      const big = ['garrison', 'grain', 'silver'].includes(hit.field!) ? sign(hit.delta!, wan) : sign(hit.delta!, x => String(Math.round(x * 10) / 10));
+      return tile('ms-hit', hit.delta! > 0 ? 'up' : 'down', icn, '你的命令', `${nm} ${big}`, clip(hit.text), hit.node);
+    })() : null;
+    const nextTile = nx ? tile('ms-next', 'warn', 'urgent', '下月最急', ({ siege: '被围', starve: '缺粮', urgent: '急报' } as const)[nx.why], clip(nx.text), nx.node) : null;
+    const focus = hitTile || nextTile ? h('div', { class: 'ms-focus' }, hitTile, nextTile) : null;
     return new Promise(res2 => {
       this.modal('calendar', '本月得失', shortDate(before.turn), [
         h('div', { class: 'ms-wrap', id: 'month-summary' },
+          focus ? band('goal', '要事', focus) : null,
           band('silver', '钱粮', cardShow(resCards, 'res')),
           people.length ? band('chars', '人物', cardShow(people, 'ppl')) : null,
           cities.length || war.length ? band(cities.length ? 'city' : 'war', cities.length && war.length ? '城池战事' : cities.length ? '城池' : '战事', cardShow([...cities, ...war], 'cty')) : null)],
         [{ label: '开始新的一月', icon: 'next', primary: true, id: 'summary-ok', onclick: () => {} }], 'wide');
       this.modalDone = () => res2();
       if (!fast) {
+        gsap.from('#month-summary .ms-focus-t', { x: -30, opacity: 0, duration: 0.35, stagger: 0.1, ease: 'back.out(1.6)', clearProps: 'transform,opacity' });
         gsap.from('#month-summary .gcard', { y: 60, rotateY: 90, opacity: 0, duration: 0.45, stagger: 0.07, ease: 'back.out(1.5)', clearProps: 'transform,opacity' });
         gsap.from('#month-summary .gc-stamp', { scale: 3, opacity: 0, rotate: -30, duration: 0.3, stagger: 0.08, delay: 0.6, ease: 'back.out(2)', onStart: () => stampSfx() });
         gsap.from('#month-summary .gc-big', { scale: 1.8, opacity: 0, duration: 0.35, stagger: 0.07, delay: 0.35, ease: 'back.out(2)' });

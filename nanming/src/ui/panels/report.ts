@@ -10,6 +10,7 @@ import { nodeName, topOf } from '../../core/state';
 import type { App } from '../app';
 import { CAT_ICON, ic, splitReport } from '../common';
 import { isPhone } from '../layout/tier';
+import { needsAction } from '../../core/summary';
 
 export const reportPanel = {
   openReport(this: App, turn?: number) {
@@ -20,8 +21,10 @@ export const reportPanel = {
     box.className = 'hud';
     const minTurn = Math.min(...s.reports.map(r => r.turn), s.turn - 1);
     const all = s.reports.filter(r => r.turn === t && (!r.faction || r.faction === s.player));
-    const cats: [string, string][] = [['全部', 'report'], ['急报', 'urgent'], ['军报', 'war'], ['易主', 'capture'], ['内政', 'admin'], ['交涉', 'envoy'], ['史事', 'event'], ['线索', 'clue'], ['人事', 'person']];
-    const count = (k: string) => k === '全部' ? all.length : k === '急报' ? all.filter(r => r.urgent || r.cat === '急报').length : all.filter(r => r.cat === k).length;
+    // 待处理：本方仍据有之城、本方之军出了急事——要玩家这个月动手的几条（2026-12-04 独立审查）
+    const act = (r: ReportEntry) => needsAction(s, r);
+    const cats: [string, string][] = [['全部', 'report'], ['待处理', 'hold'], ['急报', 'urgent'], ['军报', 'war'], ['易主', 'capture'], ['内政', 'admin'], ['交涉', 'envoy'], ['史事', 'event'], ['线索', 'clue'], ['人事', 'person']];
+    const count = (k: string) => k === '全部' ? all.length : k === '待处理' ? all.filter(act).length : k === '急报' ? all.filter(r => r.urgent || r.cat === '急报').length : all.filter(r => r.cat === k).length;
     if (this.reportTab !== '全部' && !count(this.reportTab)) this.reportTab = '全部';
     box.append(h('div', { class: 'top' },
       h('h2', null, ic('report'), t >= 0 ? `军情 · ${shortDate(t)}` : '军情',
@@ -30,10 +33,10 @@ export const reportPanel = {
           h('button', { disabled: t >= s.turn - 1, title: '下月', onclick: () => this.openReport(t + 1) }, '▶'),
           h('button', { title: '收起', onclick: () => box.classList.add('hidden') }, '✕'))),
       h('div', { class: 'summary' }, ...cats.filter(([k]) => k === '全部' || count(k)).map(([k, icon]) =>
-        h('button', { class: 'filt' + (this.reportTab === k ? ' on' : ''), onclick: () => { this.reportTab = k; this.openReport(); } }, ic(icon), k, h('b', null, String(count(k))))))));
+        h('button', { class: 'filt' + (this.reportTab === k ? ' on' : '') + (k === '待处理' ? ' act' : ''), id: k === '待处理' ? 'filt-act' : undefined, onclick: () => { this.reportTab = k; this.openReport(); } }, ic(icon), k, h('b', null, String(count(k))))))));
     const list = h('div', { class: 'entries', id: 'report-entries' });
-    const shown = all.filter(r => this.reportTab === '全部' || r.cat === this.reportTab || (this.reportTab === '急报' && r.urgent))
-      .sort((a, b) => Number(!!b.urgent) - Number(!!a.urgent));
+    const shown = all.filter(r => this.reportTab === '全部' || r.cat === this.reportTab || (this.reportTab === '急报' && r.urgent) || (this.reportTab === '待处理' && act(r)))
+      .sort((a, b) => Number(act(b)) - Number(act(a)) || Number(!!b.urgent) - Number(!!a.urgent));
     // 本月头条：最要紧的一条配一幅会动的小画，压在列表之上
     const me = topOf(s, s.player);
     const ours = (r: ReportEntry) => [r.from, r.to].some(f => f === s.player) || (!!r.node && s.cities[r.node]?.controller === s.player);
@@ -111,11 +114,12 @@ export const reportPanel = {
       if (!open && big) { big.stop(); big.el.remove(); big = null; }
     };
     // 手机：军情是全屏列表，点一条即关掉列表、飞到对应城池（规格 E2-4）
-    const card = h('div', { class: 'card entry' + (r.urgent ? ' urgent' : ''), onclick: () => {
+    const todo = needsAction(this.s!, r);
+    const card = h('div', { class: 'card entry' + (r.urgent ? ' urgent' : '') + (todo ? ' todo' : ''), onclick: () => {
       if (isPhone() && r.node) { $('#report').classList.add('hidden'); this.map.flyTo(r.node, Math.max(this.map.cam.z, 2.2)); this.selectNode(r.node); } else toggle();
     } },
       thumb,
-      h('div', { class: 'body' }, h('div', { class: 'hl' }, hl), h('div', { class: 'meta' }, r.cat, h('span', { style: { marginLeft: 'auto', color: 'var(--gold-dim)' } }, '▾')), moreEl, hist, btns.childNodes.length ? btns : null));
+      h('div', { class: 'body' }, h('div', { class: 'hl' }, todo ? h('span', { class: 'todo-tag' }, ic('hold'), '待处理') : null, hl), h('div', { class: 'meta' }, r.cat, h('span', { style: { marginLeft: 'auto', color: 'var(--gold-dim)' } }, '▾')), moreEl, hist, btns.childNodes.length ? btns : null));
     if (ts) { card.addEventListener('pointerenter', () => ts.play()); card.addEventListener('pointerleave', () => ts.pause()); }
     return card;
   },

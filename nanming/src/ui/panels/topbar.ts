@@ -76,13 +76,14 @@ export const topbar = {
       ib('btn-factions', 'factions', '天下', () => this.openFactions()),
       ib('btn-chars', 'chars', '人物', () => this.openChars()),
       ib('btn-menu', 'menu', '菜单', () => this.toggleMenu(), { on: !$('#menu').classList.contains('hidden') }),
+      // 手机：本月命令收进“结束本月”左边一枚独立的角标钮，点按展开命令列表，可在列表中撤销（规格 E2-6）；
+      // 不再叠在“结束本月”右上角，免得点按钮右缘打开的是列表（2026-12-04 独立审查）
+      this.orders.length ? h('button', { class: 'ph-only', id: 'ph-orders', type: 'button', 'aria-label': `本月命令 ${this.orders.length} 道`, 'aria-expanded': String($('#orders').classList.contains('open')),
+        onclick: () => { click(); $('#orders').classList.toggle('open'); this.renderTop(); } }, ic('policy'), h('span', { class: 'badge' }, String(this.orders.length))) : '',
       h('button', { class: 'endturn' + (this.orders.length && !this.resolving ? ' ready' : '') + (this.hintStep === 2 ? ' beckon' : ''), id: 'btn-next', disabled: this.resolving || !!s.ended, onclick: () => void this.endTurn() },
         ic(this.resolving ? 'hourglass' : 'next'), h('span', null, s.ended ? '本局结束' : this.resolving ? '行动中' : '结束本月'),
         this.orders.length ? h('span', { class: 'badge' }, String(this.orders.length)) : null),
     );
-    // 手机：本月命令收进“结束本月”的角标，点按展开命令列表，可在列表中撤销（规格 E2-6）
-    if (this.orders.length) top.append(h('button', { class: 'ph-only', id: 'ph-orders', type: 'button', 'aria-label': `本月命令 ${this.orders.length} 道`, 'aria-expanded': String($('#orders').classList.contains('open')),
-        onclick: () => { click(); $('#orders').classList.toggle('open'); this.renderTop(); } }, h('span', { class: 'badge' }, String(this.orders.length))));
     if (this.resOpen && isPhone()) top.classList.add('res-open');
     if (!this.orders.length) $('#orders').classList.remove('open');
   },

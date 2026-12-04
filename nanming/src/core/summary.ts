@@ -1,6 +1,6 @@
 /* 本月得失：一月结算前后对照，本方得了什么、失了什么——钱粮兵民的总数增减与主要来由、城池得失、人物进出、战事胜负。
  * 供结算之后的“本月得失”动画卡用。钱粮来由按因果账归类；本方城池之间的起运、调拨不算得失。 */
-import type { GameState, CauseSrc } from './types';
+import type { GameState, CauseSrc, ReportEntry, LedgerField } from './types';
 import { nodeName, topOf } from './state';
 
 export interface Why { label: string; kind: string; v: number }
@@ -15,6 +15,56 @@ export interface MonthSummary {
   /** 直属之军（本家）的战绩；所属诸镇另记 */
   battlesWon: number; battlesLost: number; battlesDrawn: number;
   vassalWon: number; vassalLost: number; vassalDrawn: number;
+  /** 你的一道命令带来了什么（2026-12-04 独立审查：首月总结直接指出一条命令的结果） */
+  hit: OrderHit | null;
+  /** 下个月最急的一件事 */
+  next: NextUp | null;
+}
+
+/** 一道命令的结果：有成败的回报（ok），或账上一笔增减（field、delta）；node 供点按飞去 */
+export interface OrderHit { node: string; text: string; ok?: boolean; field?: LedgerField; delta?: number; ref?: string }
+/** 下月最急：siege 本方之城被围，starve 断粮缺粮，urgent 其余要我处理的急报 */
+export interface NextUp { node: string; text: string; why: 'siege' | 'starve' | 'urgent' }
+
+/** 各项增减折成可比的分量：钱粮五千、兵五百、城防五点、其余两点算“一份” */
+const SCALE: Partial<Record<LedgerField, number>> = { silver: 5000, grain: 5000, garrison: 500, wall: 5, minxin: 2, order: 2, agri: 2, commerce: 2, edu: 2 };
+
+/** 本月（turn = t）玩家命令带来的最显著一项：先看有成败的回报，再看账上本方命令所致的增减（增的优先） */
+export function orderHit(after: GameState, t: number, f = after.player): OrderHit | null {
+  const rep = after.reports.find(r => r.turn === t && r.src?.kind === 'order' && r.ok !== undefined && r.node && (!r.faction || r.faction === f));
+  if (rep) return { node: rep.node!, text: rep.text, ok: rep.ok, ref: rep.src?.ref };
+  const g = new Map<string, { node: string; field: LedgerField; delta: number; text: string; big: number; ref?: string }>();
+  for (const e of after.ledger) {
+    if (e.turn !== t || e.src.kind !== 'order' || !SCALE[e.field] || after.cities[e.node]?.controller !== f) continue;
+    const k = `${e.node}|${e.field}|${e.src.ref ?? ''}`;
+    const x = g.get(k) ?? { node: e.node, field: e.field, delta: 0, text: e.text, big: 0, ref: e.src.ref };
+    x.delta += e.delta;
+    if (Math.abs(e.delta) > x.big) { x.big = Math.abs(e.delta); x.text = e.text; }
+    g.set(k, x);
+  }
+  const score = (x: { field: LedgerField; delta: number }) => Math.abs(x.delta) / SCALE[x.field]! * (x.delta > 0 ? 1 : 0.5);
+  const best = [...g.values()].filter(x => Math.abs(x.delta) >= 0.5).sort((a, b) => score(b) - score(a))[0];
+  return best ? { node: best.node, text: best.text, field: best.field, delta: Math.round(best.delta * 10) / 10, ref: best.ref } : null;
+}
+
+/** 这条军情要不要玩家处理：本方仍据有之城的急报（可调兵、运粮、换将），或本方之军断粮的急报 */
+export function needsAction(s: GameState, r: ReportEntry, f = s.player): boolean {
+  if (!(r.urgent || r.cat === '急报')) return false;
+  if (r.faction && r.faction !== f) return false;
+  if (r.src?.ref && s.armies[r.src.ref]?.faction === f) return true;
+  return !!r.node && s.cities[r.node]?.controller === f;
+}
+
+/** 下个月最急的一件事：要处理的急报里，被围之城最先，断粮缺粮次之；没有急报时，本方被围之城 */
+export function nextUp(after: GameState, t: number, f = after.player): NextUp | null {
+  const why = (r: ReportEntry): NextUp['why'] => r.node && after.sieges[r.node] ? 'siege' : /断粮|缺粮/.test(r.text) ? 'starve' : 'urgent';
+  const W = { siege: 0, starve: 1, urgent: 2 };
+  const list = after.reports.filter(r => r.turn === t && needsAction(after, r, f))
+    .map(r => ({ r, w: why(r), node: r.node ?? after.armies[r.src?.ref ?? '']?.location })).filter(x => x.node && after.cities[x.node]);
+  list.sort((a, b) => W[a.w] - W[b.w]);
+  if (list[0]) return { node: list[0].node!, text: list[0].r.text, why: list[0].w };
+  const sg = Object.keys(after.sieges).find(n => after.cities[n]?.controller === f);
+  return sg ? { node: sg, text: `${nodeName(sg)}被围`, why: 'siege' } : null;
 }
 
 const KIND_LABEL: Record<CauseSrc['kind'], string> = { income: '赋税田粮', upkeep: '粮饷开支', order: '政令', policy: '方针', event: '事件', battle: '战事', siege: '围城', remit: '起运', disaster: '灾异', diplomacy: '交涉' };
@@ -71,6 +121,7 @@ export function monthSummary(before: GameState, after: GameState, f = after.play
     troops: d(troops(before), troops(after)),
     pop: { before: sum(before, 'pop'), after: sum(after, 'pop'), up: [], down: [] },   // 万口不取整，界面按口计
     citiesGained, citiesLost, peopleIn, peopleOut, prisoners, battlesWon, battlesLost, battlesDrawn, vassalWon, vassalLost, vassalDrawn, people,
+    hit: orderHit(after, t, f), next: nextUp(after, t, f),
     cities: [...[...now].filter(id => !was.has(id)).map(id => ({ id, gained: true })), ...[...was].filter(id => !now.has(id)).map(id => ({ id, gained: false }))],
   };
 }

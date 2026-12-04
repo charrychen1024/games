@@ -132,3 +132,35 @@ html[data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel
 html[data-input="touch"] .btouch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; pointer-events: auto; }
 .btouch .bt-b { display: flex; align-items: center; gap: 4px; min-width: var(--hit); height: var(--hit); padding: 0 10px; border-radius: 9px; border: 1px solid rgba(217, 173, 91, 0.35); background: linear-gradient(180deg, #3a2c21, #241a13); color: var(--gold-2); font-weight: 900; }
 .btouch .bt-b.on { color: #fff3d9; border-color: var(--gold); background: linear-gradient(180deg, #c23a2b, #6e170f); }
+
+/* 开新局前的旧局卡（2026-12-04 独立审查问题 2）：势力印、名、日期、已玩月数 */
+.oldrun { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 10px; border-radius: 12px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--gold-dim); }
+.oldrun .or-seal { width: 52px; height: 52px; flex: none; border-radius: 10px; display: grid; place-items: center; font: 400 30px/1 var(--brush); color: #fff6e2; border: 2px solid #f0cf86; transform: rotate(-6deg); }
+.oldrun .or-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.oldrun .or-t b { font-size: 19px; color: var(--gold-2); }
+.oldrun .or-t span { font-size: 14px; color: #e8dcc0; }
+.oldrun .or-n { margin-left: auto; text-align: center; }
+.oldrun .or-n b { display: block; font-size: 30px; line-height: 1; color: #f3e6c8; }
+.oldrun .or-n small { font-size: 12px; color: var(--dim); }
+.save-note.ok { color: #bfe6b7; background: rgba(60, 120, 60, 0.18); border-color: rgba(120, 180, 110, 0.4); }
+#modal .btn:disabled { filter: grayscale(0.8) brightness(0.7); cursor: default; }
+
+/* 军情里要玩家这个月动手的几条：置顶、金框、“待处理”小签（2026-12-04 独立审查） */
+#report .card.todo { border-color: var(--gold-2); box-shadow: inset 3px 0 0 var(--gold-2); }
+#report .todo-tag { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; padding: 0 6px; border-radius: 8px; vertical-align: 1px; font-size: 12px; font-weight: 900; color: #1c1510; background: var(--gold-2); }
+#report .todo-tag .ic { width: 12px; height: 12px; }
+#report .filt.act b { color: var(--gold-2); }
+
+/* 本月得失的“要事”：你的命令结果、下月最急（2026-12-04 独立审查）——图标、大字、短签，点一下飞到那座城 */
+.ms-focus { display: flex; gap: 10px; flex-wrap: wrap; }
+.ms-focus-t { flex: 1 1 200px; min-width: 0; min-height: 88px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 10px; align-items: center; text-align: left;
+  padding: 8px 12px; border-radius: 12px; border: 1.5px solid var(--gold-dim); background: linear-gradient(180deg, rgba(58, 44, 31, 0.95), rgba(28, 21, 16, 0.95)); color: #f3e6c8; cursor: pointer; font: inherit; }
+.ms-focus-t:hover, .ms-focus-t:focus-visible { border-color: var(--gold-2); filter: brightness(1.1); outline: none; }
+.ms-focus-t .mf-tag { grid-row: 1; grid-column: 1 / 3; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 900; letter-spacing: 0.1em; color: var(--gold); }
+.ms-focus-t .mf-tag .ic { width: 16px; height: 16px; }
+.ms-focus-t .mf-big { grid-row: 2 / 4; grid-column: 1; font-size: 26px; line-height: 1.1; font-weight: 900; white-space: nowrap; }
+.ms-focus-t.up .mf-big { color: #bfe6b7; } .ms-focus-t.down .mf-big, .ms-focus-t.warn .mf-big { color: #ff9a8a; }
+.ms-focus-t.warn { border-color: #c8352a; background: linear-gradient(180deg, rgba(110, 30, 20, 0.6), rgba(28, 21, 16, 0.95)); }
+.ms-focus-t .mf-lb { grid-row: 2; grid-column: 2; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-focus-t .mf-city { grid-row: 3; grid-column: 2; display: flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 900; color: var(--gold-2); }
+.ms-focus-t .mf-city .ic { width: 14px; height: 14px; }
