@@ -1,0 +1,11 @@
+{
+ "faction": "hongguang",
+ "status": "unreached",
+ "reason": "代玩百局最好一局（种子 56）终局只得 78/139 城（连下属），左良玉、各省明官府等旧部自立后不归，清军仍据北方；百局无一统一，人工编排在剧本期内也做不到",
+ "best": {
+  "seed": 56,
+  "peakCities": 62,
+  "victoryCities": 139,
+  "startCities": 31
+ }
+}

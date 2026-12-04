@@ -1,0 +1,11 @@
+{
+ "faction": "zheng",
+ "status": "unreached",
+ "reason": "代玩百局最好一局（种子 80）城数峰值 11，郑氏分裂史事后本方多只剩船队；百局无一统一，人工编排也做不到",
+ "best": {
+  "seed": 80,
+  "peakCities": 11,
+  "victoryCities": 139,
+  "startCities": 4
+ }
+}

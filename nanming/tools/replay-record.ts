@@ -20,7 +20,7 @@ function save(seed: number, orders: Order[][]) {
   const s = replay(seed, orders);
   if (s.ended?.kind !== 'unified') return false;
   mkdirSync('tests/replays', { recursive: true });
-  writeFileSync(`tests/replays/${faction}.json`, JSON.stringify({ faction, seed, how: '代玩电脑（tools/replay-record.ts）', unifiedTurn: s.turn, orders: orders.slice(0, s.turn + 1) }));
+  writeFileSync(`tests/replays/${faction}.json`, JSON.stringify({ faction, status: 'unified', seed, how: '代玩电脑（tools/replay-record.ts）', unifiedTurn: s.turn, orders: orders.slice(0, s.turn + 1) }));
   console.log(`已存 tests/replays/${faction}.json：种子 ${seed}，第 ${s.turn} 月统一`);
   return true;
 }

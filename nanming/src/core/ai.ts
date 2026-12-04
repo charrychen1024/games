@@ -1,7 +1,7 @@
 /* 电脑行为：规则 + 随时间变化的战略倾向。倾向只定大方向，用兵仍看局势。 */
 import type { Army, ArmyOrder, GameState, Order } from './types';
 import { armiesOf, armyPower, cityDefense, hostile, friendly, topOf, report, nodeName, adjustAtt, citiesOf, stance, setStance, mineSide } from './state';
-import { shortestPath, pathDays, neighbors, distancesFrom, NODE } from '../data/geography';
+import { shortestPath, pathDays, neighbors, distancesFrom, NODE, VICTORY_AREAS } from '../data/geography';
 import { canSea, defendingTroops } from './military';
 import { maxRecruit } from './orders';
 import { defectFaction, disband } from './military';
@@ -202,7 +202,10 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
   }
 
   // 会兵进取：挑一座敌城，就近调集足够的军队合攻；兵力不足的城暂不碰
-  const reach = fac.overlord ? 12 : f === 'qing' ? 45 : 30;
+  // 代玩收官：已得天下六成以上，远处残城也调兵去取（玩家此时自会远征扫尾；电脑一方不变）
+  const vic = opt.proxy ? Object.values(s.cities).filter(c => VICTORY_AREAS.includes(NODE[c.id].area)) : [];
+  const late = opt.proxy && vic.filter(c => topOf(s, c.controller) === f).length >= vic.length * 0.6;
+  const reach = late ? 150 : fac.overlord ? 12 : f === 'qing' ? 45 : 30;
   for (let round = 0; round < 3 && idle.length; round++) {
     let best: { node: string; score: number; def: number } | null = null;
     const seen = new Set<string>();
@@ -770,6 +773,23 @@ export function planFor(s: GameState, f: string, _opt: { proxy: true } = { proxy
   if (f === 'qing' && s.flags.qing_south !== undefined) for (const x of Object.values(s.factions).sort((a, b) => a.id.localeCompare(b.id))) {
     if (x.defunct || x.id === 'qing' || x.id === 'helan' || x.id === 'local' || x.overlord || topOf(s, x.id) === 'qing' || stance(s, 'qing', x.id) !== 'neutral') continue;
     if (citiesOf(s, x.id).some(c => neighbors(c.id).some(nb => topOf(s, s.cities[nb.to]?.controller ?? '') === 'qing'))) take({ id: id(), kind: 'war', target: x.id });
+  }
+  // 收官（已得天下八成）：一统须尽有诸地，向据有残城而未交战之家宣战；残城只能渡海而至、又无水师，就在港口编练水师
+  const vic = Object.values(s.cities).filter(c => VICTORY_AREAS.includes(NODE[c.id].area));
+  const rest = vic.filter(c => topOf(s, c.controller) !== topOf(s, f));
+  if (rest.length <= vic.length * 0.2) {
+    for (const x of [...new Set(rest.map(c => topOf(s, c.controller)))].sort())
+      if (s.factions[x] && !s.factions[x].defunct && x !== 'helan' && !hostile(s, f, x)) {
+        if (stance(t, f, x) === 'alliance') take({ id: id(), kind: 'breakAlly', target: x });
+        take({ id: id(), kind: 'war', target: x });
+      }
+    const land = distancesFrom(fac.capital, false).dist;
+    if (rest.some(c => land[c.id] === undefined) && !armiesOf(t, f).some(canSea)) {
+      const port = citiesOf(t, f).filter(c => NODE[c.id].kind === 'port' && !t.sieges[c.id] && c.garrison >= 7000).sort((a, b) => b.garrison - a.garrison)[0];
+      const busy = new Set(Object.values(t.armies).map(a => a.commander));
+      const cmd = Object.values(t.chars).filter(c => c.faction === f && c.status === 'active' && !busy.has(c.id) && c.id !== fac.leader && !c.royal && !t.missions.some(m => (m.order as { char?: string }).char === c.id)).sort((x, y) => y.ab.tong - x.ab.tong)[0];
+      if (port && cmd) take({ id: id(), kind: 'raise', node: port.id, char: cmd.id, troops: Math.min(20000, port.garrison - 2000), navy: true });
+    }
   }
   // 弃守：每月至多一城
   for (const c of citiesOf(s, f).sort((a, b) => a.id.localeCompare(b.id))) { const p = evacPick(s, c.id); if (p && take({ id: id(), kind: 'evacuate', ...p })) break; }

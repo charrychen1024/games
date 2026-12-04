@@ -1,0 +1,11 @@
+{
+ "faction": "shun",
+ "status": "unreached",
+ "reason": "代玩百局最好一局（种子 24）城数峰值 24，开局即遭清军与吴三桂夹击，百局中位 1657 年覆亡；无一统一，人工编排也做不到",
+ "best": {
+  "seed": 24,
+  "peakCities": 24,
+  "victoryCities": 139,
+  "startCities": 18
+ }
+}
