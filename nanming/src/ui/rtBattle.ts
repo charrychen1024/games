@@ -21,7 +21,9 @@ import { isReduced } from './motion';
 import { scene, type SceneKind, type Party } from './scene';
 import { quickTrials, liveBattle, liveTick, type LivePolicy } from '../core/resolve';
 import gsap from 'gsap';
-import { bindBattlePointer, battleTouchBar } from './input/battleInput';
+import { bindBattlePointer } from './input/battleInput';
+import { inputKind } from './input/bind';
+import { battleTouchBar, TOUCH_GROUPS } from './battleTouch';
 import { dispatchKey, cmdAttr, type Handlers } from './input/commands';
 
 const ic = (name: string) => { const sp = h('span', { style: { display: 'contents' } }); sp.innerHTML = iconSvg(name); return sp; };
@@ -204,6 +206,10 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   /* ---------- 底栏：各营卡片 + 全军号令 ---------- */
   function renderUi() {
     const who = document.getElementById('battle-who'); if (who) who.textContent = whoText();
+    // 触屏没有悬停：选中一营后，可下令的城段、敌营常亮（规格 D4-6）
+    const hint = inputKind() === 'touch' && phase === 'fight' && !!selUnit();
+    if (sview) sview.hintSegs = hint;
+    if (fview) fview.hintFoes = hint;
     clear(ui);
     ui.className = 'rt-ui';
     if (phase === 'deploy' && siege && side === 'def') {
@@ -264,7 +270,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
         h('small', { class: 'uc-st s-' + u.state }, `${orderText(u.order)} · ${STATE_TEXT[u.state] ?? ''}`)));
     }
     const all = h('div', { class: 'uall' });
-    const A = (id: string, label: string, icon: string, fn: () => void, on = false, tip = '', cls = '') => h('button', { class: 'atile' + (on ? ' on' : '') + (cls ? ' ' + cls : ''), id, 'data-tip': tip, title: tip, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, label));
+    // sub：决策信息（成算、退往何处），触屏下直接写在按钮上（规格 D3-1）
+    const A = (id: string, label: string, icon: string, fn: () => void, on = false, tip = '', cls = '', sub = '') => h('button', { class: 'atile' + (on ? ' on' : '') + (cls ? ' ' + cls : ''), id, 'data-tip': tip, title: tip, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, label), sub ? h('small', { class: 'tdi' }, sub) : null);
     if (phase === 'deploy') {
       // 只有守城大计在开战前（见上）
     } else if (phase === 'fight') {
@@ -291,12 +298,12 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
             window.setTimeout(() => bark('foe', ok ? 'yield' : 'refuse'), isReduced() ? 0 : 900);
             if (ok) battleSfx.persuade(); else battleSfx.rout();
             renderUi();
-          }, false, ssim!.flags.persuaded ? '一战只能劝一次' : `遣使入城说降守将（约 ${Math.round(persuadeOdds(ssim!) * 100)}% 能成；不成则守军益坚）。城门已破、守军动摇时更易成`, ssim!.flags.persuaded ? 'cool' : '')] : []),
+          }, false, ssim!.flags.persuaded ? '一战只能劝一次' : `遣使入城说降守将（约 ${Math.round(persuadeOdds(ssim!) * 100)}% 能成；不成则守军益坚）。城门已破、守军动摇时更易成`, ssim!.flags.persuaded ? 'cool' : '', ssim!.flags.persuaded ? '' : `成算 ${Math.round(persuadeOdds(ssim!) * 100)}%`)] : []),
           ...(!relief ? [A('siege-drum', cd > 0 ? `擂鼓 ${Math.ceil(cd)}` : '擂鼓', 'battle', () => { if (ssim ? drum(ssim, side) : drumF(fsim!, side)) { battleSfx.ambush(); bark('me', 'lead'); } renderUi(); }, false, '全军士气上扬一阵；六十秒一次', cd > 0 ? 'cool' : '')] : []),
           ...(!siege ? fsim!.skills[side].map(id => { const why = skillBlock(fsim!, side, id); return A('skill-' + id, fsim!.used[side].includes(id) ? `${SKILLS[id].name}·已用` : SKILLS[id].name, SKILLS[id].icon, () => { if (useSkill(fsim!, side, id)) { manual = true; battleSfx.ambush(); bark('me', 'lead'); } else say(why ?? '', 'bad'); renderUi(); }, false, `战法 · ${SKILLS[id].desc}${why ? `（${why}）` : '（一战一次）'}`, why ? 'cool' : 'skill'); }) : []),
           A('siege-auto', autoMe ? '收回指挥' : '部将代打', 'auto', () => { autoMe = !autoMe; if (autoMe) { speed = 4; paused = false; } renderUi(); }, autoMe, relief ? '部将代领援军，城中战机由守将决断；可随时收回援军指挥' : '由部将按常法指挥我军（四倍速推进，可随时收回）；战机来时仍停下请你定夺'),
           ...(siege && side === 'def' ? (relief ? [] : [
-            A('def-abandon2', '弃城', 'withdraw', () => { manual = true; defDecision(ssim!, 'abandon'); }, false, retreatCity(s, b0.node) ? `弃城突围：驻军退往${nodeNameOf(retreatCity(s, b0.node)!)}（交战中的营伍折损一成五），城归敌手` : '无城可退：弃城则驻军就地溃散，城归敌手', 'warn'),
+            A('def-abandon2', '弃城', 'withdraw', () => { manual = true; defDecision(ssim!, 'abandon'); }, false, retreatCity(s, b0.node) ? `弃城突围：驻军退往${nodeNameOf(retreatCity(s, b0.node)!)}（交战中的营伍折损一成五），城归敌手` : '无城可退：弃城则驻军就地溃散，城归敌手', 'warn', retreatCity(s, b0.node) ? `退往${nodeNameOf(retreatCity(s, b0.node)!)}` : '无城可退'),
             A('def-surrender2', '投降', 'persuade', () => { manual = true; defDecision(ssim!, 'surrender'); }, false, '开城投降：城与驻军一并归敌', 'warn')]) : [
             A('battle-retreat', '鸣金', 'withdraw', () => { manual = true; if (ssim) command(ssim, { unit: 'all', side, order: { t: 'retreat' } }); else commandF(fsim!, { unit: 'all', side, order: { t: 'retreat' } }); say('鸣金收兵，各营撤回。'); renderUi(); }, false, siege ? '全军撤出，结果为“未克”，围城照旧' : '全军撤出战场，保全兵力', 'warn')])));
     }
@@ -384,23 +391,26 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const [x0, y0, x1, y1] = view.box;
       const ids = myUnits().filter(u => u.state !== 'gone' && u.state !== 'rout').filter(u => { const q = view.unitScreen(u.id); return !!q && q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1; }).map(u => u.id);
       view.box = null;
-      if (ids.length) { click(); setSelection(ids); say(`选中 ${ids.length} 营 · Ctrl+5～9 可编队`); }
+      if (ids.length) { click(); setSelection(ids); say(`选中 ${ids.length} 营 · ${inputKind() === 'touch' ? '长按编队一、二、三存入' : 'Ctrl+5～9 可编队'}`); }
       return;
     }
     view.box = null;
     d.act();
   }
+  const touchPref = () => (inputKind() === 'touch' ? side : undefined);
   function pressAt(sx: number, sy: number, shift: boolean) {
     if (phase === 'end') { done(); return; }
     queueNext = (shift || queueSticky) && !!fsim;
     if (phase !== 'fight') {
       // 布阵时也能点选、框选看看各营
-      if (phase === 'deploy') { const pk = sview ? sview.pick(sx, sy).unit : fview!.pick(sx, sy).unit; const pu = pk ? units().find(x => x.id === pk) : undefined; if (pu && pu.side === side) selectUnit(pu.id); else beginDrag(sx, sy, () => {}); }
+      if (phase === 'deploy') { const pk = sview ? sview.pick(sx, sy, touchPref()).unit : fview!.pick(sx, sy, touchPref()).unit; const pu = pk ? units().find(x => x.id === pk) : undefined; if (pu && pu.side === side) selectUnit(pu.id); else beginDrag(sx, sy, () => {}); }
       return;
     }
     const sel = selUnit();
+    // 触屏未选中时，几营重叠优先选我军最近的一营（规格 D4-4）
+    const pref = sel ? undefined : touchPref();
     if (sview) {
-      const p = sview.pick(sx, sy);
+      const p = sview.pick(sx, sy, pref);
       const pu = p.unit ? units().find(x => x.id === p.unit) as SUnit : undefined;
       // 没选中：点我军一营就选中；点空处可拖框多选
       if (!sel) { if (pu && pu.side === side) selectUnit(pu.id); else if (!pu && p.seg === undefined) beginDrag(sx, sy, () => {}); return; }
@@ -429,7 +439,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       return;
     }
     const fv = fview!;
-    const p = fv.pick(sx, sy);
+    const p = fv.pick(sx, sy, pref);
     const u = p.unit ? units().find(x => x.id === p.unit) : undefined;
     if (!sel) { if (u && u.side === side) selectUnit(u.id); else if (!u) beginDrag(sx, sy, () => {}); return; }
     if (u && u.id === sel.id) { click(); issue(sel, { t: 'hold' }); return; }
@@ -447,7 +457,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   }
   const unbindPointer = bindBattlePointer(view.cv, { press: pressAt, drag: dragTo, release: onUp, hover: hoverAt, secondary: () => { if (view.selected) selectUnit(null); }, cancel: () => { drag = null; view.box = null; } });
   /* ---------- 快捷键与按钮：经命令注册表（规格 A2-3） ---------- */
-  let queueSticky = false, grpArm = false;
+  let queueSticky = false;
+  /** 编队的叫法：触屏按钮名一、二、三，键盘按数字 */
+  const grpName = (k: string) => TOUCH_GROUPS.find(g => g[0] === k)?.[1] ?? k;
   const live = () => phase !== 'end' && !momentEl;
   const keyCmds: Handlers<KeyboardEvent> = {
     'b.done': { when: () => phase === 'end', run: (_k, e) => { e?.preventDefault(); done(); } },
@@ -458,8 +470,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       else if ((document.activeElement as HTMLElement)?.classList.contains('bm-card')) { e?.preventDefault(); (document.activeElement as HTMLElement).click(); }
     } },
     // 编组：Ctrl（⌘）+5～9 记下所选诸营，5～9 唤回
-    'b.grpSet': { when: live, run: (k, e) => { e?.preventDefault(); const ids = selected(); if (ids.length) { groups[k] = ids; say(`已编为第 ${k} 队（${ids.length} 营）`); renderUi(); } } },
-    'b.grpGet': { when: live, run: (k, e) => { e?.preventDefault(); const ids = (groups[k] ?? []).filter(id => myUnits().some(u => u.id === id && u.state !== 'gone')); if (ids.length) { setSelection(ids); say(`唤回第 ${k} 队`); } } },
+    'b.grpSet': { when: live, run: (k, e) => { e?.preventDefault(); const ids = selected(); if (ids.length) { groups[k] = ids; say(`已编为第${inputKind() === 'touch' ? grpName(k) : ' ' + k + ' '}队（${ids.length} 营）`); renderUi(); } } },
+    'b.grpGet': { when: live, run: (k, e) => { e?.preventDefault(); const ids = (groups[k] ?? []).filter(id => myUnits().some(u => u.id === id && u.state !== 'gone')); if (ids.length) { setSelection(ids); say(`唤回第${inputKind() === 'touch' ? grpName(k) : ' ' + k + ' '}队`); } else if (inputKind() === 'touch') say(`编队${grpName(k)}尚空：长按存入当前所选`); } },
+    'b.all': { when: live, run: (_k, e) => { e?.preventDefault(); const ids = myUnits().filter(u => u.state !== 'gone' && u.state !== 'rout').map(u => u.id); if (ids.length) { setSelection(ids); say(`全选 ${ids.length} 营`); } } },
     'b.next': { when: live, run: (_k, e) => {
       e?.preventDefault();
       const list = myUnits(); if (!list.length) return;
@@ -473,7 +486,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     'b.queue': { when: () => !!fsim, run: () => { queueSticky = !queueSticky; say(queueSticky ? '排队下令：新令排在当前之令后面' : '排队下令已关'); renderUi(); } },
   };
   const runCmd = (id: string, arg = '') => { const c = keyCmds[id]; if (c && (c.when?.() ?? true)) { click(); c.run(arg); } };
-  const touchBar = () => battleTouchBar({ run: runCmd, queue: queueSticky, arm: grpArm, setArm: v => { grpArm = v; renderUi(); }, groups });
+  const touchBar = () => battleTouchBar({ run: runCmd, queue: queueSticky, paused, speed, groups, fight: phase === 'fight', queueable: !!fsim });
   const onKey = (e: KeyboardEvent) => {
     if (e.key === ' ' && live() && (e.target as HTMLElement)?.closest('.ucard')) return;
     dispatchKey('battle', e, keyCmds);
@@ -614,9 +627,10 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
           h('div', { class: 'bm-art' }, h('img', { src: cardArt(o.icon ?? 'attack', certain ? '#6d6f75' : p >= 60 ? '#8c6a35' : p < 35 ? '#7d1a12' : '#b0702a', i), alt: '', draggable: 'false' }), h('i', { class: 'bm-key' }, String(i + 1))),
           h('b', { class: 'bm-label' }, o.label),
           h('div', { class: 'bm-odds' }, certain ? '必行' : `成算 ${p}%`),
+          o.desc ? h('small', { class: 'tdi bm-desc' }, o.desc) : null,
           h('div', { class: 'bm-bar' }, h('i', { style: { width: p + '%' } })));
       })),
-      h('div', { class: 'bm-result' }, '悬停看各策得失 · 按 1—' + m.options.length + ' 速选'));
+      h('div', { class: 'bm-result' }, inputKind() === 'touch' ? '点卡即选' : '悬停看各策得失 · 按 1—' + m.options.length + ' 速选'));
     stage.append(momentEl);
     if (!isReduced()) gsap.from(momentEl.querySelectorAll('.bm-card'), { y: 60, opacity: 0, duration: 0.35, stagger: 0.08, ease: 'back.out(1.6)', clearProps: 'transform,opacity' });
     renderUi();

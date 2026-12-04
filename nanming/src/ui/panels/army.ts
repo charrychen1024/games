@@ -13,6 +13,9 @@ import type { App } from '../app';
 import { ic, face, meter, mcol, pct } from '../common';
 import { cmdAttr } from '../input/commands';
 
+/** 军队栏开合（null 为按屏宽自动） */
+let armyFold: boolean | null = null;
+
 export const armyPanel = {
   /* ================= 军队卡 ================= */
   renderArmy(this: App, id: string) {
@@ -115,6 +118,11 @@ export const armyPanel = {
         onclick: () => { click(); this.selectArmy(a.id); this.map.flyTo(a.location, Math.max(this.map.cam.z, 2)); } },
       face(s, a.commander, 34), h('div', { class: 'ac-t' }, h('b', null, a.name.replace(/本部$|部$/, '')), h('small', null, st)), h('span', { class: 'ac-n' }, wan(a.troops)));
     };
+    // 平板：军队栏可折叠为一枚带数量角标的按钮（规格 D1-5）；未手动开合时，窄于 1200 默认折起。按钮只在平板档位显示
+    const folded = armyFold ?? window.innerWidth < 1200;
+    bar.classList.toggle('fold', folded);
+    bar.append(h('button', { class: 'ab-fold ibtn' + (folded ? '' : ' on'), id: 'armybar-fold', type: 'button', 'aria-expanded': String(!folded), 'aria-label': folded ? '展开军队栏' : '收起军队栏',
+      onclick: () => { click(); armyFold = !folded; this.renderArmyBar(); } }, ic(folded ? 'army' : 'close'), folded ? h('span', { class: 'badge' }, String(mine.length + vas.length)) : null));
     bar.append(h('div', { class: 'ab-h' }, ic('army'), `我军 ${mine.length}`));
     for (const a of mine) bar.append(chip(a));
     if (vas.length) { bar.append(h('div', { class: 'ab-h' }, ic('urgent'), `诸镇 ${vas.length}`)); for (const a of vas) bar.append(chip(a)); }
@@ -185,7 +193,9 @@ export const armyPanel = {
     const inFoe = !!here && hostile(s, a.faction, here.controller);
     const row = (label: string, opts: [unknown, string, string, string][], k: K, v: unknown) =>
       h('div', { class: 'conduct-row' }, h('span', { class: 'k' }, label), h('div', { class: 'seg' }, ...opts.map(([val, icon, name, tip]) =>
-        h('button', { class: 'segb' + (v === val ? ' on' : ''), id: `conduct-${k}-${String(val)}`, 'data-tip': tip, onclick: () => set(k, val) }, ic(icon), name))));
+        h('button', { class: 'segb' + (v === val ? ' on' : ''), id: `conduct-${k}-${String(val)}`, 'data-tip': tip, onclick: () => set(k, val) }, ic(icon), name))),
+        // 触屏：所选一项的得失直接写出（规格 D3-1），其余长按看
+        h('small', { class: 'tdi conduct-tip' }, opts.find(o => o[0] === v)?.[3] ?? ''));
     return h('div', { class: 'conduct', id: 'army-conduct' },
       h('div', { class: 'sec-title' }, ic('policy'), '军略', h('small', null, ' · 不占政令，下月起照行')),
       row('行军', [['steady', 'hold', '稳进', '每日行程七成五；沿途休整，每走一日士气 +0.3（至多 80）'], [null, 'move', '常行', '常例'], ['forced', 'charge', '急行', '每日行程一倍半，先敌而至；每走一日士气 −0.6、掉队千分之一点五']], 'pace', cur.pace),

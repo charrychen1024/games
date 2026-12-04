@@ -295,6 +295,8 @@ export class MapRenderer {
   lastDraw = -1e9;
   baseVer = 0;
   invalidate() { this.dirty = true; }
+  /** 接下来 300ms 连续重画：手势停下后补一帧精画 */
+  invalidateSoon() { this.dirty = true; this.urgentUntil = Math.max(this.urgentUntil, this.lastTime + 300); }
   sig(): string { return mapSig(this.cam, this.view, { w: this.w, h: this.h, dpr: this.dpr, base: this.baseVer, expand: this.expand }); }
   /** 要画就画，返回是否画了。时钟每帧都走（回放、特效以 lastTime 记起点） */
   tick(time: number, hidden = typeof document !== 'undefined' && document.hidden): boolean {
@@ -322,6 +324,8 @@ export class MapRenderer {
     }
     const { ctx: g, cam } = this;
     const s = this.view.state;
+    // 拖动、捏合中（最近 200ms 内动过镜头）：底图取样用中等质量、条带加宽一倍，停手后下一帧照常精画（规格 D5-2）
+    const moving = time - this.movedAt < 200;
     // 2.5D：平面先画到两张平面画布（远处一张分辨率低些；每张都在浏览器 GPU 加速的面积上限之内），
     // 再逐行条带贴上屏幕（远小近大）
     const vTop = flatV(this.h, 0), vBot = flatV(this.h, this.h), vMid = flatV(this.h, this.h * 0.45);
@@ -341,12 +345,14 @@ export class MapRenderer {
       f.translate(TW / 2, 2 - t.v0);
       f.scale(Z, Z);
       f.translate(-cam.x, -cam.y);
-      f.imageSmoothingQuality = 'high';
+      f.imageSmoothingQuality = moving ? 'medium' : 'high';
       f.drawImage(this.base, 0, 0, WORLD_W, WORLD_H);
       // 东缘是海：舆图边上淡入海色，远看倾斜时画面上角不露出直边
       const eg = f.createLinearGradient(WORLD_W - 90, 0, WORLD_W, 0); eg.addColorStop(0, 'rgba(0,0,0,0)'); eg.addColorStop(1, SEA);
       f.fillStyle = eg; f.fillRect(WORLD_W - 90, 0, 90, WORLD_H);
+      this.viewRect = [cam.x - TW / 2 / Z, cam.y + (t.v0 - 2) / Z, cam.x + TW / 2 / Z, cam.y + (TH - 2 + t.v0) / Z];
       if (s) this.drawTerritory(f, s);
+      this.viewRect = null;
       this.drawWater(f);
       if (s) this.drawRoutes(f, s, dt);
       if (s && this.lens === 'econ') this.drawSupply(f, s, dt);
@@ -361,7 +367,7 @@ export class MapRenderer {
     });
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'low';
-    const Hd = this.canvas.height, Wd = this.canvas.width, band = 2;
+    const Hd = this.canvas.height, Wd = this.canvas.width, band = moving ? 4 : 2;
     for (let y0 = 0; y0 < Hd; y0 += band) {
       const y1 = Math.min(Hd, y0 + band);
       const v0 = flatV(this.h, y0 / this.dpr), v1 = flatV(this.h, y1 / this.dpr);
@@ -377,6 +383,12 @@ export class MapRenderer {
     if (s) this.drawScreen(g, s, dt);
   }
 
+  /** 正在画的这张平面画布看得见的世界范围；画外的格子、疆界不画（画面相同，只省工夫，规格 D5-2） */
+  viewRect: [number, number, number, number] | null = null;
+  bboxMemo = new Map<Pt[], [number, number, number, number]>();
+  bbox(pts: Pt[]) { let b = this.bboxMemo.get(pts); if (!b) { b = [Infinity, Infinity, -Infinity, -Infinity]; for (const [x, y] of pts) { b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } this.bboxMemo.set(pts, b); } return b; }
+  /** pad：描边、色带的宽度余量 */
+  inView(pts: Pt[], pad = 12) { const r = this.viewRect; if (!r) return true; const b = this.bbox(pts); return b[2] + pad >= r[0] && b[0] - pad <= r[2] && b[3] + pad >= r[1] && b[1] - pad <= r[3]; }
   drawTerritory(g: CanvasRenderingContext2D, s: GameState) {
     g.save();
     g.clip(this.landPath);
@@ -384,7 +396,7 @@ export class MapRenderer {
     for (const n of NODES) {
       const c = s.cities[n.id];
       const poly = this.cells[n.id];
-      if (!c || !poly) continue;
+      if (!c || !poly || !this.inView(poly)) continue;
       const [fill, al] = hl ? [s.factions[c.controller]?.color ?? '#999', (c.controller === hl || s.factions[c.controller]?.overlord === hl) ? 0.5 + 0.08 * Math.sin(this.decoT / 300) : 0.07] : this.tint(s, n.id);
       g.globalAlpha = al;
       g.fillStyle = fill;
@@ -394,17 +406,19 @@ export class MapRenderer {
     // 外域：淡墨斜线
     g.strokeStyle = 'rgba(80,60,40,0.10)'; g.lineWidth = 1;
     for (const n of NODES.filter(n => n.kind === 'outland')) {
-      const poly = this.cells[n.id]; if (!poly) continue;
+      const poly = this.cells[n.id]; if (!poly || !this.inView(poly)) continue;
       g.save();
       g.beginPath(); poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.clip();
-      for (let k = -WORLD_H; k < WORLD_W; k += 9) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + WORLD_H, WORLD_H); g.stroke(); }
+      // 斜线 x = k + y 只画穿过本格的那几条（与原先同一组 k，画面不变）
+      const [bx0, by0, bx1, by1] = this.bbox(poly), k0 = -WORLD_H + Math.max(0, Math.floor((bx0 - by1 + WORLD_H) / 9) - 1) * 9;
+      for (let k = k0; k < WORLD_W && k <= bx1 - by0 + 9; k += 9) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + WORLD_H, WORLD_H); g.stroke(); }
       g.restore();
     }
     // 疆界内侧色带：各自颜色向内晕开
     const bw = 7 / Math.sqrt(this.cam.z) + 2;
     for (const e of this.edges) {
       const ca = s.cities[e.a]?.controller, cb = s.cities[e.b]?.controller;
-      if (ca === cb || NODE[e.a].kind === 'outland' || NODE[e.b].kind === 'outland') continue;
+      if (ca === cb || NODE[e.a].kind === 'outland' || NODE[e.b].kind === 'outland' || !this.inView(e.pts, 20)) continue;
       for (const [id, f] of [[e.a, ca], [e.b, cb]] as const) {
         const poly = this.cells[id]; if (!poly) continue;
         const band = this.bandColor(s, id, f!);
@@ -421,7 +435,7 @@ export class MapRenderer {
       const ca = s.cities[e.a]?.controller, cb = s.cities[e.b]?.controller;
       const outA = NODE[e.a].kind === 'outland', outB = NODE[e.b].kind === 'outland';
       if (ca === cb && !outA && !outB) continue;
-      if (outA && outB) continue;
+      if ((outA && outB) || !this.inView(e.pts, 20)) continue;
       const major = !outA && !outB && topOfSafe(s, ca!) !== topOfSafe(s, cb!);
       g.beginPath(); e.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
       g.strokeStyle = major ? 'rgba(28,16,10,0.85)' : 'rgba(28,16,10,0.45)';
@@ -1365,9 +1379,10 @@ export class MapRenderer {
   }
 
   /* ---------- 交互 ---------- */
-  pick(sx: number, sy: number): { kind: 'army' | 'node'; id: string } | null {
+  /** minR：点按半径下限（触屏 22px，规格 D2-2）；鼠标为 0，沿用原命中范围 */
+  pick(sx: number, sy: number, minR = 0): { kind: 'army' | 'node'; id: string } | null {
     // 军旗：取离指针最近的一枚（展开的小旗盘各指一支军队）
-    const h = nearestHit(this.armyHits, sx, sy);
+    const h = nearestHit(minR ? this.armyHits.map(x => ({ ...x, r: Math.max(x.r, minR) })) : this.armyHits, sx, sy);
     if (h) {
       if (h.id !== h.stack[0] || h.stack.length === 1) return { kind: 'army', id: h.id };
       // 叠放的旗盘本身：再点一次换下一支
@@ -1384,11 +1399,34 @@ export class MapRenderer {
     for (const sl of this.layout.values()) if (sl.label && sx > sl.label[0] && sx < sl.label[0] + sl.label[2] && sy > sl.label[1] && sy < sl.label[1] + sl.label[3]) return { kind: 'node', id: sl.id };
     let best: string | null = null, bd = Infinity;
     for (const sl of this.layout.values()) { const d = Math.hypot(sx - sl.sx, sy - sl.sy); if (d < bd) { bd = d; best = sl.id; } }
-    return best && bd < 14 ? { kind: 'node', id: best } : null;
+    return best && bd < Math.max(14, minR) ? { kind: 'node', id: best } : null;
+  }
+
+  /** 点按位置 r 像素内的全部城池与军队（规格 D2-3），按离点按处由近及远。叠放未展开的旗盘列出盘中各军 */
+  pickAll(sx: number, sy: number, r = 22): { kind: 'army' | 'node'; id: string; d: number }[] {
+    const best = new Map<string, { kind: 'army' | 'node'; id: string; d: number }>();
+    const add = (kind: 'army' | 'node', id: string, d: number) => { const k = kind + ':' + id, o = best.get(k); if (!o || d < o.d) best.set(k, { kind, id, d }); };
+    for (const h of this.armyHits) {
+      const d = Math.hypot(sx - h.x, sy - h.y);
+      if (d > Math.max(h.r, r)) continue;
+      if (h.id === h.stack[0] && h.stack.length > 1) for (const id of h.stack) add('army', id, d);
+      else add('army', h.id, d);
+    }
+    for (const sl of this.layout.values()) {
+      const big = sl.tier !== 'dot';
+      // 城郭以城心（略高于落脚点）计距离；点在城郭轮廓内也算
+      const cy = big ? sl.sy - sl.w * 0.35 : sl.sy;
+      let d = Math.hypot(sx - sl.sx, sy - cy);
+      const inside = big && sx > sl.sx - sl.w * 0.42 && sx < sl.sx + sl.w * 0.42 && sy > sl.sy - sl.w * 0.85 && sy < sl.sy + sl.w * 0.2;
+      if (sl.ax !== undefined && sl.ay !== undefined) d = Math.min(d, Math.hypot(sx - sl.ax, sy - sl.ay));
+      if (sl.label && sx > sl.label[0] && sx < sl.label[0] + sl.label[2] && sy > sl.label[1] && sy < sl.label[1] + sl.label[3]) d = Math.min(d, r * 0.5);
+      if (inside || d <= r) add('node', sl.id, inside ? Math.min(d, r * 0.5) : d);
+    }
+    return [...best.values()].sort((a, b) => a.d - b.d);
   }
 
   zoomAt(sx: number, sy: number, factor: number) {
-    this.target = null;
+    this.target = null; this.movedAt = this.lastTime; this.invalidateSoon();
     const [wx, wy] = screenToWorld(this.cam, this.w, this.h, sx, sy);
     const z = Math.max(this.minZoom(), Math.min(MAX_Z, this.cam.z * factor));
     this.cam.z = z;
@@ -1396,7 +1434,9 @@ export class MapRenderer {
     this.cam.x += wx - nx; this.cam.y += wy - ny;
     this.clamp();
   }
-  pan(dx: number, dy: number) { this.target = null; this.cam.x -= dx / this.cam.z; this.cam.y -= dy / this.cam.z; this.clamp(); }
+  /** 最近一次手动挪镜头的时刻（拖动、捏合时降一点画质换帧率） */
+  movedAt = -1e9;
+  pan(dx: number, dy: number) { this.target = null; this.movedAt = this.lastTime; this.invalidateSoon(); this.cam.x -= dx / this.cam.z; this.cam.y -= dy / this.cam.z; this.clamp(); }
   minZoom() { const k = flatZ({ x: 0, y: 0, z: 1 }); return Math.max(this.w / WORLD_W, (flatV(this.h, this.h) - flatV(this.h, 0)) / k / WORLD_H, 0.5); }
   clamp() {
     this.cam.z = Math.max(this.minZoom(), this.cam.z);

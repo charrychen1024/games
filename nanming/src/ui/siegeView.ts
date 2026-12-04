@@ -3,6 +3,7 @@
  * 画面只读模拟状态（core/siege.ts），不改它。共用部分在 rtView.ts。 */
 import { SEGMENTS, GATE_SEG, WALL_Y, segX, segName, type SiegeSim, type SUnit } from '../core/siege';
 import { RtView, type ViewOpts, type Camera } from './rtView';
+import { preferUnit, TOUCH_UNIT_R } from './battleTouch';
 import { ink, tint, mkRnd, tree, hut, grass, eave, pagoda, tent, puff } from './ink';
 export type { ViewOpts } from './rtView';
 
@@ -13,6 +14,8 @@ const BASTION = 14;  // 马面凸出城墙之外的进深
 export class SiegeView extends RtView {
   sim: SiegeSim;
   hoverSeg: number | null = null;
+  /** 触屏选中一营时，各城段常亮提示可点（规格 D4-6） */
+  hintSegs = false;
 
   constructor(parent: HTMLElement, sim: SiegeSim, o: ViewOpts) {
     super(parent, o);
@@ -242,6 +245,8 @@ export class SiegeView extends RtView {
       // 城门：砖券门洞、包铁门；被撞开则门扇倒伏
       if (s === GATE_SEG) this.drawGate(g, mid, faceY, att);
       // 选段高亮
+      // 触屏：选中一营后，可下令的城段常亮（规格 D4-6）
+      if (this.hintSegs && this.hoverSeg === null) this.polyW(g, [[x0 + 2, faceY, 0], [x1 - 2, faceY, 0], [x1 - 2, faceY, WALL_H + 12], [x0 + 2, faceY, WALL_H + 12]], 'rgba(255,214,120,0.05)', 'rgba(240,190,90,0.55)', 1.5);
       if (this.hoverSeg === s) this.polyW(g, [[x0 + 2, faceY, 0], [x1 - 2, faceY, 0], [x1 - 2, faceY, WALL_H + 12], [x0 + 2, faceY, WALL_H + 12]], 'rgba(255,214,120,0.12)', 'rgba(200,120,40,0.95)', 3);
     }
     // 马面与敌楼（攻城视角，墙段交界处凸出）
@@ -494,16 +499,18 @@ export class SiegeView extends RtView {
     const [x] = this.P((seg + 0.5) * 1000 / SEGMENTS, this.faceY());
     return [x, wy - h * 0.5];
   }
-  pick(sx: number, sy: number): { unit?: string; seg?: number } {
-    let best: string | undefined, bd = 1e9;
+  /** prefer：触屏选营时偏向这一方（规格 D4-4，几营重叠时取我军最近的一营）；触屏点按半径纵横都不小于 22px */
+  pick(sx: number, sy: number, prefer?: string): { unit?: string; seg?: number } {
+    const hits: { id: string; side: string; d: number }[] = [];
     for (const u of this.sim.units) {
       if (u.state === 'gone' || u.troops < 1) continue;
       const w = this.where(u); if (!w) continue;
       const [x, y, s] = this.PU(w.x, w.y, w.z);
-      const r = Math.max(26, this.H * s * 0.35);
+      const r = Math.max(prefer ? TOUCH_UNIT_R * 1.3 : 26, this.H * s * 0.35);
       const d = Math.hypot(sx - x, (sy - (y - this.H * s * 0.1)) * 1.3);
-      if (d < r && d < bd) { bd = d; best = u.id; }
+      if (d < r) hits.push({ id: u.id, side: u.side, d });
     }
+    const best = prefer ? preferUnit(hits, prefer) : hits.sort((a, b) => a.d - b.d)[0]?.id;
     if (best) return { unit: best };
     const [, wy, ws] = this.P(500, this.faceY());
     const h = WALL_H * ws * this.H / 260;
