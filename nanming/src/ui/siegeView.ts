@@ -3,7 +3,7 @@
  * 画面只读模拟状态（core/siege.ts），不改它。共用部分在 rtView.ts。 */
 import { SEGMENTS, GATE_SEG, WALL_Y, segX, segName, type SiegeSim, type SUnit } from '../core/siege';
 import { RtView, type ViewOpts, type Camera } from './rtView';
-import { preferUnit, TOUCH_UNIT_R } from './battleTouch';
+import { preferUnit } from './battleTouch';
 import { ink, tint, mkRnd, tree, hut, grass, eave, pagoda, tent, puff } from './ink';
 export type { ViewOpts } from './rtView';
 
@@ -499,14 +499,14 @@ export class SiegeView extends RtView {
     const [x] = this.P((seg + 0.5) * 1000 / SEGMENTS, this.faceY());
     return [x, wy - h * 0.5];
   }
-  /** prefer：触屏选营时偏向这一方（规格 D4-4，几营重叠时取我军最近的一营）；触屏点按半径纵横都不小于 22px */
+  /** prefer：触屏选营时偏向这一方（规格 D4-4，几营重叠时取我军最近的一营）；触屏点按半径纵横都不小于 touchR（平板 22px、手机 24px） */
   pick(sx: number, sy: number, prefer?: string): { unit?: string; seg?: number } {
     const hits: { id: string; side: string; d: number }[] = [];
     for (const u of this.sim.units) {
       if (u.state === 'gone' || u.troops < 1) continue;
       const w = this.where(u); if (!w) continue;
       const [x, y, s] = this.PU(w.x, w.y, w.z);
-      const r = Math.max(prefer ? TOUCH_UNIT_R * 1.3 : 26, this.H * s * 0.35);
+      const r = Math.max(prefer ? this.touchR * 1.3 : 26, this.H * s * 0.35);
       const d = Math.hypot(sx - x, (sy - (y - this.H * s * 0.1)) * 1.3);
       if (d < r) hits.push({ id: u.id, side: u.side, d });
     }

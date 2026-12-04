@@ -23,9 +23,11 @@ import { tips } from './tips';
 import { mapInput } from './input/mapInput';
 import { trackInput } from './input/bind';
 import { watchLayout } from './layout/tier';
-import { applyShell, bindDrawers } from './layout/shell';
+import { applyShell, bindDrawers, bindOverlays } from './layout/shell';
 import { mountRotate } from './layout/rotate';
 import { floorFonts } from './layout/fontFloor';
+import { watchEco } from './layout/autoEco';
+import { setPref } from './prefs';
 import { installBack } from './input/back';
 import { orderFlow } from './flow/orders';
 import { topbar } from './panels/topbar';
@@ -76,9 +78,12 @@ export class App implements Ctx {
     window.addEventListener('resize', () => { this.map.resize(); this.map.clamp(); });
     trackInput(); watchLayout(t => applyShell(t));   // 输入方式与布局档位（规格 A2-8、A3）
     // 平板：左右抽屉互斥、横滑收起；竖屏提示横过来（规格 D1-2、D1-3）
-    bindDrawers({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden') });
+    bindDrawers({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden'), armybar: () => this.foldArmyBar(true) });
+    // 手机：同一时间只开一个抽屉或弹层（规格 E1-1）
+    bindOverlays({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden'), armybar: () => this.foldArmyBar(true), menu: () => this.toggleMenu(false),
+      legend: () => this.toggleLegend(false), orders: () => { $('#orders').classList.remove('open'); if (this.s) this.renderTop(); }, res: () => { this.resOpen = false; if (this.s) this.renderTop(); }, hint: () => $('#hint').classList.remove('open') });
     mountRotate($('#app'));
-    floorFonts();   // 平板字号下限 12px（D1-7）
+    floorFonts();   // 平板、手机字号下限 12px（D1-7、E1-4）
     this.bindMap(canvas);
     // 钱粮图层与城池账页同看排令之后的预计数
     this.map.econSource = () => (this.s && this.orders.length && !this.resolving ? this.proj() : null);
@@ -87,9 +92,12 @@ export class App implements Ctx {
     // 战斗画面铺满全屏时地图被挡住，不必重画；地图按需渲染（A4-1），页面在后台时停掉循环（A4-5）
     const battle = $('#battle');
     let raf = 0;
-    const loop = (t: number) => { if (battle.classList.contains('hidden')) { if (this.map.tick(t)) this.placeRing(); } else this.map.lastTime = t; raf = document.hidden ? 0 : requestAnimationFrame(loop); };
+    // 手机、平板持续掉帧或内存不足 4GB：自动切节能画质并提示一次（规格 E5-2）
+    const ecoFeed = watchEco(why => { setPref('quality', 'eco'); this.toast(`画质已切到“节能”（${why}）· 可在设置里改回`, 'admin'); });
+    let lastT = 0;
+    const loop = (t: number) => { if (battle.classList.contains('hidden')) { if (this.map.tick(t)) this.placeRing(); } else this.map.lastTime = t; if (lastT) ecoFeed(t - lastT); lastT = t; raf = document.hidden ? 0 : requestAnimationFrame(loop); };
     raf = requestAnimationFrame(loop);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf) { this.map.invalidate(); raf = requestAnimationFrame(loop); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !raf) { this.map.invalidate(); lastT = 0; raf = requestAnimationFrame(loop); } });
     this.bindTips();
     document.addEventListener('contextmenu', e => { if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault(); });
     document.addEventListener('pointerdown', e => { if (!$('#menu').classList.contains('hidden') && !(e.target as HTMLElement).closest('#menu, #btn-menu')) this.toggleMenu(false); });
@@ -191,6 +199,10 @@ export class App implements Ctx {
 
   /** 月末结算期间按住顶栏旧数 */
   holdPills = false;
+  /** 手机顶栏的完整资源条是否展开（规格 E2-1） */
+  resOpen = false;
+  /** 下一张弹窗的“返回”去处（手机“列表 → 详情”两步，规格 E2-8）；不给则返回即关闭 */
+  backNext: (() => void) | undefined;
 
   /* ================= 城池卡 ================= */
   selectNode(id: string) {

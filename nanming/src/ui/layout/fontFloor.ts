@@ -1,5 +1,5 @@
-/* 字号下限（规格 D1-7）：平板上不出现小于 12px 的字。
- * 不逐条改原样式（电脑网页画面不能变），而是在启动时扫一遍样式表：凡写了小于 12px 字号的规则，补一条只在 tablet 档位生效的覆盖规则。 */
+/* 字号下限（规格 D1-7、E1-4、E3-3）：平板、手机上不出现小于 12px 的字。
+ * 不逐条改原样式（电脑网页画面不能变），而是在启动时扫一遍样式表：凡写了小于 12px 字号的规则，补一条只在 tablet、phone 档位生效的覆盖规则。 */
 
 /** 规则写的像素字号（纯函数）；不是 px 的返回 null */
 export function pxOf(v: string): number | null {
@@ -15,6 +15,8 @@ export function scopeSelector(sel: string, scope = 'html[data-layout="tablet"]')
   }).join(', ');
 }
 
+const SCOPES = ['html[data-layout="tablet"]', 'html[data-layout="phone"]'];
+
 /** 扫描样式表，补出覆盖规则；返回补了几条。只跑一次 */
 let done = false;
 export function floorFonts(min = 12, doc: Document = document): number {
@@ -27,7 +29,7 @@ export function floorFonts(min = 12, doc: Document = document): number {
       if (!(r instanceof CSSStyleRule)) continue;
       const v = r.style.fontSize, px = pxOf(v);
       // 像素小于下限的直接抬到下限；em、%、rem 等相对字号算不出实际大小，取 max(下限, 原值)
-      if (px !== null ? px < min : /^[\d.]+(em|rem|%)$/.test(v.trim()) && parseFloat(v) < (v.includes('%') ? 100 : 1)) out.push(`${scopeSelector(r.selectorText)} { font-size: ${px !== null ? `${min}px` : `max(${min}px, ${v})`}; }`);
+      if (px !== null ? px < min : /^[\d.]+(em|rem|%)$/.test(v.trim()) && parseFloat(v) < (v.includes('%') ? 100 : 1)) out.push(`${SCOPES.map(sc => scopeSelector(r.selectorText, sc)).join(', ')} { font-size: ${px !== null ? `${min}px` : `max(${min}px, ${v})`}; }`);
     }
   };
   for (const sh of Array.from(doc.styleSheets)) { try { walk(sh.cssRules); } catch { /* 跨域 */ } }

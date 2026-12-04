@@ -15,6 +15,15 @@ export function layoutOf(w: number, h: number, coarse: boolean, portraitOk = fal
 /** 触屏平板竖着拿：提示横过来（鼠标设备的窄窗口不提示） */
 export const askRotate = (w: number, h: number, coarse: boolean) => coarse && h > w && Math.min(w, h) >= 600;
 
+/** 竖屏提示（纯函数）：手机竖拿为 lock（全屏、不能关，规格 E-V3）；触屏平板竖拿且未关过为 ask（可关）；其余不提示 */
+export function rotateMode(w: number, h: number, coarse: boolean, portraitOk: boolean): '' | 'ask' | 'lock' {
+  if (Math.min(w, h) < 600 && h > w) return 'lock';
+  return askRotate(w, h, coarse) && !portraitOk ? 'ask' : '';
+}
+
+/** 当前是否手机档位 */
+export const isPhone = () => typeof document !== 'undefined' && document.documentElement.dataset.layout === 'phone';
+
 const ROT_KEY = 'nanming:rotate-ok';
 let portraitOk = (() => { try { return sessionStorage.getItem(ROT_KEY) === '1'; } catch { return false; } })();
 
@@ -24,8 +33,8 @@ export function watchLayout(onChange?: (t: Tier) => void, root: HTMLElement = do
   try { mq = matchMedia('(pointer: coarse)'); } catch { /* 无 matchMedia 时按非触屏 */ }
   const update = () => {
     const w = window.innerWidth, h = window.innerHeight, c = !!mq?.matches;
-    // 竖屏提示：写 data-rotate=ask，由 rotate.ts 的遮罩显示；关掉之后本次打开不再提示
-    const ask = askRotate(w, h, c) && !portraitOk ? 'ask' : '';
+    // 竖屏提示：写 data-rotate=ask|lock，由 rotate.ts 的遮罩显示；平板关掉之后本次打开不再提示，手机关不掉
+    const ask = rotateMode(w, h, c, portraitOk);
     if ((root.dataset.rotate ?? '') !== ask) { if (ask) root.dataset.rotate = ask; else delete root.dataset.rotate; }
     const t = layoutOf(w, h, c, portraitOk);
     if (root.dataset.layout === t) return;

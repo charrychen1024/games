@@ -18,8 +18,8 @@ html[data-layout="tablet"]:has(#report:not(.hidden)) { --left-open: calc(var(--r
 html[data-layout="tablet"]:has(#panel:not(.hidden)) { --right-open: calc(var(--panel-w) + var(--gap)); }
 
 /* D2-8 长按地图、文字、图片不出系统菜单；输入框照常 */
-html[data-layout="tablet"] body, html[data-input="touch"] body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-html[data-layout="tablet"] input, html[data-layout="tablet"] textarea, html[data-input="touch"] input, html[data-input="touch"] textarea { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) body, html[data-input="touch"] body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) input, :is(html[data-layout="tablet"], html[data-layout="phone"]) textarea, html[data-input="touch"] input, html[data-input="touch"] textarea { -webkit-touch-callout: default; -webkit-user-select: text; user-select: text; }
 html[data-input="touch"] img, html[data-input="touch"] canvas { -webkit-user-drag: none; }
 
 /* ---------- 顶栏：一行放下；窄于 1180 时“在途、天下、人物”收进菜单 ---------- */
@@ -41,7 +41,7 @@ html[data-layout="tablet"] .endturn { height: 48px; padding: 0 10px 0 8px; font-
   html[data-layout="tablet"] .emblem { display: none; }
 }
 html[data-layout="tablet"] #menu { right: calc(var(--gap) + var(--safe-r)); max-height: calc(100dvh - 96px); overflow-y: auto; }
-html[data-layout="tablet"] #menu .mrow { min-height: 48px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #menu .mrow { min-height: 48px; }
 html[data-layout="tablet"] #legend { right: calc(var(--gap) + var(--safe-r)); max-height: calc(100dvh - 96px); overflow-y: auto; }
 
 /* ---------- 抽屉：城池、军队面板在右，军情在左（D1-2、D1-3） ---------- */
@@ -52,7 +52,7 @@ html[data-layout="tablet"] #report[data-form="drawer"] { width: var(--report-w);
 @keyframes drawerL { from { transform: translateX(-40px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { html[data-layout="tablet"] #panel, html[data-layout="tablet"] #report { animation: none !important; } }
 /* 关闭按钮放大到 44px */
-html[data-layout="tablet"] #panel .x, html[data-layout="tablet"] #panel .close { min-width: 44px; min-height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #panel .x, :is(html[data-layout="tablet"], html[data-layout="phone"]) #panel .close { min-width: 44px; min-height: 44px; }
 html[data-layout="tablet"] #report .nav { gap: 6px; }
 html[data-layout="tablet"] #report .nav button { width: 44px; height: 44px; font-size: 15px; }
 html[data-layout="tablet"] #report .filt { min-height: 44px; }
@@ -80,9 +80,9 @@ html[data-layout="tablet"] .dk-btn { width: 60px; flex: none; min-height: 44px; 
 html[data-layout="tablet"] .dk-medal { width: 46px; height: 46px; border-radius: 13px; }
 html[data-layout="tablet"] .dk-medal .ic { width: 26px; height: 26px; }
 html[data-layout="tablet"] .dk-btn b { font-size: 13px; letter-spacing: 0.02em; }
-html[data-layout="tablet"] .dk-btn kbd { display: none; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .dk-btn kbd { display: none; }
 /* D3-1 决策信息直接写在按钮下：花多少、可募多少 */
-html[data-layout="tablet"] .dk-sub { display: block; font-size: 12px; font-weight: 700; line-height: 1; color: var(--gold-2); white-space: nowrap; margin-top: -2px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .dk-sub { display: block; font-size: 12px; font-weight: 700; line-height: 1; color: var(--gold-2); white-space: nowrap; margin-top: -2px; }
 
 /* ---------- 本月命令条：政令台之上、两抽屉之间 ---------- */
 html[data-layout="tablet"] #orders { left: calc(var(--gap) + var(--left-open) + 60px); right: calc(var(--gap) + var(--right-open) + 8px); transform: none; margin: 0 auto; width: fit-content;
@@ -113,29 +113,29 @@ html[data-layout="tablet"] .dialog > .scene, html[data-layout="tablet"] .dialog 
 html[data-layout="tablet"] .dialog > .db { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
 html[data-layout="tablet"] .dialog.wide { width: min(1080px, 92vw); }
 html[data-layout="tablet"] .dialog > .df { padding: 10px 20px 0; border-top: 1px solid rgba(217, 173, 91, 0.18); flex-wrap: wrap; }
-html[data-layout="tablet"] .btn { min-height: 44px; }
-html[data-layout="tablet"] .mini { min-height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .btn { min-height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .mini { min-height: 44px; }
 html[data-layout="tablet"] .dialog.pdlg { max-height: 88dvh; }
 @media (max-height: 820px) { html[data-layout="tablet"] .dialog > .scene { height: 96px; } html[data-layout="tablet"] .dialog.wide > .scene { height: 80px; } }
 
 /* ---------- 字号下限（D1-7）：正文 13px，辅助 12px；原 11px 的文字一律 12px ---------- */
-html[data-layout="tablet"] .pill small, html[data-layout="tablet"] .tile .k, html[data-layout="tablet"] .tile .v small,
-html[data-layout="tablet"] .unit .nm small, html[data-layout="tablet"] .cchip small, html[data-layout="tablet"] .badge,
-html[data-layout="tablet"] #legend .lg-row small, html[data-layout="tablet"] #legend .note, html[data-layout="tablet"] #targetbar small,
-html[data-layout="tablet"] #tooltip .tt-h small, html[data-layout="tablet"] .set-k small, html[data-layout="tablet"] .err-row small,
-html[data-layout="tablet"] .t-load small, html[data-layout="tablet"] #ring .rbtn span { font-size: 12px; }
-html[data-layout="tablet"] #tooltip, html[data-layout="tablet"] #gtip { font-size: 13px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .pill small, :is(html[data-layout="tablet"], html[data-layout="phone"]) .tile .k, :is(html[data-layout="tablet"], html[data-layout="phone"]) .tile .v small,
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .unit .nm small, :is(html[data-layout="tablet"], html[data-layout="phone"]) .cchip small, :is(html[data-layout="tablet"], html[data-layout="phone"]) .badge,
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #legend .lg-row small, :is(html[data-layout="tablet"], html[data-layout="phone"]) #legend .note, :is(html[data-layout="tablet"], html[data-layout="phone"]) #targetbar small,
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #tooltip .tt-h small, :is(html[data-layout="tablet"], html[data-layout="phone"]) .set-k small, :is(html[data-layout="tablet"], html[data-layout="phone"]) .err-row small,
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .t-load small, :is(html[data-layout="tablet"], html[data-layout="phone"]) #ring .rbtn span { font-size: 12px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #tooltip, :is(html[data-layout="tablet"], html[data-layout="phone"]) #gtip { font-size: 13px; }
 /* 没写字号的 <small> 走浏览器默认的 smaller（约 0.83 倍）：平板上不低于 12px。:where 不加特指度，写了字号的规则照旧 */
-:where(html[data-layout="tablet"]) small { font-size: max(12px, 0.8333em); }
+:where(:is(html[data-layout="tablet"], html[data-layout="phone"]), html[data-layout="phone"]) small { font-size: max(12px, 0.8333em); }
 
 /* ---------- 点按区域 ≥ 44px（D2-2）：看得见的部分不变，点按范围向外扩 ---------- */
-html[data-layout="tablet"] .tab, html[data-layout="tablet"] .segb { min-height: 44px; }
-html[data-layout="tablet"] input[type="range"] { height: 44px; }
-html[data-layout="tablet"] #orders .order button { flex: none; box-sizing: border-box; width: 44px; height: 44px; padding: 8px; background-clip: content-box; margin: -6px -4px -6px 0; }
-html[data-layout="tablet"] #ring .rbtn { width: 52px; height: 52px; margin: -26px 0 0 -26px; }
-html[data-layout="tablet"] #ring #ring-march { width: 60px; height: 60px; margin: -30px 0 0 -30px; }
-html[data-layout="tablet"] #targetbar button { height: 44px; }
-html[data-layout="tablet"] #legend .lg-h .x { min-width: 44px; min-height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) .tab, :is(html[data-layout="tablet"], html[data-layout="phone"]) .segb { min-height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) input[type="range"] { height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #orders .order button { flex: none; box-sizing: border-box; width: 44px; height: 44px; padding: 8px; background-clip: content-box; margin: -6px -4px -6px 0; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #ring .rbtn { width: 52px; height: 52px; margin: -26px 0 0 -26px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #ring #ring-march { width: 60px; height: 60px; margin: -30px 0 0 -30px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #targetbar button { height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #legend .lg-h .x { min-width: 44px; min-height: 44px; }
 
 /* ---------- 竖屏提示 ---------- */
 html[data-rotate="ask"] #rotate { display: grid; position: fixed; inset: 0; z-index: 400; place-items: center; background: rgba(8, 5, 3, 0.92); }
@@ -152,11 +152,11 @@ html[data-rotate="ask"] #rotate { display: grid; position: fixed; inset: 0; z-in
 html[data-input="touch"] .touch-only { display: flex; }
 #hint .q-gest { align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(217, 173, 91, 0.3); color: var(--gold-2); font-size: 13px; font-weight: 700; }
 #hint .q-gest .ic { width: 18px; height: 18px; }
-html[data-layout="tablet"] #hint .q-x { min-width: 44px; min-height: 44px; }
+:is(html[data-layout="tablet"], html[data-layout="phone"]) #hint .q-x { min-width: 44px; min-height: 44px; }
 
 /* ---------- 决策信息直接显示（D3-1）：触屏或平板下才有，电脑网页仍在悬停提示里 ---------- */
 .tdi { display: none; }
-html[data-input="touch"] .tdi, html[data-layout="tablet"] .tdi { display: block; }
+html[data-input="touch"] .tdi, :is(html[data-layout="tablet"], html[data-layout="phone"]) .tdi { display: block; }
 .conduct-row .tdi { grid-column: 2; font-size: 12px; line-height: 1.35; color: var(--dim); margin: -2px 0 2px; }
 .gcard .gc-why { font-size: 12px; line-height: 1.3; color: #ff9a85; padding: 2px 8px 6px; }
 .segb .tdi { font-size: 12px; font-weight: 500; color: #ff9a85; white-space: normal; }

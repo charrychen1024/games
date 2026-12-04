@@ -102,7 +102,8 @@ export const titleScreen = {
       // 择一方卡片：素净的墨底金边，不按势力上色（2026-11-26 玩家要求复原）
       const card = h('button', { class: 'pcard', id: 'pick-' + info.id,
         onclick: () => { click(); chosen = info.id; cards.querySelectorAll('.pcard').forEach(c => c.classList.toggle('on', c === card)); go.disabled = false; goLabel.textContent = `以${f.short}开局`; },
-        ondblclick: () => begin(info.id),
+        // 双击即开局只给鼠标：触屏轮播里连点两张卡会落在同一处，被浏览器当成双击（规格 E2-10）
+        ondblclick: () => { if (document.documentElement.dataset.input !== 'touch') begin(info.id); },
         onmouseenter: () => { hoverPluck(PICK.indexOf(info)); this.map.view.highlight = info.id; this.map.flyTo(f.capital, info.z); } },
       h('div', { class: 'pseal' }, h('i', null, pol.mark || f.short)),
       h('div', { class: 'pname' }, info.name),

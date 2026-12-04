@@ -14,6 +14,7 @@ import { nodeName } from '../../core/state';
 import { monthSummary, type Delta } from '../../core/summary';
 import type { App } from '../app';
 import { ic } from '../common';
+import { tierFold, DIALOG_DETAIL } from '../layout/tierFold';
 import type { Party, Hat } from '../scene';
 import { polityOf } from '../../core/regime';
 
@@ -24,16 +25,23 @@ export const miscDialog = {
     this.forcedModal = false;
     const m = clear($('#modal'));
     m.classList.remove('hidden');
+    // 手机：标题栏左侧一枚返回（规格 E2-7）；从列表点进来的详情，返回回到列表（E2-8）。别的档位不显示
+    const back = this.backNext; this.backNext = undefined;
+    const db = h('div', { class: 'db' }, ...body);
     const dlg = h('div', { class: 'dialog hud' + (size ? ' ' + size : ''), role: 'dialog' },
-      h('div', { class: 'dh' }, h('div', { class: 'emb' }, ic(icon)), h('div', null, h('h2', null, title), sub ? h('small', null, sub) : null)),
-      h('div', { class: 'db' }, ...body));
+      h('div', { class: 'dh' }, buttons.length ? h('button', { class: 'dh-back ph-only', type: 'button', 'aria-label': '返回', onclick: () => { this.closeModal(); if (back) setTimeout(back, 0); } }, '‹') : null,
+        h('div', { class: 'emb' }, ic(icon)), h('div', null, h('h2', null, title), sub ? h('small', null, sub) : null)),
+      db);
+    // 首屏与详情（规格 E3-1）：说明性的段落归详情，手机上点“详情”才展开
+    tierFold(db, 'dlg:' + title, DIALOG_DETAIL);
     // 顶部一幅会动的小画：调用前指定的（sceneNext），否则按图标配
     const sc = this.sceneNext !== undefined ? this.sceneNext : this.s ? this.defaultScene(icon) : null;
     this.sceneNext = undefined;
     if (sc) dlg.prepend(scene(sc.kind, sc.opts).el);
     if (buttons.length) {
       const foot = h('div', { class: 'df' });
-      for (const b of buttons) foot.append(h('button', { class: 'btn' + (b.primary ? ' primary' : ''), id: b.id, onclick: () => { if (b.onclick() !== false) this.closeModal(); } }, b.icon ? ic(b.icon) : null, b.label));
+      // 取消、关闭：手机上有了返回钮就不再占底栏
+      for (const b of buttons) foot.append(h('button', { class: 'btn' + (b.primary ? ' primary' : '') + (!b.primary && /^(取消|关闭)$/.test(b.label) ? ' btn-cancel' : ''), id: b.id, onclick: () => { if (b.onclick() !== false) this.closeModal(); } }, b.icon ? ic(b.icon) : null, b.label));
       dlg.append(foot);
     }
     m.append(dlg);
@@ -41,7 +49,7 @@ export const miscDialog = {
     scroll();
     gsap.fromTo(dlg, { scale: 0.88, opacity: 0, y: 12 }, { scale: 1, opacity: 1, y: 0, duration: 0.3, ease: 'back.out(1.7)' });
     gsap.from(dlg.querySelectorAll('.opt, .gopt, .lrow, .slot, .tile'), { opacity: 0, y: 10, duration: 0.25, stagger: 0.03, delay: 0.1 });
-    requestAnimationFrame(() => { if (!dlg.contains(document.activeElement)) dlg.querySelector<HTMLElement>('button:not([disabled])')?.focus({ preventScroll: true }); });
+    requestAnimationFrame(() => { if (!dlg.contains(document.activeElement)) dlg.querySelector<HTMLElement>('button:not([disabled]):not(.dh-back)')?.focus({ preventScroll: true }); });
     return dlg;
   },
 

@@ -8,6 +8,7 @@ import { isReduced } from '../motion';
 import { nodeName, citiesOf } from '../../core/state';
 import type { App } from '../app';
 import { HINT_KEY, ic } from '../common';
+import { isPhone } from '../layout/tier';
 
 export const hintFlow = {
   /* ================= 开局三步（目标追踪） ================= */
@@ -23,6 +24,8 @@ export const hintFlow = {
     // 触屏手势一句（规格 D3-3）：只在触屏输入时显示
     el.append(h('div', { class: 'q-gest touch-only', id: 'hint-gesture' }, ic('pointing'), h('span', null, '双指缩放 · 长按看说明')));
     el.classList.remove('hidden');
+    // 手机：缩成一行小条，点按展开这一步的说明（规格 E2-13）
+    el.onclick = e => { if (isPhone() && !(e.target as HTMLElement).closest('.q-x')) el.classList.toggle('open'); };
     this.map.view.beacon = this.hintStep === 0 ? cap : null;
     gsap.from('#hint .q-step.now', { x: -10, opacity: 0.3, duration: 0.4 });
   },

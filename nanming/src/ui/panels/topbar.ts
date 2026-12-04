@@ -14,6 +14,7 @@ import type { App } from '../app';
 import { ic, shade } from '../common';
 import { unificationProgress } from '../lazy';
 import { cmdAttr } from '../input/commands';
+import { isPhone } from '../layout/tier';
 
 export const topbar = {
   renderTop(this: App) {
@@ -37,9 +38,9 @@ export const topbar = {
       const key = 'pill:' + icon;
       const prev = this.lastPills[key];
       // 月末结算时先按住旧数，等翻月与号令回报演完再滚到新数（见 endTurn）
-      if (this.holdPills && prev !== undefined) return h('div', { class: 'pill', 'data-tip': tip }, ic(icon), h('b', null, fmt(prev)), h('small', null, label));
+      if (this.holdPills && prev !== undefined) return h('div', { class: 'pill pill-' + icon, 'data-tip': tip }, ic(icon), h('b', null, fmt(prev)), h('small', null, label));
       const b = h('b', null, val);
-      const el = h('div', { class: 'pill', 'data-tip': tip }, ic(icon), b, h('small', null, label));
+      const el = h('div', { class: 'pill pill-' + icon, 'data-tip': tip }, ic(icon), b, h('small', null, label));
       if (raw !== undefined && prev !== undefined && Math.round(prev) !== Math.round(raw)) {
         const o = { v: prev }, up = raw > prev;
         gsap.to(o, { v: raw, duration: isReduced() ? 0.01 : 1.2, ease: 'power2.out', onUpdate: () => { b.textContent = fmt(o.v); }, onComplete: () => { b.textContent = val; } });
@@ -59,7 +60,8 @@ export const topbar = {
       h('div', { class: 'emblem', 'data-tip': me.name, style: { background: `radial-gradient(circle at 35% 30%, ${shade(me.color, 0.25)}, ${shade(me.color, -0.45)})` } }, pol.mark || me.short),
       h('div', { class: 'datebox' },
         h('div', null, h('div', { class: 'era', id: 'date-label', title: dateLabel(pol, s.turn) }, `${eraYear(pol, s.turn)}${monthName(lm)}`), h('div', { class: 'yr' }, `${me.short} · 公元 ${lm.year}`), pips)),
-      h('div', { class: 'res' },
+      // 手机：顶栏只露银、粮、兵三项，点按资源区展开完整资源条（规格 E2-1）
+      h('div', { class: 'res', onclick: () => { if (isPhone()) { this.resOpen = !this.resOpen; this.renderTop(); } } },
         pill('silver', wan(store.silver - spendAll('silver')), '两', `${me.short}府库：所辖 ${store.cities} 城存银之和（各城钱粮分存，调拨须走粮道）· ${nodeName(me.capital)}存 ${wan(cap?.silver ?? 0)}`, store.silver - spendAll('silver')),
         pill('grain', wan(store.grain - spendAll('grain')), '石', `${me.short}仓粮：所辖 ${store.cities} 城存粮之和 · ${nodeName(me.capital)}存 ${wan(cap?.grain ?? 0)}`, store.grain - spendAll('grain')),
         pill('city', String(own.length), '城', `直辖城池 · ${this.unityLine()}`, own.length),
@@ -78,6 +80,11 @@ export const topbar = {
         ic(this.resolving ? 'hourglass' : 'next'), h('span', null, s.ended ? '本局结束' : this.resolving ? '行动中' : '结束本月'),
         this.orders.length ? h('span', { class: 'badge' }, String(this.orders.length)) : null),
     );
+    // 手机：本月命令收进“结束本月”的角标，点按展开命令列表，可在列表中撤销（规格 E2-6）
+    if (this.orders.length) top.append(h('button', { class: 'ph-only', id: 'ph-orders', type: 'button', 'aria-label': `本月命令 ${this.orders.length} 道`, 'aria-expanded': String($('#orders').classList.contains('open')),
+        onclick: () => { click(); $('#orders').classList.toggle('open'); this.renderTop(); } }, h('span', { class: 'badge' }, String(this.orders.length))));
+    if (this.resOpen && isPhone()) top.classList.add('res-open');
+    if (!this.orders.length) $('#orders').classList.remove('open');
   },
 
   /** 菜单：存档、图例、战斗方式、声音、玩法、回到标题 */
@@ -90,7 +97,11 @@ export const topbar = {
       const row = (id: string, icon: string, label: string, sub: string, onclick: () => void) => h('button', { class: 'mrow', id, onclick: () => { click(); onclick(); } }, ic(icon), h('div', null, h('b', null, label), h('small', null, sub)));
       // 窄平板顶栏放不下的三枚按钮收进菜单（规格 D1，只在平板窄屏显示）
       const tab = (r: HTMLElement) => { r.classList.add('tab-only'); return r; };
+      const ph = (r: HTMLElement) => { r.classList.add('ph-only'); return r; };
       clear(el).append(
+        // 手机：菜单是全屏页面，顶上一行返回；外交也收进菜单（规格 E2-1、E2-14）
+        ph(row('m-close', 'close', '返回', '回到地图', () => this.toggleMenu(false))),
+        ph(row('m-diplomacy', 'envoy', '外交', '结盟 · 借道 · 互市', () => { this.toggleMenu(false); this.openDiplomacy(); })),
         tab(row('m-transit', 'hourglass', '在途', '运送 · 出使 · 行军', () => { this.toggleMenu(false); this.openTransit(); })),
         tab(row('m-factions', 'factions', '天下', '诸家势力', () => { this.toggleMenu(false); this.openFactions(); })),
         tab(row('m-chars', 'chars', '人物', '文武 · 俘虏', () => { this.toggleMenu(false); this.openChars(); })),
