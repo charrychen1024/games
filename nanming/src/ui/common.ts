@@ -32,13 +32,13 @@ export const POLICY_ICON: Record<Policy, string> = { balanced: 'order', agri: 'a
 export const ORDER_ICON: Record<Order['kind'], string> = { trade: 'grain', loan: 'silver', policy: 'policy', appoint: 'appoint', transfer: 'transfer', recruit: 'recruit', army: 'army', supply: 'grain', conduct: 'policy', evacuate: 'exit', gift: 'reward', breakAlly: 'close', reinforce: 'reinforce', disband: 'troops', envoy: 'envoy', persuade: 'persuade', command: 'urgent', reward: 'reward', independence: 'crown', war: 'war', raise: 'army', seek: 'chars', prisoner: 'prisoner' };
 export const HINT_KEY = 'nanming:hint';
 
-/** 选势力卡片：难度、一句处境、目标 */
+/** 选势力卡片：难度、一句处境、目标。星级按 tools/difficulty.ts 实测定（规格 B2-3，2026-12-04） */
 export const PICK: { id: string; name: string; stars: number; z: number; line: string; situation: string; goal: string }[] = [
-  { id: 'hongguang', name: '弘光朝廷', stars: 4, z: 1.5, line: '坐拥江南财赋，号令却出不了南京。', situation: '福王在南京即位。江北四镇各拥重兵，朝中党争不息。', goal: '驾驭四镇，守住长江，再图恢复' },
-  { id: 'qing', name: '大清', stars: 2, z: 1.2, line: '铁骑新入关，天下尚未归心。', situation: '清军入北京。大顺西撤，江南另立新君。', goal: '先逐大顺，再定江南，一统天下' },
-  { id: 'shun', name: '大顺', stars: 5, z: 1.3, line: '山海关新败，退守关中。', situation: '李自成弃北京西走。清军与吴三桂紧追不舍。', goal: '择地站稳，收拾人心，再争天下' },
-  { id: 'xi', name: '张献忠部', stars: 3, z: 1.3, line: '溯江入蜀，天府之国就在眼前。', situation: '西营已据夔州，兵锋直指重庆、成都。四川明军单薄。', goal: '取成都，建大西，进而争雄' },
-  { id: 'zheng', name: '福建郑氏', stars: 3, z: 1.5, line: '海上船队与贸易都在手里。', situation: '郑芝龙受明封爵，海舶无郑氏令旗不得往来。', goal: '以海养兵，奉明还是自立，由你决定' },
+  { id: 'hongguang', name: '弘光朝廷', stars: 3, z: 1.5, line: '坐拥江南财赋，号令却出不了南京。', situation: '福王在南京即位。江北四镇各拥重兵，朝中党争不息。', goal: '路线要明：驾驭四镇，守住长江，再图恢复' },
+  { id: 'qing', name: '大清', stars: 1, z: 1.2, line: '铁骑新入关，天下尚未归心。', situation: '清军入北京。大顺西撤，江南另立新君。', goal: '兵强势稳，比的是一统之速：先逐大顺，再定江南' },
+  { id: 'shun', name: '大顺', stars: 4, z: 1.3, line: '山海关新败，退守关中。', situation: '李自成弃北京西走。清军与吴三桂紧追不舍。', goal: '开局即危，一步失误难挽：择地站稳，收拾人心' },
+  { id: 'xi', name: '张献忠部', stars: 2, z: 1.3, line: '溯江入蜀，天府之国就在眼前。', situation: '西营已据夔州，兵锋直指重庆、成都。四川明军单薄。', goal: '有压力，失误可挽回：取成都，建大西，进而争雄' },
+  { id: 'zheng', name: '福建郑氏', stars: 4, z: 1.5, line: '海上船队与贸易都在手里。', situation: '郑芝龙受明封爵，海舶无郑氏令旗不得往来。', goal: '强邻压境，守土最难：以海养兵，奉明或自立由你' },
 ];
 
 /** 内联图标元素 */
