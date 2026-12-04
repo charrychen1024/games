@@ -77,24 +77,26 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
   const shadow = new Map<string, string>();
   /** 两处都没写进去的键 */
   const failed = new Set<string>();
+  /** 只在 IndexedDB 里确实留住的值（localStorage 写满时）：排队中的写入失败时退回这里，没有就退回 localStorage 的旧值 */
+  const durable = new Map<string, string>();
   let chain: Promise<unknown> = Promise.resolve();
   const out: DualKV = {
     volatile: !!local.volatile && !idb,
     restored, lastError: null,
     get: k => shadow.get(k) ?? local.get(k),
     set: (k, v) => {
-      const ok = local.set(k, v), prev = shadow.get(k);
+      const ok = local.set(k, v);
       failed.delete(k);
-      if (ok) shadow.delete(k); else if (idb) shadow.set(k, v);
-      if (idb) chain = chain.then(() => idb.set(k, v)).catch(e => {
+      if (ok) { shadow.delete(k); durable.delete(k); } else if (idb) shadow.set(k, v);
+      if (idb) chain = chain.then(() => idb.set(k, v)).then(() => { if (!ok) durable.set(k, v); }, e => {
         out.lastError = e;
-        // 只有 IndexedDB 收着的值没收成：退回上一份确实留住的
-        if (!ok && shadow.get(k) === v) { if (prev != null) shadow.set(k, prev); else shadow.delete(k); failed.add(k); }
+        // 最新一笔只靠 IndexedDB 而没收成：退回确实留住的一份（排队中、同样失败的中间值不算）
+        if (!ok && shadow.get(k) === v) { const d = durable.get(k); if (d != null) shadow.set(k, d); else shadow.delete(k); failed.add(k); }
       });
       return ok || !!idb;
     },
     remove: k => {
-      shadow.delete(k); local.remove(k);
+      shadow.delete(k); durable.delete(k); local.remove(k);
       if (idb) chain = chain.then(() => idb.remove(k)).catch(e => { out.lastError = e; });
     },
     keys: () => [...new Set([...local.keys(), ...shadow.keys()])],
