@@ -1,0 +1,114 @@
+南明第二轮独立审查 · 2026-12-04
+主线 ad05784；难度分支 3cbdff4。存档错误由隔离浏览器定向注入。
+
+主线与候选浏览器独立复测
+main pickTab btn-load
+main game zheng
+main portrait lock hidden hud
+main before second 继续
+郑 · 崇祯十七年五月（1644）
+main after second player qing
+main persisted ‹
+存档
+月与月之间存档 · 跨月行动照常保存
+自动存档
+清 · 顺治元年五月（1644） · 2026/12/4 22:28:29
+读取
+存档 1
+空
+存档 2
+空
+存档 3
+空
+导入
+关闭
+candidate pickTab pick-qing
+candidate game zheng
+candidate portrait lock hidden hud
+candidate before second 继续
+郑 · 崇祯十七年五月（1644）
+candidate after second player qing
+candidate persisted ‹
+存档
+月与月之间存档 · 跨月行动照常保存
+自动存档
+清 · 顺治元年五月（1644） · 2026/12/4 22:28:49
+读取
+存档 1
+空
+存档 2
+空
+存档 3
+空
+导入
+关闭
+desktop split [ true, 'lock', '请横过来玩\n手机只支持横屏 · 对局照旧保留', 'rotate' ]
+
+候选源码重新构建后再次复测
+candidate pickTab pick-qing
+candidate game zheng
+candidate portrait lock hidden hud
+candidate before second 继续
+郑 · 崇祯十七年五月（1644）
+candidate after second player qing
+candidate persisted ‹
+存档
+月与月之间存档 · 跨月行动照常保存
+自动存档
+清 · 顺治元年五月（1644） · 2026/12/4 22:36:44
+读取
+存档 1
+空
+存档 2
+空
+存档 3
+空
+导入
+关闭
+desktop split [ true, 'lock', '请横过来玩\n手机只支持横屏 · 对局照旧保留', 'rotate' ]
+
+小屏实际点击命中
+主线 normal { large: false, gap: -102, endRight: 660, rightEdgeHit: 'ph-orders' }
+主线 large { large: true, gap: -102, endRight: 660, rightEdgeHit: 'ph-orders' }
+重建 normal { large: false, gap: 4, endRight: 660, rightEdgeHit: 'btn-next' }
+重建 large { large: true, gap: 4, endRight: 660, rightEdgeHit: 'btn-next' }
+
+主线野战 24 种子
+攻统60谋55 vs 守统60谋55   0.6:0%  0.75:8%  0.9:17%  1:50%  1.2:96%  1.5:100%
+攻统40谋35 vs 守统85谋85   0.6:0%  0.75:0%  0.9:0%  1:4%  1.2:25%  1.5:79%
+攻统85谋85 vs 守统40谋35   0.6:13%  0.75:46%  0.9:83%  1:100%  1.2:100%  1.5:100%
+
+主线攻城 24 种子
+攻统60谋55 vs 守统60谋55   2:38%  2.5:100%  3:100%  3.5:100%  4:100%
+攻统40谋35 vs 守统85谋85   2:0%  2.5:29%  3:96%  3.5:100%  4:100%
+攻统85谋85 vs 守统40谋35   2:83%  2.5:100%  3:100%  3.5:100%  4:100%
+
+十二回合配对样本
+种子 0–11，弘光十二回合，史事取第一项、战斗委托电脑
+策略	守住扬州	守住南京	扬州守军(均)	江北服从(均)	南京存银(均)	己方参战(均)	起运扬州(石,均)	到货扬州(石,均)	扬州缺粮月(均)	扬州驻军口粮(月,均)
+放任	9/12	12/12	7458	63.9	533272	12.0	0	0	0.0	33.3
+增援	12/12	12/12	10000	70.6	499537	12.5	0	0	0.0	9.9
+补给	9/12	12/12	7458	63.9	533272	12.0	110833	109071	0.0	56.3
+交涉	12/12	12/12	11099	84.5	299292	12.1	0	0	0.0	31.0
+
+B2 清军回放
+{"seed":4,"turn":213,"expected":213,"end":{"kind":"unified","role":"lead","text":"清扫平群雄，天下归于一家。"}}
+
+同份回放在主线的结果
+命令表长度 214 回合 214 结局 undefined 直属 5
+
+主线网络限速
+南明首屏 · fast4g
+  首次打开到标题可点击  1859ms  ✓（≤ 4000）
+  再次打开（SW已接管）  1312ms  ✓（≤ 1500）
+
+主线手机性能
+南明性能 · run
+  首屏 JS  622.6KB（gzip 228.4KB）  CSS gzip 31.4KB  （标题可交互前实际取到 JS gzip 366.2KB，含空闲预取）
+  标题可交互  3059ms
+  静止重画  标准 30.3/s  节能 1/s
+  平移单帧  中位 12.9ms  95分位 16.6ms
+  战斗帧率  60.3fps（长帧 0）
+  无报错
+  E5-3 达标
+

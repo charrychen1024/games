@@ -2,7 +2,7 @@
 
 作者：**一尾小石斑** · 许可证：[MIT](LICENSE)
 
-**在线试玩**：<https://charrychen1024.github.io/games/>（打开即玩，需要电脑键盘）
+**在线试玩**：<https://charrychen1024.github.io/games/>（打开即玩；各游戏的设备与操作支持见各自 README）
 
 这里放的是一个个独立的浏览器小游戏。每个游戏占一个文件夹，互不依赖，各自有自己的 README、启动脚本和测试。
 
@@ -19,7 +19,7 @@
 | 文件夹 | 游戏 | 类型 | 简介 |
 |---|---|---|---|
 | [`battle-city/`](battle-city/README.md) · [在线玩](https://charrychen1024.github.io/games/battle-city/) | **BATTLE CITY 90 · 坦克大战** | 动作射击 | 红白机《坦克大战》的复刻：35 个关卡、双人合作、关卡编辑器、无尽模式 |
-| [`nanming/`](nanming/README.md) · [在线玩](https://charrychen1024.github.io/games/nanming/dist/) | **南明 · 甲申以后** | 历史地图策略 | 1644—1662 年的全国地图策略：经营城池、号令江北诸镇、三路战斗、史事与线索；当前为弘光朝廷十二回合试玩 |
+| [`nanming/`](nanming/README.md) · [在线玩](https://charrychen1024.github.io/games/nanming/dist/) | **南明 · 甲申以后** | 历史地图策略 | 1644—1662 年五家完整剧本：经营城池、调配人物、外交与即时战斗、史事线索；同一网页支持电脑、平板和手机横屏，操作见[项目 README](nanming/README.md#怎么玩) |
 | [`sanguo/`](sanguo/README.md) · [在线玩](https://charrychen1024.github.io/games/sanguo/) | **烽烟录 · 三国** | 回合制 RPG | 原创三国题材日式 RPG：全八部三十四章，从桃园结义一直到三分归晋，故事完整；通关后解锁番外「桃园一梦」；可随时存档 |
 
 ## 怎么玩
@@ -35,7 +35,7 @@ cd nanming && ./play.sh         # 南明，默认端口 8110（首次运行会�
 各游戏的默认端口不同，可以同时开着。按 `Ctrl+C` 结束。
 
 需要的环境：
-- [Node.js](https://nodejs.org/)：只用来起本地服务器和跑测试。没有 Node 也能直接双击 `index.html` 玩，但 Safari 在 `file://` 下可能存不住存档。
+- [Node.js](https://nodejs.org/)：只用来起本地服务器、构建和跑测试。坦克大战、烽烟录可直接双击各自的 `index.html`，但 Safari 在 `file://` 下可能存不住存档；南明请使用在线网址或 `play.sh`。
 - 自动化测试用的是本机已安装的 Playwright。
 
 ## 目录结构
