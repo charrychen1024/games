@@ -89,7 +89,10 @@ async function nextMonth(manualBattle = false, probe = null) {
     }
     if (await visible('.bm-card')) { await page.click('.bm-card', { timeout: 1000 }).catch(() => {}); await wait(1500); continue; }
     if (await visible('#summary-ok')) {
-      if (!summary) summary = { tiles: await page.locator('#month-summary .res .gcard').count(), text: await text('#modal'), tips: await page.evaluate(() => [...document.querySelectorAll('#month-summary .gc-chip')].map(e => e.dataset.tip).join(',')) };
+      if (!summary) summary = { tiles: await page.locator('#month-summary .res .gcard').count(), text: await text('#modal'), tips: await page.evaluate(() => [...document.querySelectorAll('#month-summary .gc-chip')].map(e => e.dataset.tip).join(',')),
+        hit: await text('#ms-hit'), next: await text('#ms-next'), hitNode: await page.getAttribute('#ms-hit', 'data-node', { timeout: 300 }).catch(() => null) };
+      // 2026-12-04 独立审查：点“要事”里的命令结果，关掉总结并飞到那座城
+      if (probe?.goHit && summary.hitNode) { await page.click('#ms-hit', { timeout: 1000 }).catch(() => {}); await wait(200); continue; }
       await page.click('#summary-ok', { timeout: 1000 }).catch(() => {}); await wait(200); continue;
     }
     // 结算、翻月动画、要闻都过去之后才算这个月结束
@@ -415,8 +418,12 @@ try {
   check('号令加入本月命令', (await text('#orders')).includes('号令黄得功部'));
 
   console.log('推进月份');
-  const probe = {};
+  const probe = { goHit: true };
   const m1 = await nextMonth(false, probe);
+  check('R1204-4a 首月总结“要事”写出你的命令带来了什么（图标、大字、城名）', /你的命令/.test(m1.summary?.hit ?? '') && !!m1.summary?.hitNode, JSON.stringify(m1.summary?.hit));
+  check('R1204-4a 点命令结果：新的一月飞到那座城并打开', await page.evaluate(n => NM.map.view.selected === n && !document.querySelector('#panel').classList.contains('hidden'), m1.summary?.hitNode), `${m1.summary?.hitNode} / ${await page.evaluate(() => NM.map.view.selected)}`);
+  console.log('    要事：' + JSON.stringify({ hit: m1.summary?.hit, next: m1.summary?.next }));
+  await page.evaluate(() => NM.closePanel());
   check('第一个月结算后日期前进', m1.after !== m1.before, `${m1.before} → ${m1.after}`);
   check('结算之后弹出“本月得失”游戏卡：钱粮兵民四张，来由为小图示（悬停见名）', m1.summary && m1.summary.tiles === 4 && /府库/.test(m1.summary.text) && /赋税田粮|粮饷/.test(m1.summary.tips), JSON.stringify(m1.summary)?.slice(0, 200));
   check('第一个月有史事抉择（高杰争扬州）', m1.choices >= 1);

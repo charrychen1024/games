@@ -66,7 +66,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   view.reduced = isReduced();
   // 手机：每营点按半径 24px、读数字号放大（规格 E4-2）
   const phone = isPhone();
-  if (phone) { view.touchR = PHONE_UNIT_R; view.labelMin = 12; }
+  if (phone) { view.touchR = PHONE_UNIT_R; view.labelMin = 12; view.compact = true; }
   (window as unknown as { NM_siege?: unknown }).NM_siege = { sim, view, get speed() { return speed; }, get paused() { return paused; }, get pauseWhy() { return pauseWhy; } };
   const units = () => sim.units as AnyUnit[];
   const step = (dt: number) => { if (ssim) stepSiege(ssim, dt); else stepField(fsim!, dt); };

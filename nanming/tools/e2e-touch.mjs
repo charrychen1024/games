@@ -614,6 +614,11 @@ async function phoneFlow(w, hgt) {
   await T.tapXY(seg[0], seg[1]); await T.wait(200);
   const ord1 = await page.evaluate(id => NM_siege.sim.units.find(u => u.id === id).order, me.id);
   check(`${V} D4-1 点按城墙段下令`, JSON.stringify(ord1) !== ord0, JSON.stringify(ord1));
+  await T.wait(150);
+  // 2026-12-04 独立审查：小屏敌军读数为燕尾旗、我军金框牌；所选之营负责的城段金框高亮
+  const lab = await page.evaluate(() => ({ compact: NM_siege.view.compact, segs: NM_siege.view.respSegs }));
+  check(`${V} R1204-4b 小屏战场读数敌我异形（compact），选中一营后高亮它负责的城段`, lab.compact === true && lab.segs.includes(2), JSON.stringify(lab));
+  await T.shot('siege-labels');
   await T.tap('#bt-all'); await T.wait(200);
   const nAll = await page.evaluate(() => { const v = NM_siege.view; return { sel: [v.selected, ...v.group].filter(Boolean).length, mine: NM_siege.sim.units.filter(u => u.side === v.o.me && u.state !== 'gone' && u.state !== 'rout').length }; });
   check(`${V} D4-2 “全选”选中全部我军`, nAll.sel === nAll.mine && nAll.sel > 1, JSON.stringify(nAll));

@@ -11,6 +11,7 @@ import { monthSummary, needsAction, orderHit, nextUp } from '../src/core/summary
 import type { ReportEntry } from '../src/core/types';
 import { grainMonth } from '../tools/grainStats';
 import { trialState } from '../src/data/presets';
+import { respSeg, labelLook } from '../src/ui/battleTouch';
 
 const root = path.join(__dirname, '..');
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8');
@@ -214,5 +215,29 @@ describe('R1204-4c 对照脚本的粮运指标', () => {
   it('R1204-4c compare.ts 输出起运、到货、缺粮月、驻军口粮四列', () => {
     const t = read('tools/compare.ts');
     for (const k of ['起运', '到货', '缺粮月', '口粮']) expect(t).toContain(k);
+  });
+});
+
+describe('R1204-4b 小屏战场：敌我标签分得清，选中一营高亮它负责的城段', () => {
+  const u = (o: any) => ({ id: 'u', side: 'att', kind: 'inf', name: '前营', troops: 1000, start: 1000, morale: 70, stamina: 1, x: 500, y: 300, order: { t: 'hold' }, state: 'hold', hit: 0, engaged: false, ...o });
+  it('R1204-4b 负责的城段：攻方按所攻之段（含炮击、压制），守方按所守之段（城头位置），其余为 null', () => {
+    expect(respSeg(u({ order: { t: 'assault', seg: 3 } }))).toBe(3);
+    expect(respSeg(u({ order: { t: 'bombard', seg: 1 } }))).toBe(1);
+    expect(respSeg(u({ state: 'climb', seg: 4 }))).toBe(4);
+    expect(respSeg(u({ order: { t: 'ram' } }))).toBe(2);
+    expect(respSeg(u({ side: 'def', state: 'wall', x: 50 }))).toBe(0);
+    expect(respSeg(u({ side: 'def', state: 'wall', x: 990 }))).toBe(4);
+    expect(respSeg(u({}))).toBeNull();
+  });
+  it('R1204-4b 小屏敌军标签是红底燕尾旗、带旗杆；我军是金框牌；大屏不变', () => {
+    expect(labelLook(false, true)).toMatchObject({ shape: 'flag', pole: true });
+    expect(labelLook(true, true)).toMatchObject({ shape: 'box', frame: true });
+    expect(labelLook(false, false)).toMatchObject({ shape: 'box', frame: false });
+    expect(labelLook(false, true).fill).not.toBe(labelLook(true, true).fill);
+  });
+  it('R1204-4b 画面用上：rtView 读数按 labelLook 画，攻城画面画所选营的城段高亮', () => {
+    expect(read('src/ui/rtView.ts')).toMatch(/labelLook\(/);
+    expect(read('src/ui/siegeView.ts')).toMatch(/respSeg\(/);
+    expect(read('src/ui/rtBattle.ts')).toMatch(/compact = true/);
   });
 });

@@ -149,11 +149,12 @@ html[data-input="touch"] .btouch { display: flex; flex-wrap: wrap; gap: 6px; mar
 #report .card.todo { border-color: var(--gold-2); box-shadow: inset 3px 0 0 var(--gold-2); }
 #report .todo-tag { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; padding: 0 6px; border-radius: 8px; vertical-align: 1px; font-size: 12px; font-weight: 900; color: #1c1510; background: var(--gold-2); }
 #report .todo-tag .ic { width: 12px; height: 12px; }
+#report .filt.act { white-space: nowrap; }
 #report .filt.act b { color: var(--gold-2); }
 
 /* 本月得失的“要事”：你的命令结果、下月最急（2026-12-04 独立审查）——图标、大字、短签，点一下飞到那座城 */
-.ms-focus { display: flex; gap: 10px; flex-wrap: wrap; }
-.ms-focus-t { flex: 1 1 200px; min-width: 0; min-height: 88px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 10px; align-items: center; text-align: left;
+.ms-focus { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.ms-focus-t { flex: 0 1 300px; min-width: 0; min-height: 76px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 10px; align-items: center; text-align: left;
   padding: 8px 12px; border-radius: 12px; border: 1.5px solid var(--gold-dim); background: linear-gradient(180deg, rgba(58, 44, 31, 0.95), rgba(28, 21, 16, 0.95)); color: #f3e6c8; cursor: pointer; font: inherit; }
 .ms-focus-t:hover, .ms-focus-t:focus-visible { border-color: var(--gold-2); filter: brightness(1.1); outline: none; }
 .ms-focus-t .mf-tag { grid-row: 1; grid-column: 1 / 3; display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 900; letter-spacing: 0.1em; color: var(--gold); }

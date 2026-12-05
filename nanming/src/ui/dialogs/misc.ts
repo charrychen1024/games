@@ -100,7 +100,7 @@ export const miscDialog = {
     const band = (icon: string, label: string, el: HTMLElement) => h('div', { class: 'ms-band' }, h('div', { class: 'ms-tag' }, ic(icon), label), el);
     // 要事（2026-12-04 独立审查）：你的一道命令带来了什么、下个月最急的一件事；点一下关掉总结、飞到那座城
     const FIELD: Record<string, [string, string]> = { garrison: ['troops', '驻军'], grain: ['grain', '仓粮'], silver: ['silver', '府库'], wall: ['wall', '城防'], minxin: ['minxin', '民心'], order: ['order', '吏治'], agri: ['agri', '农'], commerce: ['commerce', '商'], edu: ['edu', '文'] };
-    const clip = (t: string, n = 14) => { const x = t.replace(/^【[^】]*】/, '').split(/[。；]/)[0]; return x.length > n ? x.slice(0, n) + '…' : x; };
+    const clip = (t: string, n = 14) => { const x = t.replace(/^【[^】]*】/, '').replace(/（[^）]*）/g, '').split(/[。；]/)[0]; return x.length > n ? x.slice(0, n) + '…' : x; };
     const go = (node: string) => { this.summaryGo = node; this.closeModal(); };
     const tile = (id: string, tone: string, icon: string, tag: string, big: string, label: string, node: string) =>
       h('button', { class: 'ms-focus-t ' + tone, id, type: 'button', 'data-node': node, onclick: () => go(node) },
@@ -123,6 +123,8 @@ export const miscDialog = {
           cities.length || war.length ? band(cities.length ? 'city' : 'war', cities.length && war.length ? '城池战事' : cities.length ? '城池' : '战事', cardShow([...cities, ...war], 'cty')) : null)],
         [{ label: '开始新的一月', icon: 'next', primary: true, id: 'summary-ok', onclick: () => {} }], 'wide');
       this.modalDone = () => res2();
+      // 回车照旧是“开始新的一月”：焦点不落在“要事”钮上
+      requestAnimationFrame(() => ($('#summary-ok') as HTMLElement | null)?.focus({ preventScroll: true }));
       if (!fast) {
         gsap.from('#month-summary .ms-focus-t', { x: -30, opacity: 0, duration: 0.35, stagger: 0.1, ease: 'back.out(1.6)', clearProps: 'transform,opacity' });
         gsap.from('#month-summary .gcard', { y: 60, rotateY: 90, opacity: 0, duration: 0.45, stagger: 0.07, ease: 'back.out(1.5)', clearProps: 'transform,opacity' });
