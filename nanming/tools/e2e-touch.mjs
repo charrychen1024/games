@@ -95,6 +95,20 @@ async function checkLayout(T, label, opts = {}) {
       let hid = 0, end = 0; for (const [a, b] of covers) { const A = Math.max(0, a), B = Math.min(innerWidth, b); if (B <= end || B <= A) continue; hid += B - Math.max(A, end); end = B; }
       out.mapShare = full ? null : (innerWidth - hid) / innerWidth;
     }
+    // 手机（2026-12-04 独立审查）：顶栏与地图两侧的主要按钮，点按区域两两不重叠（“结束本月”与命令角标曾相叠）
+    out.hitOverlap = [];
+    if (out.layout === 'phone') {
+      const nm = el => el.id ? '#' + el.id : el.className?.toString().split(' ')[0] ?? el.tagName;
+      const mains = [...document.querySelectorAll('#topbar button, #topbar:not(.res-open) .res, #btn-report, #armybar-fold, #mapctl button, #targetbar button')]
+        .filter((el, i, all) => all.indexOf(el) === i && vis(el) && getComputedStyle(el).visibility !== 'hidden' && !el.closest('#modal, #menu'))
+        .map(el => [el, el.getBoundingClientRect()]);
+      for (let i = 0; i < mains.length; i++) for (let j = i + 1; j < mains.length; j++) {
+        const [a, A] = mains[i], [b, B] = mains[j];
+        if (a.contains(b) || b.contains(a)) continue;
+        const ix = Math.min(A.right, B.right) - Math.max(A.left, B.left), iy = Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top);
+        if (ix > 0.5 && iy > 0.5) out.hitOverlap.push(`${nm(a)}×${nm(b)}`);
+      }
+    }
     if (regionsOnly) return out;
     // 手机（E-V2）：所有可点元素与文字都在安全区之内
     const [sl, sr, st, sb] = safe;
@@ -151,6 +165,7 @@ async function checkLayout(T, label, opts = {}) {
   if (want === 'phone') {
     check(`E-V2 ${label}：同时打开的抽屉或弹层不超过 1 个`, r.overlays.length <= 1, r.overlays.join('、'));
     if (r.mapShare !== null) check(`E-V2 ${label}：地图可见宽度 ≥ 40%`, r.mapShare >= 0.4, r.mapShare.toFixed(3));
+    check(`R1204-E ${label}：主要按钮的点按区域互不重叠`, !r.hitOverlap.length, r.hitOverlap.join(', '));
   }
   check(`${E} ${label}：面板、政令台、军队栏、顶栏两两不相交`, !r.overlaps.length, r.overlaps.join(', '));
   check(`${E} ${label}：页面没有横向滚动`, r.hscroll <= 0, r.hscroll);
@@ -419,7 +434,34 @@ async function flow(w, hgt) {
 
 
 /* ================= E-V1 手机流程（每个手机视口一遍）：与 D-V1 同一条流程，走手机界面 ================= */
+/** 问题 1 复验（2026-12-04 独立审查）：无存档起点，分别选第一张、最后一张势力卡开局，进入地图 */
+async function phonePickEnds(w, hgt) {
+  const V = `${w}×${hgt}`;
+  for (const which of ['first', 'last']) {
+    const T = await touchPage(w, hgt);
+    const { page } = T;
+    await page.goto(`http://127.0.0.1:${PORT}/`);
+    await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* */ } });
+    await page.reload(); await T.wait(1200);
+    check(`${V} R1204-1 无存档起点：标题页没有“继续”`, !(await T.visible('#btn-continue')));
+    await T.tap('#btn-new'); await T.wait(900);
+    const id = await page.evaluate(w => { const c = [...document.querySelectorAll('#pick .pcard')]; return (w === 'first' ? c[0] : c[c.length - 1]).id; }, which);
+    await page.locator('#' + id).scrollIntoViewIfNeeded();
+    await T.tap('#' + id); await T.wait(250);
+    const g = await page.evaluate(id => { const go = document.querySelector('#pick-go').getBoundingClientRect(), card = document.querySelector('#' + id).getBoundingClientRect(); return { on: document.querySelector('#' + id).classList.contains('on'), goIn: go.top >= 0 && go.bottom <= innerHeight && go.left >= 0 && go.right <= innerWidth, cardIn: card.left >= -1 && card.right <= innerWidth + 1 }; }, id);
+    check(`${V} R1204-1 ${which === 'first' ? '第一张' : '最后一张'}卡（${id}）点得中，开局钮完整在屏内`, g.on && g.goIn && g.cardIn, JSON.stringify(g));
+    await T.tap('#pick-go'); await T.wait(900);
+    if (await T.visible('#remind-a2hs-ok')) { await T.tap('#remind-a2hs-ok'); await T.wait(200); }
+    check(`${V} R1204-1 ${id} 开局：没有旧局卡，直接过场`, !(await T.visible('#oldrun')) && await T.visible('#intro'));
+    await T.tap('#intro'); await T.wait(1100);
+    check(`${V} R1204-1 ${id} 进入地图`, /年/.test(await T.text('#date-label')) && await page.evaluate(id => NM.s?.player === id.replace('pick-', ''), id), await T.text('#date-label'));
+    check(`${V} R1204-1 ${id} 全程没有页面错误`, T.errors.length === 0, T.errors.slice(0, 3).join(' | '));
+    await T.ctx.close();
+  }
+}
+
 async function phoneFlow(w, hgt) {
+  await phonePickEnds(w, hgt);
   console.log(`\n—— E-V1 ${w}×${hgt}（安全区 ${(SAFE[`${w}x${hgt}`] ?? [0, 0, 0, 0]).join('/')}） ——`);
   const T = await touchPage(w, hgt);
   const { page } = T;
@@ -486,6 +528,10 @@ async function phoneFlow(w, hgt) {
   await T.tap('#recruit-ok'); await T.wait(350);
   // E2-6 本月命令在“结束本月”的角标里，点开可撤销
   check(`${V} E2-6 命令收进“结束本月”角标`, await T.visible('#ph-orders') && (await T.text('#ph-orders')).trim() === '1' && !(await T.visible('#orders')));
+  // 2026-12-04 独立审查：命令角标是独立的钮，与“结束本月”不相叠；点“结束本月”右缘只会结束本月，不会打开命令列表
+  const bx = await page.evaluate(() => { const a = document.querySelector('#ph-orders').getBoundingClientRect(), b = document.querySelector('#btn-next').getBoundingClientRect(); return { gap: b.left - a.right, ah: a.height, aw: a.width, rightEdge: [b.right - 6, b.top + b.height / 2], hit: (() => { const t = document.elementFromPoint(b.right - 6, b.top + b.height / 2); return t?.closest('#btn-next') ? 'next' : t?.closest('#ph-orders') ? 'orders' : t?.tagName; })() }; });
+  check(`${V} R1204-E 命令角标独立成钮（≥ 44×44），在“结束本月”左边、不相叠`, bx.gap >= 0 && bx.aw >= 43.5 && bx.ah >= 43.5, JSON.stringify(bx));
+  check(`${V} R1204-E “结束本月”右缘归“结束本月”，不是命令列表`, bx.hit === 'next', JSON.stringify(bx));
   await T.tap('#ph-orders'); await T.wait(250);
   check(`${V} E2-6 点角标展开命令列表，募兵在列`, (await T.text('#orders')).includes('募兵') && await T.visible('#orders .order button'));
   await checkLayout(T, `${V} 命令列表`);
@@ -534,10 +580,16 @@ async function phoneFlow(w, hgt) {
 
   // E-V3 竖过来：全屏提示横过来（不能关）；横回来恢复，对局不变
   const date = await T.text('#date-label');
+  await page.focus('#btn-menu');
   await page.setViewportSize({ width: hgt, height: w }); await T.wait(300);
+  // 2026-12-04 独立审查问题 3：遮罩打开时背景 inert，Tab 落不到背后的按钮；横回来焦点回到原处
+  const rk = [];
+  for (let k = 0; k < 4; k++) { await page.keyboard.press('Tab'); rk.push(await page.evaluate(() => { const a = document.activeElement; return !a || a === document.body || !!a.closest('#rotate') ? 'ok' : (a.id || a.className || a.tagName); })); }
+  check(`${V} R1204-3 竖屏遮罩时背景不可交互，Tab 落不到背后`, rk.every(x => x === 'ok') && await page.evaluate(() => document.querySelector('#topbar').hasAttribute('inert')), rk.join(','));
   check(`${V} E-V3 竖屏时全屏提示“请横过来玩”，没有关闭按钮`, await T.visible('#rotate') && /横过来/.test(await T.text('#rotate')) && !(await T.visible('#rotate-ok')) && await page.evaluate(() => { const r = document.querySelector('#rotate').getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight; }));
   await page.setViewportSize({ width: w, height: hgt }); await T.wait(300);
   check(`${V} E-V3 横回来提示消失，对局不变`, !(await T.visible('#rotate')) && (await T.text('#date-label')) === date && await page.evaluate(() => document.documentElement.dataset.layout === 'phone'));
+  check(`${V} R1204-3 横回来背景恢复可交互，焦点回到原来的“菜单”`, await page.evaluate(() => !document.querySelector('#topbar').hasAttribute('inert') && document.activeElement?.id === 'btn-menu'), await page.evaluate(() => document.activeElement?.id));
 
   // 手动攻城战：由测试布置一场攻城（攻方），其余全用点按（E4）
   const battle = page.evaluate(() => NM_testBattle('siege', 'att'));
@@ -562,6 +614,11 @@ async function phoneFlow(w, hgt) {
   await T.tapXY(seg[0], seg[1]); await T.wait(200);
   const ord1 = await page.evaluate(id => NM_siege.sim.units.find(u => u.id === id).order, me.id);
   check(`${V} D4-1 点按城墙段下令`, JSON.stringify(ord1) !== ord0, JSON.stringify(ord1));
+  await T.wait(150);
+  // 2026-12-04 独立审查：小屏敌军读数为燕尾旗、我军金框牌；所选之营负责的城段金框高亮
+  const lab = await page.evaluate(() => ({ compact: NM_siege.view.compact, segs: NM_siege.view.respSegs }));
+  check(`${V} R1204-4b 小屏战场读数敌我异形（compact），选中一营后高亮它负责的城段`, lab.compact === true && lab.segs.includes(2), JSON.stringify(lab));
+  await T.shot('siege-labels');
   await T.tap('#bt-all'); await T.wait(200);
   const nAll = await page.evaluate(() => { const v = NM_siege.view; return { sel: [v.selected, ...v.group].filter(Boolean).length, mine: NM_siege.sim.units.filter(u => u.side === v.o.me && u.state !== 'gone' && u.state !== 'rout').length }; });
   check(`${V} D4-2 “全选”选中全部我军`, nAll.sel === nAll.mine && nAll.sel > 1, JSON.stringify(nAll));

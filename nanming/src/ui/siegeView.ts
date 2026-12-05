@@ -3,7 +3,7 @@
  * 画面只读模拟状态（core/siege.ts），不改它。共用部分在 rtView.ts。 */
 import { SEGMENTS, GATE_SEG, WALL_Y, segX, segName, type SiegeSim, type SUnit } from '../core/siege';
 import { RtView, type ViewOpts, type Camera } from './rtView';
-import { preferUnit } from './battleTouch';
+import { preferUnit, respSeg } from './battleTouch';
 import { ink, tint, mkRnd, tree, hut, grass, eave, pagoda, tent, puff } from './ink';
 export type { ViewOpts } from './rtView';
 
@@ -16,6 +16,8 @@ export class SiegeView extends RtView {
   hoverSeg: number | null = null;
   /** 触屏选中一营时，各城段常亮提示可点（规格 D4-6） */
   hintSegs = false;
+  /** 本帧高亮的城段（所选我军负责之段；测试读） */
+  respSegs: number[] = [];
 
   constructor(parent: HTMLElement, sim: SiegeSim, o: ViewOpts) {
     super(parent, o);
@@ -175,6 +177,9 @@ export class SiegeView extends RtView {
     const sim = this.sim, att = this.o.me === 'att';
     const segW = 1000 / SEGMENTS;
     const Y = WALL_Y, Yi = WALL_Y - WALK;   // 外缘、内缘
+    // 所选我军各营负责的城段：金框常亮（2026-12-04 独立审查：小屏上看得出哪一营攻、守哪一段）
+    const resp = new Set([this.selected, ...this.group].map(id => sim.units.find(u => u.id === id && u.side === this.o.me)).filter(Boolean).map(u => respSeg(u!)).filter((x): x is number => x !== null));
+    this.respSegs = [...resp];
     for (let s = 0; s < SEGMENTS; s++) {
       const seg = sim.segs[s];
       const x0 = s * segW, x1 = x0 + segW;
@@ -248,6 +253,7 @@ export class SiegeView extends RtView {
       // 触屏：选中一营后，可下令的城段常亮（规格 D4-6）
       if (this.hintSegs && this.hoverSeg === null) this.polyW(g, [[x0 + 2, faceY, 0], [x1 - 2, faceY, 0], [x1 - 2, faceY, WALL_H + 12], [x0 + 2, faceY, WALL_H + 12]], 'rgba(255,214,120,0.05)', 'rgba(240,190,90,0.55)', 1.5);
       if (this.hoverSeg === s) this.polyW(g, [[x0 + 2, faceY, 0], [x1 - 2, faceY, 0], [x1 - 2, faceY, WALL_H + 12], [x0 + 2, faceY, WALL_H + 12]], 'rgba(255,214,120,0.12)', 'rgba(200,120,40,0.95)', 3);
+      if (resp.has(s)) this.polyW(g, [[x0 + 4, faceY, 0], [x1 - 4, faceY, 0], [x1 - 4, faceY, WALL_H + 14], [x0 + 4, faceY, WALL_H + 14]], 'rgba(255,214,120,0.22)', 'rgba(255,214,120,0.98)', 3);
     }
     // 马面与敌楼（攻城视角，墙段交界处凸出）
     if (att) for (let k = 1; k < SEGMENTS; k++) this.drawBastion(g, k * segW);
@@ -456,12 +462,29 @@ export class SiegeView extends RtView {
     for (const p of placed) if (p.w.z > 0) this.drawUnit(g, p.u);
     this.smoke(g);
     for (const p of placed) if (!far(p) && p.w.z === 0) this.drawUnit(g, p.u);
+    this.drawResp(g);
     this.drawShots(g, now);
     this.drawFloats(g, now);
     if (sim.weather === 'rain') this.rain(g, now);
     this.drawBox(g);
     this.frameAge(g);
     this.vignette(g, sim.resolve[this.o.me], !!sim.over, now);
+  }
+
+  /** 所选之营负责的城段：压在各营之上再描一道金框，墙身正中一枚段名签（“攻·城门”“守·左城”），不被营头读数遮住 */
+  drawResp(g: CanvasRenderingContext2D) {
+    const segW = 1000 / SEGMENTS, faceY = this.faceY();
+    for (const s of this.respSegs) {
+      const x0 = s * segW, x1 = x0 + segW;
+      this.polyW(g, [[x0 + 4, faceY, 0], [x1 - 4, faceY, 0], [x1 - 4, faceY, WALL_H + 14], [x0 + 4, faceY, WALL_H + 14]], 'rgba(255,214,120,0)', 'rgba(255,214,120,0.9)', 2);
+      const [lx, ly] = this.P((x0 + x1) / 2, faceY, WALL_H * 0.45);
+      const tag = `${this.o.me === 'att' ? '攻' : '守'}·${segName(s)}`;
+      g.font = `900 ${Math.max(12, this.labelMin)}px "Noto Serif SC", serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const w = g.measureText(tag).width + 12;
+      g.fillStyle = 'rgba(255,214,120,0.96)'; g.fillRect(lx - w / 2, ly - 9, w, 18);
+      g.strokeStyle = '#1c1510'; g.lineWidth = 1; g.strokeRect(lx - w / 2 + 0.5, ly - 8.5, w - 1, 17);
+      g.fillStyle = '#1c1510'; g.fillText(tag, lx, ly);
+    }
   }
 
   /** 从模拟里取这一步的伤亡、开火，变成飘字与弹道 */

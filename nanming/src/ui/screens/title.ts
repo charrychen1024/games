@@ -14,14 +14,21 @@ import { PICK, ic } from '../common';
 import { onUpdateReady, applyUpdate } from '../pwa';
 import { movedTo } from '../version';
 import { loadBar } from './loading';
+import { oldRun, keepOldRun } from '../flow/newGame';
+import { isolate } from '../layout/isolate';
 
 let offUpdate: (() => void) | null = null;
+/** 选势力页打开时背景（标题页等）设为 inert；关掉时还原（2026-12-04 独立审查问题 3） */
+let unPick: (() => void) | null = null;
+/** 前景层之外、仍须可交互的元素：弹窗（开新局的旧局卡）、提示、旋转遮罩 */
+export const KEEP_LIVE = ['#modal', '#toast', '#rotate', '#tooltip'];
 
 export const titleScreen = {
   showTitle(this: App) {
     const t = $('#title');
     t.classList.remove('gone');
     clear(t);
+    unPick?.(); unPick = null;
     $('#pick')?.remove(); $('#intro')?.remove();
     this.s = null;
     this.runId++; this.resolving = false;
@@ -91,7 +98,28 @@ export const titleScreen = {
     let chosen = '';
     const goLabel = h('span', { class: 'lbl' }, '开 局');
     const go = h('button', { class: 'pick-go', id: 'pick-go', disabled: true, onclick: () => { if (chosen) begin(chosen); } }, ic('next'), goLabel) as HTMLButtonElement;
-    const begin = (id: string) => { click(); el.remove(); $('#title').classList.add('gone'); this.start(createGame(id, Date.now() % 100000), true); };
+    const launch = (id: string) => { unPick?.(); unPick = null; el.remove(); $('#title').classList.add('gone'); this.start(createGame(id, Date.now() % 100000), true); };
+    // 已有正篇自动档：先问保留、覆盖还是取消（2026-12-04 独立审查问题 2）；没有旧档一步直达
+    const begin = (id: string) => {
+      click();
+      const old = oldRun(this.kv);
+      if (!old) { launch(id); return; }
+      const keep = old.free;
+      this.modal('save', '已有一局在进行', '开新局会换掉自动存档', [
+        h('div', { class: 'oldrun', id: 'oldrun' },
+          h('div', { class: 'or-seal', style: { background: old.color } }, old.short),
+          h('div', { class: 'or-t' }, h('b', { id: 'oldrun-name' }, old.faction), h('span', { id: 'oldrun-date' }, old.date)),
+          h('div', { class: 'or-n' }, h('b', null, String(old.months)), h('small', null, '月'))),
+        h('div', { class: 'save-note' + (keep ? ' ok' : ' warn') }, ic(keep ? 'save' : 'info'), keep ? `保留：旧局移入存档 ${keep}，新局用自动存档` : '三个存档栏已满：先在读档里腾出一栏，才能保留')],
+      [{ label: keep ? `保留旧局，新局另存` : '存档栏已满', icon: 'save', primary: !!keep, id: 'newgame-keep', disabled: !keep, onclick: () => {
+          if (!keep) return false;
+          if (!keepOldRun(this.kv, keep)) { this.saveFailed(`存档 ${keep}`); return false; }
+          this.afterSave(keep, `存档 ${keep}`, () => this.toast(`旧局已存入存档 ${keep}`, 'save'));
+          setTimeout(() => launch(id), 0);
+        } },
+        { label: '覆盖', icon: 'close', id: 'newgame-over', onclick: () => { setTimeout(() => launch(id), 0); } },
+        { label: '取消', icon: 'exit', id: 'newgame-cancel', onclick: () => {} }]);
+    };
     const cards = h('div', { class: 'pick-cards' });
     for (const info of PICK) {
       const f = st.factions[info.id];
@@ -116,8 +144,19 @@ export const titleScreen = {
     const el = h('div', { id: 'pick' },
       h('div', { class: 'pick-h' }, h('h1', null, '择 一 方'), h('small', null, '甲申年五月 · 北京失守的消息传到南京')),
       cards,
-      h('div', { class: 'pick-f' }, h('button', { class: 'pick-back', onclick: () => { el.remove(); this.map.view.highlight = null; this.showTitle(); } }, ic('exit'), '返回'), go));
-    $('#app').append(el);
+      h('div', { class: 'pick-f' }, h('button', { class: 'pick-back', id: 'pick-back', onclick: () => { el.remove(); this.map.view.highlight = null; this.showTitle(); requestAnimationFrame(() => ($('#btn-new') as HTMLElement | null)?.focus({ preventScroll: true })); } }, ic('exit'), '返回'), go));
+    const app = $('#app');
+    app.append(el);
+    // 背景标题页不可交互，焦点落在第一张卡；Tab 在本页内轮转（2026-12-04 独立审查问题 3）
+    unPick?.();
+    unPick = isolate([...app.children], [el, ...KEEP_LIVE.map(q => $(q)).filter(Boolean)] as Element[]);
+    el.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const f = [...el.querySelectorAll<HTMLElement>('button:not([disabled])')];
+      const i = f.indexOf(document.activeElement as HTMLElement);
+      if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0]?.focus(); }
+    });
+    requestAnimationFrame(() => (cards.firstElementChild as HTMLElement | null)?.focus({ preventScroll: true }));
     gsap.from('#pick .pick-h', { opacity: 0, y: -20, duration: 0.4 });
     gsap.from('#pick .pcard', { opacity: 0, y: 60, rotateX: -35, duration: 0.55, stagger: 0.08, ease: 'back.out(1.5)', delay: 0.1, clearProps: 'transform,opacity' });
     gsap.from('#pick .pick-f', { opacity: 0, y: 20, duration: 0.4, delay: 0.5 });

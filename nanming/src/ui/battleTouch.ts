@@ -4,6 +4,7 @@ import { h } from './dom';
 import { ic } from './common';
 import { cmdAttr } from './input/commands';
 import { LONG_MS } from './input/gesture';
+import { SEGMENTS, GATE_SEG, type SUnit } from '../core/siege';
 
 /** 触屏点按每营的半径下限（规格 D4-4）；手机放大到 24px（E4-2） */
 export const TOUCH_UNIT_R = 22;
@@ -61,4 +62,20 @@ export function battleTouchBar(o: TouchBarOpts): HTMLElement {
       B(cmdAttr('b.pause'), o.paused ? 'play' : 'hourglass', o.paused ? '继续' : '暂停', o.paused, () => o.run('b.pause'), 'bt-pause'),
       B(cmdAttr('b.speed', nextSpeed), 'next', `${o.paused && !o.slow ? 1 : speedLabel(o.speed)}×`, o.speed > 1 && !o.paused, () => o.run('b.speed', nextSpeed), 'bt-speed'),
     ] : []));
+}
+
+/** 一营负责的城段（纯函数，2026-12-04 独立审查）：攻方按所攻、所炮击、所压制之段（撞门为门段，登城、攀城按所在段），守方城头按所在位置；其余为 null */
+export function respSeg(u: Pick<SUnit, 'side' | 'order' | 'state' | 'seg' | 'x'>): number | null {
+  const o = u.order as { t: string; seg?: number };
+  if (o.t === 'ram' || u.state === 'ram') return GATE_SEG;
+  if (o.seg !== undefined) return o.seg;
+  if (u.seg !== undefined && (u.state === 'climb' || u.state === 'wall' || u.state === 'inside')) return u.seg;
+  if (u.side === 'def' && u.state === 'wall') return Math.max(0, Math.min(SEGMENTS - 1, Math.floor(u.x / (1000 / SEGMENTS))));
+  return null;
+}
+
+/** 营头读数的样子（纯函数）：小屏（compact）敌军为红底燕尾旗、左侧旗杆垂到本营，我军为深底金框牌；大屏照旧（深底、左侧色条） */
+export function labelLook(mine: boolean, compact: boolean): { shape: 'box' | 'flag'; fill: string; edge: string; frame: boolean; pole: boolean } {
+  if (!compact) return { shape: 'box', fill: mine ? 'rgba(20,12,6,0.86)' : 'rgba(70,14,8,0.86)', edge: mine ? '#e8c26a' : '#e0503f', frame: false, pole: false };
+  return mine ? { shape: 'box', fill: 'rgba(16,12,8,0.9)', edge: '#e8c26a', frame: true, pole: false } : { shape: 'flag', fill: 'rgba(158,30,20,0.94)', edge: '#ffcfb8', frame: false, pole: true };
 }

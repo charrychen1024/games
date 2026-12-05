@@ -2,6 +2,7 @@
  * 攻城（siegeView.ts）与野战、水战（fieldView.ts）都从这里派生。画面只读模拟状态，不改它。 */
 import { ink, tint, paper, mountains, mkRnd, puff, splatter, agedEdges, grass, rock, bush } from './ink';
 import { pixelRatio } from '../render/quality';
+import { labelLook } from './battleTouch';
 /** 一方的样貌：旗色、头盔式样、旗号 */
 export interface SideLook { color: string; helmet: 'ming' | 'qing' | 'shun' | 'xi' | 'plain'; flag: string; mark: string }
 /** 颜色加深（k<0）或提亮（k>0） */
@@ -26,6 +27,8 @@ export abstract class RtView {
   /** 触屏点按每营的半径下限（规格 D4-4：22px；手机 E4-2：24px）；读数字号下限（手机放大） */
   touchR = 22;
   labelMin = 10.5;
+  /** 小屏（手机）：敌军读数画成红底燕尾旗、我军画金框牌，一眼分清（2026-12-04 独立审查） */
+  compact = false;
   /** 当前点按半径（测试与说明用） */
   hitR() { return this.touchR; }
   /** 框选、编组带上的其余诸营 */
@@ -206,10 +209,24 @@ export abstract class RtView {
     }
     this.labelRects.push([cx, ly, tw, 18]);
     const mine = u.side === this.o.me;
-    g.fillStyle = mine ? 'rgba(20,12,6,0.86)' : 'rgba(70,14,8,0.86)';
-    g.fillRect(cx - tw / 2, ly - 9, tw, 16);
-    // 我军左侧金边、敌军红边，一眼分清
-    g.fillStyle = mine ? '#e8c26a' : '#e0503f'; g.fillRect(cx - tw / 2, ly - 9, 3, 16);
+    const lk = labelLook(mine, this.compact);
+    const x0 = cx - tw / 2, x1 = cx + tw / 2;
+    if (lk.pole) {
+      // 旗杆：从旗左端垂到本营头顶，挪高了的旗也认得出是哪一营的
+      g.strokeStyle = 'rgba(40,24,14,0.9)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(x0, ly - 10); g.lineTo(x0, Math.max(ly + 8, top + 4)); g.stroke();
+    }
+    g.fillStyle = lk.fill;
+    if (lk.shape === 'flag') {
+      // 燕尾旗：右端剪一道缺口
+      g.beginPath(); g.moveTo(x0, ly - 9); g.lineTo(x1 + 8, ly - 9); g.lineTo(x1 + 1, ly - 1); g.lineTo(x1 + 8, ly + 7); g.lineTo(x0, ly + 7); g.closePath(); g.fill();
+      g.strokeStyle = lk.edge; g.lineWidth = 1; g.stroke();
+    } else {
+      g.fillRect(x0, ly - 9, tw, 16);
+      if (lk.frame) { g.strokeStyle = lk.edge; g.lineWidth = 1.5; g.strokeRect(x0 + 0.75, ly - 8.25, tw - 1.5, 14.5); }
+      // 我军左侧金边、敌军红边，一眼分清
+      g.fillStyle = lk.edge; g.fillRect(x0, ly - 9, 3, 16);
+    }
     g.fillStyle = u.state === 'rout' ? '#ff9a8a' : '#f3e6c8'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(label, cx + 1, ly - 1);
     const mw = tw - 8, mf = Math.max(0, u.morale) / 100;
