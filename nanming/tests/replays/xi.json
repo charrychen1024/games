@@ -1,0 +1,11 @@
+{
+ "faction": "xi",
+ "status": "unreached",
+ "reason": "代玩百局最好一局（种子 60）城数峰值 26（开局 1 城），四川之外为清与明军所阻；百局无一统一，人工编排也做不到",
+ "best": {
+  "seed": 60,
+  "peakCities": 26,
+  "victoryCities": 139,
+  "startCities": 1
+ }
+}

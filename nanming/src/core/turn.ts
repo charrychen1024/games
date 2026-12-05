@@ -8,7 +8,7 @@ import { applyOrder, validateOrder, describeOrder, resolveMissions, orderBudget,
 import { proposalsFor, applyOffer, aiDiplomacyTalks, aiBreakAlliances, aiCommerceAndGifts } from './diplomacy';
 import { moveArmies, buildFieldBattle, buildSiegeBattle, applyBattle, updateSieges, blockadeEffects, tidyPeople, unrest } from './military';
 import { runEconomy, arriveConvoys } from './economy';
-import { aiOrders, aiFixSupply, aiPayArmies, aiDefections, aiRaiseArmies, aiAttrition, aiDiplomacy, aiSorties, aiMusters, aiOpportunism, aiConduct, aiEvacuate, aiDiscord, aiIntrigue, aiRegarrison } from './ai';
+import { aiOrders, aiFixSupply, aiPayArmies, aiDefections, aiRaiseArmies, aiAttrition, ruleAttrition, aiDiplomacy, aiSorties, aiMusters, aiOpportunism, aiConduct, aiEvacuate, aiDiscord, aiIntrigue, aiRegarrison } from './ai';
 import { dueEvents, fireEvent, choiceFor, applyChoice, type EventDef, type PendingChoice } from './events';
 import { EVENTS } from '../data/events';
 import { pruneLedger, treasuryOf, topOf, report, citiesOf, armiesOf, nodeName, factionName, commandsArmy } from './state';
@@ -78,6 +78,7 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
   aiSorties(s);
   aiMusters(s);
   aiAttrition(s);
+  ruleAttrition(s);
   aiFixSupply(s);
   aiPayArmies(s);
   for (const f of Object.keys(s.factions).sort()) if (f !== s.player) for (const o of aiOrders(s, f)) applyOrder(s, f, o);
