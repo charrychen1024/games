@@ -4,7 +4,7 @@ import { h, $ } from '../dom';
 import gsap from 'gsap';
 import { dateLabel, shortDate } from '../../core/calendar';
 import { POLITIES } from '../../data/factions';
-import { saveTo, loadFrom, serialize, SLOTS, type Slot } from '../../core/save';
+import { saveTo, loadFrom, serialize, SLOTS, removeManualSettled, type Slot } from '../../core/save';
 import { bundleSaves, importSaveText } from '../storage';
 import { versionLabel } from '../version';
 import type { App } from '../app';
@@ -25,7 +25,8 @@ export const savesDialog = {
       const f = loadFrom(this.kv, slot);
       rows.push(h('div', { class: 'slot' }, ic(slot === 'auto' ? 'auto' : 'save'), h('div', { class: 'nm' }, h('b', null, slot === 'auto' ? '自动存档' : slot === 'sample' ? '样稿续档' : `存档 ${slot}`), h('small', null, f ? `${f.label} · ${new Date(f.savedAt).toLocaleString('zh-CN')}` : '空')),
         !fromTitle && slot !== 'auto' && slot !== 'sample' && this.s ? h('button', { class: 'mini', 'data-save': slot, onclick: () => this.saveSlot(slot as Slot) }, ic('save'), '存入') : null,
-        f ? h('button', { class: 'mini', 'data-load': slot, onclick: () => { this.closeModal(); this.start(f.state, false); this.toast('已读取：' + f.label, 'load'); } }, ic('load'), '读取') : null));
+        f ? h('button', { class: 'mini', 'data-load': slot, onclick: () => { this.closeModal(); this.start(f.state, false); this.toast('已读取：' + f.label, 'load'); } }, ic('load'), '读取') : null,
+        f && slot !== 'auto' && slot !== 'sample' ? h('button', { class: 'mini', 'data-delete': slot, onclick: () => this.confirmDeleteSlot(slot as Slot, fromTitle) }, ic('close'), '删除') : null));
     }
     const file = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' }, onchange: async (e: Event) => {
       const fl = (e.target as HTMLInputElement).files?.[0]; if (!fl) return;
@@ -41,6 +42,27 @@ export const savesDialog = {
   },
 
   /* ================= 存读档 ================= */
+  confirmDeleteSlot(this: App, slot: Slot, fromTitle: boolean) {
+    const f = loadFrom(this.kv, slot);
+    if (!f || slot === 'auto' || slot === 'sample') return;
+    this.modal('close', `删除存档 ${slot}？`, `只清空存档 ${slot}，自动存档与其他存档不动`, [
+      h('div', { class: 'save-note warn' }, ic('info'), f.label),
+    ], [
+      { label: '取消', icon: 'exit', id: 'delete-slot-cancel', onclick: () => { this.openSaves(fromTitle); return false; } },
+      { label: '确认删除', icon: 'close', primary: true, id: 'delete-slot-ok', onclick: () => {
+        const button = $('#delete-slot-ok') as HTMLButtonElement | null;
+        if (button?.disabled) return false;
+        if (button) button.disabled = true;
+        void removeManualSettled(this.kv, slot).then(good => {
+          this.openSaves(fromTitle);
+          if (good) this.toast(`已清空存档 ${slot}`, 'save');
+          else this.toast(`删除存档 ${slot} 失败，原存档仍可读取`, 'close', 'alert');
+        });
+        return false;
+      } },
+    ]);
+  },
+
   saveLabel(this: App, s: GameState) { return `${s.factions[s.player].short} · ${dateLabel(POLITIES[s.factions[s.player].polity], s.turn)}`; },
 
   saveSlot(this: App, slot: Slot) {

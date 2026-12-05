@@ -79,25 +79,46 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
   const failed = new Set<string>();
   /** 只在 IndexedDB 里确实留住的值（localStorage 写满时）：排队中的写入失败时退回这里，没有就退回 localStorage 的旧值 */
   const durable = new Map<string, string>();
+  /** 每键操作序号：较早的异步结果不得覆盖较新的写入或删除 */
+  const latest = new Map<string, number>();
+  /** 最新操作是否依赖 IndexedDB 作为 durable 回退；local 成功或删除时不依赖 */
+  const needsDurable = new Map<string, boolean>();
+  let revision = 0;
   let chain: Promise<unknown> = Promise.resolve();
   const out: DualKV = {
     volatile: !!local.volatile && !idb,
     restored, lastError: null,
     get: k => shadow.get(k) ?? local.get(k),
     set: (k, v) => {
+      const rev = ++revision; latest.set(k, rev);
       const ok = local.set(k, v);
+      needsDurable.set(k, !ok);
       failed.delete(k);
       if (ok) { shadow.delete(k); durable.delete(k); } else if (idb) shadow.set(k, v);
-      if (idb) chain = chain.then(() => idb.set(k, v)).then(() => { if (!ok) durable.set(k, v); }, e => {
+      if (idb) chain = chain.then(() => idb.set(k, v)).then(() => { if (!ok && needsDurable.get(k)) durable.set(k, v); }, e => {
         out.lastError = e;
+        if (latest.get(k) !== rev) return;
         // 最新一笔只靠 IndexedDB 而没收成：退回确实留住的一份（排队中、同样失败的中间值不算）
         if (!ok && shadow.get(k) === v) { const d = durable.get(k); if (d != null) shadow.set(k, d); else shadow.delete(k); failed.add(k); }
       });
       return ok || !!idb;
     },
     remove: k => {
-      shadow.delete(k); durable.delete(k); local.remove(k);
-      if (idb) chain = chain.then(() => idb.remove(k)).catch(e => { out.lastError = e; });
+      const rev = ++revision; latest.set(k, rev);
+      needsDurable.set(k, false);
+      const previous = out.get(k);
+      shadow.delete(k); durable.delete(k); failed.delete(k); local.remove(k);
+      const localGone = local.get(k) == null;
+      if (!idb) { if (!localGone) failed.add(k); return; }
+      chain = chain.then(() => idb.remove(k)).then(() => {
+        if (latest.get(k) === rev && !localGone) failed.add(k);
+      }, e => {
+        out.lastError = e;
+        if (latest.get(k) !== rev) return;
+        failed.add(k);
+        // 数据库里的旧值仍在：本次会话也退回旧档，不能出现“已删除”的假象
+        if (previous != null) { shadow.set(k, previous); durable.set(k, previous); }
+      });
     },
     keys: () => [...new Set([...local.keys(), ...shadow.keys()])],
     flush: () => chain.then(() => {}),
@@ -115,7 +136,10 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
       const sa = stamp(k, a), sb = stamp(k, b);
       useRemote = sa != null && sb != null && sb > sa;
     }
-    if (useRemote && b != null) { if (!local.set(k, b)) shadow.set(k, b); restored.push(k); }
+    if (useRemote && b != null) {
+      if (!local.set(k, b)) { shadow.set(k, b); durable.set(k, b); }
+      restored.push(k);
+    }
     else if (a != null) chain = chain.then(() => idb.set(k, a)).catch(e => { out.lastError = e; });
   }
   await out.flush();

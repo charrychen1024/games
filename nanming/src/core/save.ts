@@ -68,6 +68,17 @@ export type Slot = typeof SLOTS[number];
 
 /** 写入失败返回 false；浏览器存储写入是原子的，失败时旧档原样保留 */
 export function saveTo(kv: KV, slot: Slot, state: GameState, label: string): boolean { return kv.set('slot:' + slot, pack(state, label)); }
+/** 只清空一个手动槽；自动档与样稿续档不提供删除入口，避免误伤正在进行的局面 */
+export function removeManual(kv: KV, slot: Slot): boolean {
+  if (slot === 'auto' || slot === 'sample') return false;
+  kv.remove('slot:' + slot);
+  return true;
+}
+/** 等单栏删除在两处落定；失败时由双写存储回退旧档，界面不得宣称删除成功 */
+export async function removeManualSettled(kv: KV & { settle?(key: string): Promise<boolean> }, slot: Slot): Promise<boolean> {
+  if (!removeManual(kv, slot)) return false;
+  return kv.settle ? kv.settle('slot:' + slot) : true;
+}
 export function loadFrom(kv: KV, slot: Slot): SaveFile | null {
   const t = kv.get('slot:' + slot);
   if (!t) return null;

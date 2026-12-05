@@ -2,10 +2,11 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { memoryKV, saveTo, loadFrom } from '../src/core/save';
+import { memoryKV, saveTo, loadFrom, removeManual } from '../src/core/save';
 import { createGame } from '../src/data/scenario1644';
 import { runMonthAuto } from '../src/core/turn';
-import { oldRun, keepOldRun } from '../src/ui/flow/newGame';
+import { oldRun, keepOldRun, keepOldRunSettled } from '../src/ui/flow/newGame';
+import { openDualKV, memoryAsyncKV } from '../src/ui/persist';
 import { isolate } from '../src/ui/layout/isolate';
 import { monthSummary, needsAction, orderHit, nextUp } from '../src/core/summary';
 import type { ReportEntry } from '../src/core/types';
@@ -66,8 +67,71 @@ describe('R1204-2 开新局不顶掉唯一的自动档', () => {
     expect(loadFrom(kv, 'auto')!.state.player).toBe('zheng');
   });
 
-  it('R1204-2 选势力的开局入口先查旧局', () => {
-    expect(read('src/ui/screens/title.ts')).toMatch(/oldRun\(/);
+  it('R1204-2 保留旧局必须等手动槽落定：两处都失败时返回 false，自动档与空槽不变', async () => {
+    const m = memoryKV();
+    saveTo(m, 'auto', zheng, '郑 · 旧局');
+    const raw = m.get('slot:auto');
+    let full = false, idbBad = false;
+    const local = { ...m, set: (k: string, v: string) => full ? false : m.set(k, v) };
+    const mem = memoryAsyncKV();
+    const idb = { ...mem, set: async (k: string, v: string) => { if (idbBad) throw new Error('quota'); await mem.set(k, v); } };
+    const kv = await openDualKV(local, idb);
+    full = true; idbBad = true;
+    expect(await keepOldRunSettled(kv, '1')).toBe(false);
+    expect(kv.get('slot:auto')).toBe(raw);
+    expect(loadFrom(kv, '1')).toBeNull();
+  });
+
+  it('R1204-2 保留旧局：local 成功、IndexedDB 失败也可继续，刷新后仍有手动旧局', async () => {
+    const local = memoryKV();
+    saveTo(local, 'auto', zheng, '郑 · 旧局');
+    const mem = memoryAsyncKV();
+    let idbBad = false;
+    const idb = { ...mem, set: async (k: string, v: string) => { if (idbBad) throw new Error('quota'); await mem.set(k, v); } };
+    const kv = await openDualKV(local, idb);
+    idbBad = true;
+    expect(await keepOldRunSettled(kv, '1')).toBe(true);
+    expect(loadFrom(local, '1')!.state.player).toBe('zheng');
+    expect(loadFrom(local, 'auto')!.state.player).toBe('zheng');
+  });
+
+  it('R1204-2 保留旧局：仅 IndexedDB 成功也可继续，刷新后从远端恢复手动旧局', async () => {
+    const m = memoryKV();
+    saveTo(m, 'auto', zheng, '郑 · 旧局');
+    const local = { ...m, set: () => false };
+    const mem = memoryAsyncKV();
+    const kv = await openDualKV(local, mem);
+    expect(await keepOldRunSettled(kv, '1')).toBe(true);
+    expect(loadFrom(kv, '1')!.state.player).toBe('zheng');
+    const reopened = await openDualKV(memoryKV(), mem);
+    expect(loadFrom(reopened, '1')!.state.player).toBe('zheng');
+    expect(loadFrom(reopened, 'auto')!.state.player).toBe('zheng');
+  });
+
+  it('R1204-2 槽满可删单个手动槽：不误删自动档、样稿或其他槽', () => {
+    const kv = memoryKV();
+    for (const k of ['auto', '1', '2', '3', 'sample'] as const) saveTo(kv, k, zheng, k);
+    const untouched = Object.fromEntries(['auto', '1', '3', 'sample'].map(k => [k, kv.get('slot:' + k)]));
+    expect(removeManual(kv, '2')).toBe(true);
+    expect(loadFrom(kv, '2')).toBeNull();
+    for (const [k, raw] of Object.entries(untouched)) expect(kv.get('slot:' + k)).toBe(raw);
+    expect(removeManual(kv, 'auto')).toBe(false);
+    expect(removeManual(kv, 'sample')).toBe(false);
+    expect(oldRun(kv)!.free).toBe('2');
+  });
+
+  it('R1204-2 读档窗有确认后单槽删除，槽满卡能进入同一读档窗腾槽', () => {
+    const s = read('src/ui/dialogs/saves.ts');
+    expect(s).toMatch(/data-delete/);
+    expect(s).toMatch(/removeManualSettled\(this\.kv, slot\)/);
+    expect(s).toMatch(/delete-slot-ok/);
+    expect(read('src/ui/screens/title.ts')).toMatch(/newgame-manage/);
+  });
+
+  it('R1204-2 选势力的开局入口先查旧局，并在保留路径等待手动槽落定', () => {
+    const t = read('src/ui/screens/title.ts');
+    expect(t).toMatch(/oldRun\(/);
+    expect(t).toMatch(/keepOldRunSettled\(this\.kv, keep\)/);
   });
 });
 
