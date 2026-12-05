@@ -1,7 +1,7 @@
 /* 命令注册表（规格 A2-3、验收 A-V6）：凡有快捷键的功能都在这里登记编号、名称、图标、快捷键与屏幕按钮。
  * 键盘与屏幕按钮都经由注册表：按键查表得到命令，再交给所在画面提供的处理器执行；处理器的 when 即“当前是否可用”。
  * 屏幕按钮带 data-cmd="<编号>"（同一命令多枚按钮时再带 data-arg），保证触屏上每个快捷键都有对应按钮。
- * 纯数据与纯函数，不碰 DOM。 */
+ * 纯数据与纯函数；仅统一入口读取全局旋转遮罩状态，遮住时不把任何按键交给地图或战场。 */
 
 export type Scope = 'map' | 'battle';
 
@@ -66,8 +66,12 @@ export interface Handler<E = KeyLike> {
 }
 export type Handlers<E = KeyLike> = Partial<Record<string, Handler<E>>>;
 
+/** 旋转遮罩（含平板可关闭提示）显示时，底层命令一律不可执行 */
+export const commandsBlocked = () => typeof document !== 'undefined' && !!document.documentElement.dataset.rotate;
+
 /** 按键交给第一个可用的命令执行；返回执行的命令编号（没有则 null） */
 export function dispatchKey<E extends KeyLike>(scope: Scope, e: E, handlers: Handlers<E>): string | null {
+  if (commandsBlocked()) return null;
   for (const { cmd, arg } of keyMatches(scope, e)) {
     const h = handlers[cmd.id];
     if (h && (h.when?.() ?? true)) { h.run(arg, e); return cmd.id; }

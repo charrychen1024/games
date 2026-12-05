@@ -15,9 +15,9 @@ export function layoutOf(w: number, h: number, coarse: boolean, portraitOk = fal
 /** 触屏平板竖着拿：提示横过来（鼠标设备的窄窗口不提示） */
 export const askRotate = (w: number, h: number, coarse: boolean) => coarse && h > w && Math.min(w, h) >= 600;
 
-/** 竖屏提示（纯函数）：手机竖拿为 lock（全屏、不能关，规格 E-V3）；触屏平板竖拿且未关过为 ask（可关）；其余不提示 */
+/** 竖屏提示（纯函数）：真实触屏手机竖拿为 lock（全屏、不能关，规格 E-V3）；触屏平板竖拿且未关过为 ask（可关）；鼠标窄窗口不提示 */
 export function rotateMode(w: number, h: number, coarse: boolean, portraitOk: boolean): '' | 'ask' | 'lock' {
-  if (Math.min(w, h) < 600 && h > w) return 'lock';
+  if (coarse && Math.min(w, h) < 600 && h > w) return 'lock';
   return askRotate(w, h, coarse) && !portraitOk ? 'ask' : '';
 }
 

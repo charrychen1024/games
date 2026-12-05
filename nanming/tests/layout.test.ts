@@ -93,11 +93,23 @@ describe('E-V3 手机竖屏', () => {
   it('E-V3 手机竖拿：全屏提示横过来，不能关；横过来即恢复', () => {
     expect(rotateMode(390, 844, true, false)).toBe('lock');
     expect(rotateMode(390, 844, true, true)).toBe('lock');     // 关不掉
-    expect(rotateMode(375, 667, false, false)).toBe('lock');   // 不看输入方式：手机尺寸的竖窗一律提示
     expect(rotateMode(844, 390, true, false)).toBe('');
     expect(rotateMode(768, 1024, true, false)).toBe('ask');    // 平板竖屏照旧可关
     expect(rotateMode(768, 1024, true, true)).toBe('');
     expect(rotateMode(1024, 768, true, false)).toBe('');
+  });
+});
+
+describe('第二轮独立审查问题 3：电脑窄窗口不锁旋转', () => {
+  it('520×900、pointer:fine 不出不可关闭遮罩，仍用可操作的 phone 窄窗口布局', () => {
+    expect(rotateMode(520, 900, false, false)).toBe('');
+    expect(layoutOf(520, 900, false)).toBe('phone');
+    expect(rotateMode(520, 900, false, true)).toBe('');
+  });
+  it('只有真实触屏手机竖拿才 lock；同尺寸鼠标窗口与横屏均不锁', () => {
+    expect(rotateMode(390, 844, true, false)).toBe('lock');
+    expect(rotateMode(390, 844, false, false)).toBe('');
+    expect(rotateMode(844, 390, true, false)).toBe('');
   });
 });
 

@@ -1,5 +1,5 @@
 /* 命令注册表（规格 A2-3、验收 A-V6） */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { COMMANDS, keyMatches, dispatchKey, cmdAttr, type Handlers } from '../src/ui/input/commands';
@@ -10,6 +10,7 @@ const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true })
 const src = walk(ui).filter(f => f.endsWith('.ts') && !f.endsWith('commands.ts')).map(f => fs.readFileSync(f, 'utf8')).join('\n');
 
 describe('A-V6 命令注册表', () => {
+  afterEach(() => vi.unstubAllGlobals());
   it('A-V6 每个命令都有名称、图标（图标库里有）与快捷键写法，编号不重复', () => {
     for (const c of COMMANDS) {
       expect(c.name.length, c.id).toBeGreaterThan(0);
@@ -58,6 +59,26 @@ describe('A-V6 命令注册表', () => {
     forced = false; ready = false;
     expect(dispatchKey('map', { key: '5' }, hs)).toBeNull();
     expect(log).toEqual(['dock3', 'choice4']);
+  });
+
+  it('第二轮审查问题 3：旋转遮罩经统一命令入口阻断地图与战场全部快捷键，恢复后照常', () => {
+    const log: string[] = [];
+    const hs: Handlers = {
+      report: { run: () => log.push('report') },
+      'b.pause': { run: () => log.push('pause') },
+      'b.all': { run: () => log.push('all') },
+      cancel: { run: () => log.push('cancel') },
+    };
+    vi.stubGlobal('document', { documentElement: { dataset: { rotate: 'lock' } } });
+    expect(dispatchKey('map', { key: 'r' }, hs)).toBeNull();
+    expect(dispatchKey('map', { key: 'Escape' }, hs)).toBeNull();
+    expect(dispatchKey('battle', { key: ' ' }, hs)).toBeNull();
+    expect(dispatchKey('battle', { key: 'a' }, hs)).toBeNull();
+    expect(log).toEqual([]);
+    document.documentElement.dataset.rotate = '';
+    expect(dispatchKey('map', { key: 'r' }, hs)).toBe('report');
+    expect(dispatchKey('battle', { key: ' ' }, hs)).toBe('b.pause');
+    expect(log).toEqual(['report', 'pause']);
   });
 
   it('A2-3 屏幕按钮标记', () => {
