@@ -31,19 +31,20 @@ describe('A-V6 命令注册表', () => {
     expect(keyMatches('map', { key: 'x' })).toEqual([]);
   });
 
-  it('A2-3 战场的全部快捷键都在注册表里：空格暂停、1/2/4 速度、5～9 唤回、Ctrl+5～9 编队、Tab、Esc、Enter、战机 1～9、Shift 排队', () => {
+  it('A2-3 战场的全部快捷键都在注册表里：空格暂停、1/2/4 速度、Tab、Esc、Enter、战机 1～9、Shift 排队（编队已按玩家意见去掉）', () => {
     const ids = (k: string, ctrl = false) => keyMatches('battle', { key: k, ctrlKey: ctrl }).map(m => m.cmd.id);
     expect(ids(' ')).toEqual(['b.done', 'b.pause']);
     expect(ids('1')).toEqual(['b.moment', 'b.speed']);
     expect(ids('3')).toEqual(['b.moment']);
-    expect(ids('5')).toEqual(['b.moment', 'b.grpGet']);
-    expect(ids('7', true)).toEqual(['b.moment', 'b.grpSet', 'b.grpGet']);
+    expect(ids('5')).toEqual(['b.moment']);
+    expect(ids('7', true)).toEqual(['b.moment']);
+    expect(COMMANDS.some(c => c.id === 'b.grpSet' || c.id === 'b.grpGet')).toBe(false);
     expect(ids('Tab')).toEqual(['b.focus', 'b.next']);
     expect(ids('Escape')).toEqual(['b.done', 'b.deselect']);
     expect(ids('Enter')).toEqual(['b.done', 'b.focus']);
     expect(COMMANDS.find(c => c.id === 'b.queue')?.keys).toMatch(/Shift/);
-    // ⌘ 与 Ctrl 同样
-    expect(keyMatches('battle', { key: '6', metaKey: true }).map(m => m.cmd.id)).toContain('b.grpSet');
+    // ⌘ 与 Ctrl 同样：数字键不再触发编队
+    expect(keyMatches('battle', { key: '6', metaKey: true }).map(m => m.cmd.id)).not.toContain('b.grpSet');
   });
 
   it('A2-3 同键多命令时取第一个当前可用的；都不可用则不执行', () => {

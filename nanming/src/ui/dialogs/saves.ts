@@ -97,7 +97,7 @@ export const savesDialog = {
       if (!good) { this.saveFailed(what); if ($('#modal .slot')) { this.closeModal(); this.openSaves(false); } return; }
       ok();
       // 这一栏原有进度被更早的局面顶掉（并发标签页等）：已留副本，告知玩家去哪找回
-      if (kv.regressed?.includes('slot:' + slot)) this.toast(`${what}覆盖了另一份更靠后的进度，旧局已留底，可在存档窗「上一份」找回`, 'info');
+      if (kv.regressed?.includes('slot:' + slot)) this.toast(`${what}比旧局早，旧局已留底（存档窗「上一份」）`, 'info');
       // 数据库长期写不进（配额、隐私设置）：只写成了浏览器存储一份，须告知并劝导出（2026-12-05 审查 A9）
       if (kv.lastError && !this.warnedIdb) { this.warnedIdb = true; this.toast('本机数据库这几次没写成，存档只留在浏览器存储里；清理浏览数据会丢，建议导出为文件留底', 'info', 'alert'); }
       if (!persistAsked && !kv.volatile) { persistAsked = true; void import('../persist').then(m => m.requestPersist(kv)).catch(() => {}); }

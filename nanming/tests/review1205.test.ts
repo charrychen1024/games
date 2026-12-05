@@ -471,11 +471,11 @@ import { starsOf, metrics } from '../tools/difficulty';
 describe('B2-3 星级按实测定标（2026-12-05 五家各 20 局代玩）', () => {
   // 实测指标（test-results/difficulty.json，种子 1–20，平衡修复后）
   const measured: Record<string, { survive2y: number; capital2y: number; medianFallYear: number; hold30: number; unifyRate: number; stars: number }> = {
-    hongguang: { survive2y: 100, capital2y: 75, medianFallYear: 1662, hold30: 15, unifyRate: 0, stars: 3 },
-    qing: { survive2y: 100, capital2y: 100, medianFallYear: 1662, hold30: 85, unifyRate: 0, stars: 1 },
+    hongguang: { survive2y: 100, capital2y: 60, medianFallYear: 1659.5, hold30: 0, unifyRate: 0, stars: 4 },
+    qing: { survive2y: 100, capital2y: 100, medianFallYear: 1662, hold30: 85, unifyRate: 25, stars: 1 },
     shun: { survive2y: 95, capital2y: 40, medianFallYear: 1656.5, hold30: 0, unifyRate: 0, stars: 5 },
     xi: { survive2y: 100, capital2y: 95, medianFallYear: 1661, hold30: 0, unifyRate: 0, stars: 3 },
-    zheng: { survive2y: 100, capital2y: 100, medianFallYear: 1656, hold30: 0, unifyRate: 0, stars: 4 },
+    zheng: { survive2y: 100, capital2y: 100, medianFallYear: 1657, hold30: 0, unifyRate: 0, stars: 4 },
   };
   it.each(Object.keys(measured))('%s：择一方页上的星级等于实测档位', f => {
     const m = measured[f];
@@ -487,5 +487,34 @@ describe('B2-3 星级按实测定标（2026-12-05 五家各 20 局代玩）', ()
   });
   it('metrics 仍是纯函数：空样本不抛', () => {
     expect(() => metrics([])).not.toThrow();
+  });
+});
+
+/* ---- 玩家实测（2026-12-05 晚）：每月弹「覆盖进度」提示 ---- */
+import { serialize } from '../src/core/save';
+
+describe('玩家实测：进度倒退提示只反映本次写入', () => {
+  it('倒退一次之后，之后逐月正常存档不再报倒退', async () => {
+    const local = memoryKV();
+    const kv = await openDualKV(local, null);
+    const g = createGame('hongguang', 1);
+    const save = (turn: number) => serialize({ ...g, turn }, '测试');
+    kv.set('slot:auto', save(50));
+    kv.set('slot:auto', save(3));            // 开新局盖掉长局：这一次确实倒退
+    expect(kv.regressed).toContain('slot:auto');
+    kv.set('slot:auto', save(4));            // 之后逐月推进
+    expect(kv.regressed).not.toContain('slot:auto');
+    kv.set('slot:auto', save(5));
+    expect(kv.regressed).not.toContain('slot:auto');
+  });
+});
+
+/* ---- 玩家实测（2026-12-05 晚）：开始按钮置灰、真机声音 ---- */
+import { LOAD_MAX_MS } from '../src/ui/screens/loading';
+
+describe('玩家实测：资源没到齐先置灰「开始」（放行时机在 e2e 里实测）', () => {
+  it('超时上限存在且不超过 20 秒', () => {
+    expect(LOAD_MAX_MS).toBeGreaterThan(3000);
+    expect(LOAD_MAX_MS).toBeLessThanOrEqual(20000);
   });
 });

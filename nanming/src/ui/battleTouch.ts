@@ -1,9 +1,9 @@
 /* 战场触屏操作条（规格 D4-3）：只在 data-input=touch 时显示，随战斗分包按需加载。
- * 全选；编队一、二、三（长按存入当前所选，点按调出，替代 Ctrl+数字）；排队（替代 Shift）；下一营；取消选择（替代右键）；暂停与速度。 */
+ * 全选；排队（替代 Shift）；下一营；取消选择（替代右键）；暂停与速度。
+ * 2026-12-05 玩家实测：编队一、二、三太繁琐，已去掉；多营下令用框选或全选。 */
 import { h } from './dom';
 import { ic } from './common';
 import { cmdAttr } from './input/commands';
-import { LONG_MS } from './input/gesture';
 import { SEGMENTS, GATE_SEG, type SUnit } from '../core/siege';
 
 /** 触屏点按每营的半径下限（规格 D4-4）；手机放大到 24px（E4-2） */
@@ -20,31 +20,17 @@ export function preferUnit(hits: { id: string; side: string; d: number }[], side
   return by(hits.filter(x => x.side === side)) ?? by(hits);
 }
 
-/** 触屏编队三枚：名一、二、三，对应键盘的 5、6、7（1、2、4 已是速度键） */
-export const TOUCH_GROUPS: [string, string][] = [['5', '一'], ['6', '二'], ['7', '三']];
-
 export interface TouchBarOpts {
   run: (id: string, arg?: string) => void;
   queue: boolean;
   paused: boolean;
   speed: number;
-  groups: Record<string, string[]>;
   /** 当前是否在交战（布阵时只有全选、取消可用） */
   fight: boolean;
   /** 能否排队下令（只有野战、水战有命令队列；攻守城不显示此钮） */
   queueable: boolean;
   /** 手机：多一档慢速 */
   slow?: boolean;
-}
-
-/** 长按存入、点按调出：按住满 LONG_MS 即存入，之后的 click 吞掉 */
-function holdBtn(attrs: Record<string, string>, label: string, on: boolean, onTap: () => void, onHold: () => void): HTMLElement {
-  let timer = 0, held = false;
-  const b = h('button', { class: 'bt-b grp' + (on ? ' on' : ''), type: 'button', ...attrs,
-    onpointerdown: () => { held = false; clearTimeout(timer); timer = window.setTimeout(() => { held = true; onHold(); }, LONG_MS); },
-    onpointerup: () => clearTimeout(timer), onpointercancel: () => clearTimeout(timer), onpointerleave: () => clearTimeout(timer),
-    onclick: () => { if (held) { held = false; return; } onTap(); } }, ic('army'), h('b', null, label));
-  return b;
 }
 
 export function battleTouchBar(o: TouchBarOpts): HTMLElement {
@@ -54,7 +40,6 @@ export function battleTouchBar(o: TouchBarOpts): HTMLElement {
   const nextSpeed = String(sp[(cur + 1) % sp.length]);
   return h('div', { class: 'btouch', id: 'btouch' },
     B(cmdAttr('b.all'), 'army', '全选', false, () => o.run('b.all'), 'bt-all'),
-    ...TOUCH_GROUPS.map(([k, n]) => holdBtn({ ...cmdAttr('b.grpGet', k), 'data-hold': cmdAttr('b.grpSet', k)['data-cmd'], id: 'bt-grp-' + (TOUCH_GROUPS.findIndex(g => g[0] === k) + 1), 'aria-label': `编队${n}：点按调出，长按存入` }, n, !!o.groups[k]?.length, () => o.run('b.grpGet', k), () => o.run('b.grpSet', k))),
     o.queueable ? B(cmdAttr('b.queue'), 'calendar', '排队', o.queue, () => o.run('b.queue'), 'bt-queue') : null,
     B(cmdAttr('b.next'), 'target', '下一营', false, () => o.run('b.next', 'Tab'), 'bt-next'),
     B(cmdAttr('b.deselect'), 'close', '取消', false, () => o.run('b.deselect'), 'bt-deselect'),

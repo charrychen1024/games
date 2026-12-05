@@ -720,9 +720,25 @@ export const battleSfx = {
   ladders() { const f = fx(); if (!f) return; for (let k = 0; k < 4; k++) wood(f.t + 0.2 + k * 0.18, 0.12, sfxBus, 0.4); },
 };
 
-// 首次用户操作时解锁
+/* 首次用户操作时解锁。
+ * iOS／iPadOS 真机（2026-12-05 玩家实测：真平板没声，电脑上的移动端模拟有声）：
+ * Safari 把 WebAudio 归到「铃声通道」，侧边静音键或控制中心静音会整条掐掉；
+ * 在同一次手势里播一段无声的 <audio>，把本页的音频会话切到「媒体播放通道」，WebAudio 随之不受静音键影响。
+ * 另补 touchend／click：个别内核只把这两者当用户激活。 */
+let silent: HTMLAudioElement | null = null;
+/** 极短无声 WAV（44 字节头 + 少量零采样），只为切换音频会话，不占体积、不联网 */
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+function mediaUnlock() {
+  if (silent) { if (silent.paused) void silent.play().catch(() => {}); return; }
+  try {
+    silent = new Audio(SILENT_WAV);
+    silent.volume = 0; silent.setAttribute('playsinline', ''); silent.preload = 'auto';
+    void silent.play().catch(() => { /* 内核不许就算了，WebAudio 仍按原路走 */ });
+  } catch { /* 无 Audio 构造器 */ }
+}
 if (typeof window !== 'undefined') {
-  const go = () => { unlockAudio(); };
-  window.addEventListener('pointerdown', go, { capture: true });
-  window.addEventListener('keydown', go, { capture: true });
+  const go = () => { mediaUnlock(); unlockAudio(); };
+  for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, go, { capture: true });
+  // 切后台再回来：iOS 会把音频上下文挂起，回来时在手势之外先试一次恢复
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx?.state === 'suspended') void ctx.resume().catch(() => {}); });
 }

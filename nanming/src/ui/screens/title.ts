@@ -21,7 +21,7 @@ import type { App } from '../app';
 import { PICK, ic } from '../common';
 import { onUpdateReady, applyUpdate } from '../pwa';
 import { movedTo } from '../version';
-import { loadBar } from './loading';
+import { loadBar, assetsReady } from './loading';
 import { oldRun, keepOldRunSettled } from '../flow/newGame';
 import { isolate } from '../layout/isolate';
 
@@ -62,12 +62,13 @@ export const titleScreen = {
     const moved = movedTo();
     const embers = h('div', { class: 'embers' });
     for (let k = 0; k < 28; k++) embers.append(h('i', { style: { left: (Math.random() * 100) + '%', animationDelay: (Math.random() * 8) + 's', animationDuration: (6 + Math.random() * 6) + 's', transform: `scale(${0.5 + Math.random()})` } }));
+    const ready = assetsReady(this.map);   // 已加载过（如从对局返回标题）就直接可点，不闪灰
     const round = (id: string, icon: string, tip: string, onclick: () => void) => h('button', { class: 'tbtn', id, 'data-tip': tip, 'aria-label': tip, onclick: () => { click(); onclick(); } }, ic(icon));
     t.append(embers, h('div', { class: 'title-in' },
       h('div', { class: 'logo' }, h('div', { class: 't' }, h('span', { class: 'ch' }, '南'), h('span', { class: 'ch red' }, '明')), h('div', { class: 'seal' }, '甲申以后'), h('div', { class: 'years' }, '一六四四 — 一六六二')),
       h('div', { class: 'title-actions' },
-        h('button', { class: 'big-start', id: 'btn-new', onclick: () => { click(); this.showPick(); } }, h('span', { class: 'glow' }), h('b', null, '开 始')),
-        auto ? h('button', { class: 'cont', id: 'btn-continue', onclick: () => { click(); this.start(auto.state, false); } }, ic('play'), h('div', null, h('b', null, '继续'), h('small', null, auto.label))) : null,
+        h('button', { class: 'big-start', id: 'btn-new', disabled: !ready, ...(ready ? {} : { 'aria-busy': 'true' }), onclick: () => { click(); this.showPick(); } }, h('span', { class: 'glow' }), h('b', null, '开 始')),
+        auto ? h('button', { class: 'cont', id: 'btn-continue', disabled: !ready, ...(ready ? {} : { 'aria-busy': 'true' }), onclick: () => { click(); this.start(auto.state, false); } }, ic('play'), h('div', null, h('b', null, '继续'), h('small', null, auto.label))) : null,
         sample && dev ? h('button', { class: 'linkish', id: 'btn-continue-sample', onclick: () => { click(); this.start(sample.state, false); } }, `继续样稿 · ${sample.label}`) : null,
         h('div', { class: 'title-icons' },
           round('btn-load', 'load', '读档', () => this.openSaves(true)),
@@ -75,7 +76,13 @@ export const titleScreen = {
           round('btn-import', 'transfer', '导入存档', () => this.pickImport()),
           round('btn-settings-t', 'admin', '设置', () => this.openSettings()),
           round('btn-sound-t', isMuted() ? 'mute' : 'sound', '声音', () => { setMuted(!isMuted()); this.showTitle(); })),
-        loadBar(this.map)),
+        // 资源没到齐先置灰（2026-12-05 玩家意见）；到齐或超时后放行
+        loadBar(this.map, () => {
+          for (const id of ['btn-new', 'btn-continue', 'btn-continue-sample']) {
+            const b = document.getElementById(id) as HTMLButtonElement | null;
+            if (b) { b.disabled = false; b.removeAttribute('aria-busy'); }
+          }
+        })),
       moved ? h('div', { class: 'moved hud', id: 'moved' }, ic('map'), h('div', { class: 'err-t' }, h('b', null, '本站已迁往新网址'), h('a', { href: moved, id: 'moved-link', target: '_blank', rel: 'noopener' }, moved)),
         h('button', { class: 'mini', id: 'moved-export', onclick: () => { click(); this.exportAllSaves(); } }, ic('transfer'), '一键导出存档'),
         h('small', null, '到新站标题页点“导入存档”即可接着玩')) : null,

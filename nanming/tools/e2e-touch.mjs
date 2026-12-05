@@ -1,7 +1,7 @@
 /* 南明 · 触屏端到端测试：node tools/e2e-touch.mjs（先 npm run build）
  * 规格 D-V1：hasTouch 的浏览器上下文里，只用点按与手势走完一局的主要流程
  *   开始 → 选势力 → 开局过场 → 点南京 → 募兵 → 选军队出征（预览后确认）→ 结束本月 → 看完战报
- *   → 手动打一场攻城战（选中、下令、全选、编队、暂停）→ 存档 → 读档；
+ *   → 手动打一场攻城战（选中、下令、全选、暂停）→ 存档 → 读档；
  * 规格 D-V2：每个画面自动检查布局——面板、政令台、军队栏、顶栏两两不相交，页面没有横向滚动，可点元素 ≥ 44×44px，文字 ≥ 12px。
  * 另验 A2、A3 的基础项（输入方式切换、长按说明、两段确认、捏合缩放、档位）与 D2-3、D2-5、D2-7、D3-3、D4。
  * 规格 E-V1：四种手机横屏视口（667×375、844×390、932×430、800×360）走同一条流程（手机界面：抽屉、“报”“军”钮、命令角标、全屏表单）；
@@ -386,7 +386,7 @@ async function flow(w, hgt) {
   if (await T.visible('#att-assault')) { await checkLayout(T, `${V} 攻城方略`); await T.tap('#att-assault'); await T.wait(300); }
   const inFight = await page.evaluate(() => !!window.NM_siege && !window.NM_siege.sim.over);
   check(`${V} 攻城战开打`, inFight);
-  check(`${V} D4-3 触屏操作条出现`, await T.visible('#btouch') && await T.visible('#bt-all') && await T.visible('#bt-grp-1') && await T.visible('#bt-deselect') && await T.visible('#bt-pause'));
+  check(`${V} D4-3 触屏操作条出现`, await T.visible('#btouch') && await T.visible('#bt-all') && await T.visible('#bt-deselect') && await T.visible('#bt-pause'));
   check(`${V} D3-1 劝降的成算直接写在按钮上`, /成算 \d+%/.test(await T.text('#siege-persuade')), await T.text('#siege-persuade'));
   // 先暂停再操作，免得营伍跑动
   await T.tap('#bt-pause'); await T.wait(300);
@@ -403,16 +403,12 @@ async function flow(w, hgt) {
   await T.tap('#bt-all'); await T.wait(200);
   const nAll = await page.evaluate(() => { const v = NM_siege.view; return { sel: [v.selected, ...v.group].filter(Boolean).length, mine: NM_siege.sim.units.filter(u => u.side === v.o.me && u.state !== 'gone' && u.state !== 'rout').length }; });
   check(`${V} D4-2 “全选”选中全部我军`, nAll.sel === nAll.mine && nAll.sel > 1, JSON.stringify(nAll));
-  // 编队一：长按存入，取消选择，点按调出
-  const g = await T.center('#bt-grp-1');
-  if (T.cdp) await T.longPress(g[0], g[1], 700);
-  else await page.locator('#bt-grp-1').dispatchEvent('pointerdown').then(() => T.wait(700)).then(() => page.locator('#bt-grp-1').dispatchEvent('pointerup'));
-  await T.wait(200);
-  check(`${V} D4-3 长按“编队一”存入当前所选`, await page.locator('#bt-grp-1.on').count() === 1);
+  // 编队已按玩家意见去掉（2026-12-05）：操作条不再有编队钮，多营下令用全选或框选
+  check(`${V} D4-3 操作条没有编队钮（多营用全选／框选）`, await page.locator('[id^="bt-grp-"]').count() === 0);
   await T.tap('#bt-deselect'); await T.wait(200);
   check(`${V} D4-3 “取消”清空所选（替代右键）`, await page.evaluate(() => !NM_siege.view.selected && !NM_siege.view.group.length));
-  await T.tap('#bt-grp-1'); await T.wait(200);
-  check(`${V} D4-3 点按“编队一”调出`, await page.evaluate(n => [NM_siege.view.selected, ...NM_siege.view.group].filter(Boolean).length === n, nAll.sel));
+  await T.tap('#bt-all'); await T.wait(200);
+  check(`${V} D4-3 “全选”可再次选中全部`, await page.evaluate(n => [NM_siege.view.selected, ...NM_siege.view.group].filter(Boolean).length === n, nAll.sel));
   check(`${V} D4-3 攻守城没有命令队列，不显示“排队”`, !(await T.visible('#bt-queue')));
   await T.shot('siege');
   await checkLayout(T, `${V} 攻城战`, {});
@@ -666,14 +662,10 @@ async function phoneFlow(w, hgt) {
   await T.tap('#bt-all'); await T.wait(200);
   const nAll = await page.evaluate(() => { const v = NM_siege.view; return { sel: [v.selected, ...v.group].filter(Boolean).length, mine: NM_siege.sim.units.filter(u => u.side === v.o.me && u.state !== 'gone' && u.state !== 'rout').length }; });
   check(`${V} D4-2 “全选”选中全部我军`, nAll.sel === nAll.mine && nAll.sel > 1, JSON.stringify(nAll));
-  const g = await T.center('#bt-grp-1');
-  if (T.cdp) await T.longPress(g[0], g[1], 700);
-  else await page.locator('#bt-grp-1').dispatchEvent('pointerdown').then(() => T.wait(700)).then(() => page.locator('#bt-grp-1').dispatchEvent('pointerup'));
-  await T.wait(200);
-  check(`${V} D4-3 长按“编队一”存入当前所选`, await page.locator('#bt-grp-1.on').count() === 1);
+  check(`${V} D4-3 操作条没有编队钮（多营用全选／框选）`, await page.locator('[id^="bt-grp-"]').count() === 0);
   await T.tap('#bt-deselect'); await T.wait(200);
-  await T.tap('#bt-grp-1'); await T.wait(200);
-  check(`${V} D4-3 点按“编队一”调出`, await page.evaluate(n => [NM_siege.view.selected, ...NM_siege.view.group].filter(Boolean).length === n, nAll.sel));
+  await T.tap('#bt-all'); await T.wait(200);
+  check(`${V} D4-3 “全选”可再次选中全部`, await page.evaluate(n => [NM_siege.view.selected, ...NM_siege.view.group].filter(Boolean).length === n, nAll.sel));
   await T.shot('siege');
   await checkLayout(T, `${V} 攻城战`);
   await T.tap('#bt-pause'); await T.wait(500);

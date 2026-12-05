@@ -96,8 +96,10 @@ describe('D4 战场触屏', () => {
     expect(preferUnit(hits.filter(h => h.side === 'att'), 'def')).toBe('foe1');
     expect(preferUnit([], 'def')).toBeUndefined();
   });
-  it('D4-3 触屏操作条：全选、编队 1～3、排队、取消选择、暂停与速度都有 data-cmd 按钮', () => {
+  it('D4-3 触屏操作条：全选、排队、取消选择、暂停与速度都有 data-cmd 按钮；编队已去掉（2026-12-05 玩家意见）', () => {
     const src = fs.readFileSync(path.join(__dirname, '../src/ui/battleTouch.ts'), 'utf8');
-    for (const id of ['b.all', 'b.grpGet', 'b.queue', 'b.deselect', 'b.pause', 'b.speed']) expect(src).toContain(`'${id}'`);
+    for (const id of ['b.all', 'b.queue', 'b.deselect', 'b.pause', 'b.speed']) expect(src).toContain(`'${id}'`);
+    expect(src).not.toContain('b.grpGet');
+    expect(src).not.toContain('bt-grp-');
   });
 });

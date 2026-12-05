@@ -1177,6 +1177,18 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.screenshot({ path: `${OUT}/e2e-fail.png` }).catch(() => {});
 }
 try { await newGameCheck(); } catch (e) { fail++; console.log('  ✗ 开新局保留旧局检查异常：' + e.message); }
+/* 玩家实测（2026-12-05）：资源没加载完，「开始」应置灰；到齐后可点 */
+try {
+  const lctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const lp = await lctx.newPage();
+  await lp.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
+  await lp.waitForSelector('#btn-new', { timeout: 20000 });
+  const early = await lp.evaluate(() => ({ disabled: document.querySelector('#btn-new').disabled, relief: !!window.NM?.map?.reliefReady }));
+  check('玩家实测 资源未到齐时「开始」置灰', early.disabled && !early.relief, JSON.stringify(early));
+  await lp.waitForFunction(() => !document.querySelector('#btn-new').disabled, null, { timeout: 25000 });
+  check('玩家实测 加载完成后「开始」可点', await lp.evaluate(() => !document.querySelector('#btn-new').disabled && !!window.NM?.map?.reliefReady));
+  await lctx.close();
+} catch (e) { fail++; console.log('  ✗ 开始按钮置灰检查异常：' + e.message); }
 /* D4（2026-12-05 审查）：画布取不到上下文时，不能留一张永远转的「载入中」 */
 try {
   const bctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

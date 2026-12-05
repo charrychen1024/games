@@ -116,6 +116,9 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
     set: (k, v) => {
       const rev = ++revision; latest.set(k, rev);
       const old = out.get(k);
+      // 只反映「本次写入」是否倒退（2026-12-05 玩家实测：旧写法会话累积，一旦倒退过一次，
+      // 此后每月自动存档都弹一次「覆盖进度」提示，极打扰）
+      out.regressed = out.regressed.filter(x => x !== k);
       if (old != null && old !== v) backup(k, old, v);
       const ok = local.set(k, v);
       needsDurable.set(k, !ok);

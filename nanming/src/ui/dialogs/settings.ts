@@ -1,7 +1,7 @@
 /* 设置面板与“关于”（规格 C6-1、C6-3、C6-4）：按需加载，不进首屏 JS。
  * 设置：画质、字号、战斗默认方式（prefs.ts），演出（motion.ts），声音与三条音量（audio.ts）。 */
 import { h, clear } from '../dom';
-import { click, isMuted, setMuted, getVolumes, setVolume } from '../audio';
+import { click, isMuted, setMuted, getVolumes, setVolume, unlockAudio } from '../audio';
 import { isReduced, setReducedMotion, reducedSystem } from '../motion';
 import { loadPrefs, setPref, type Prefs } from '../prefs';
 import { errorLog, errorText, copyText, ERR_KEY } from '../errors';
@@ -31,7 +31,7 @@ export function openSettings(app: App) {
     seg('font', 'report', '字号', [['normal', '标准'], ['large', '大']], p.font, v => setPref('font', v)),
     seg('battle', 'battle', '战斗', [['ask', '每次询问'], ['auto', '委任部将']], p.battle, v => { setPref('battle', v); app.autoBattle = v === 'auto'; }, '委任：部将代打，直接出结果'),
     seg('motion', 'play', '演出', [['full', '完整'], ['reduced', '简化']], isReduced() ? 'reduced' : 'full', v => setReducedMotion(v === 'reduced'), reducedSystem ? '系统已设“减少动态效果”' : '简化：不震屏、不飞镜'),
-    seg('sound', isMuted() ? 'mute' : 'sound', '声音', [['on', '开'], ['off', '关']], isMuted() ? 'off' : 'on', v => setMuted(v === 'off')),
+    seg('sound', isMuted() ? 'mute' : 'sound', '声音', [['on', '开'], ['off', '关']], isMuted() ? 'off' : 'on', v => { setMuted(v === 'off'); if (v !== 'off') unlockAudio(); }),
     vols)],
   [{ label: '关于', icon: 'info', id: 'btn-info', onclick: () => { openInfo(app); return false; } }, { label: '关闭', icon: 'close', primary: true, id: 'settings-ok', onclick: () => {} }]);
 }

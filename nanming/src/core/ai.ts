@@ -778,10 +778,13 @@ export function planFor(s: GameState, f: string, _opt: { proxy: true } = { proxy
     if (x.defunct || x.id === 'qing' || x.id === 'helan' || x.id === 'local' || x.overlord || topOf(s, x.id) === 'qing' || stance(s, 'qing', x.id) !== 'neutral') continue;
     if (citiesOf(s, x.id).some(c => neighbors(c.id).some(nb => topOf(s, s.cities[nb.to]?.controller ?? '') === 'qing'))) take({ id: id(), kind: 'war', target: x.id });
   }
-  // 收官（已得天下八成）：一统须尽有诸地，向据有残城而未交战之家宣战；残城只能渡海而至、又无水师，就在港口编练水师
+  // 收官（已得天下六成，与 aiOrders 的 late 同档）：一统须尽有诸地，向据有残城而未交战之家宣战；
+  // 残城只能渡海而至、又无水师，就在港口编练水师。
+  // 2026-12-05 审查：原门槛八成太高——清最好的一局停在 100/139（72%），余城属尚未交战的明方藩镇，
+  // 代玩永不宣战，于是永远差最后四十城。三百余局代玩无一统一，根子在此。
   const vic = Object.values(s.cities).filter(c => VICTORY_AREAS.includes(NODE[c.id].area));
   const rest = vic.filter(c => topOf(s, c.controller) !== topOf(s, f));
-  if (rest.length <= vic.length * 0.2) {
+  if (rest.length <= vic.length * 0.5) {
     for (const x of [...new Set(rest.map(c => topOf(s, c.controller)))].sort())
       if (s.factions[x] && !s.factions[x].defunct && x !== 'helan' && !hostile(s, f, x)) {
         if (stance(t, f, x) === 'alliance') take({ id: id(), kind: 'breakAlly', target: x });
@@ -789,10 +792,11 @@ export function planFor(s: GameState, f: string, _opt: { proxy: true } = { proxy
       }
     const land = distancesFrom(fac.capital, false).dist;
     if (rest.some(c => land[c.id] === undefined) && !armiesOf(t, f).some(canSea)) {
-      const port = citiesOf(t, f).filter(c => NODE[c.id].kind === 'port' && !t.sieges[c.id] && c.garrison >= 7000).sort((a, b) => b.garrison - a.garrison)[0];
+      // 港口驻军门槛 7000 太高（2026-12-05 审查）：收官时各港只余三千上下，水师永远编不出，琼州孤悬海外取不到
+      const port = citiesOf(t, f).filter(c => NODE[c.id].kind === 'port' && !t.sieges[c.id] && c.garrison >= 4000).sort((a, b) => b.garrison - a.garrison)[0];
       const busy = new Set(Object.values(t.armies).map(a => a.commander));
       const cmd = Object.values(t.chars).filter(c => c.faction === f && c.status === 'active' && !busy.has(c.id) && c.id !== fac.leader && !c.royal && !t.missions.some(m => (m.order as { char?: string }).char === c.id)).sort((x, y) => y.ab.tong - x.ab.tong)[0];
-      if (port && cmd) take({ id: id(), kind: 'raise', node: port.id, char: cmd.id, troops: Math.min(20000, port.garrison - 2000), navy: true });
+      if (port && cmd) take({ id: id(), kind: 'raise', node: port.id, char: cmd.id, troops: Math.min(20000, port.garrison - 1000), navy: true });
     }
   }
   // 弃守：每月至多一城
