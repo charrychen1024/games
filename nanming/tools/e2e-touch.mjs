@@ -628,6 +628,8 @@ async function phoneFlow(w, hgt) {
   }
 
   // 手动攻城战：由测试布置一场攻城（攻方），其余全用点按（E4）
+  // 真实月结在开战前先收起城池抽屉（flow/turn.ts）；直接布置战斗时照做，免得旋转检查留下的南京抽屉叠在战场后
+  await page.evaluate(() => NM.closePanel()); await T.wait(200);
   const battle = page.evaluate(() => NM_testBattle('siege', 'att'));
   await page.waitForSelector('#battle .shud', { timeout: 10000 }).catch(() => {});
   await T.wait(500);

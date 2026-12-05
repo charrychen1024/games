@@ -75,10 +75,10 @@ async function nextMonth(manualBattle = false, probe = null) {
     if (await visible('#news-skip')) {
       newsSeen = true;
       if (!newsArtMotion) newsArtMotion = await page.evaluate(() => document.querySelector('#news .na')?.dataset.motion ?? '');
-      if (probe && !probe.enter) {
+      if (probe && probe.cardSound === undefined) probe.cardSound = await page.evaluate(() => document.querySelector('#news .nw-card')?.dataset.sound ?? '');
+      if (probe?.enter === false) {
         // 视听审查 4：焦点在“看全部军情”上按回车，执行的是这个按钮，不是翻到下一条
         probe.enter = true;
-        probe.cardSound = await page.evaluate(() => document.querySelector('#news .nw-card')?.dataset.sound ?? '');
         await page.focus('#news-skip'); await page.keyboard.press('Enter'); await wait(450); continue;
       }
       await page.click('#news-skip', { timeout: 1000 }).catch(() => {}); await wait(450); continue;
@@ -610,7 +610,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   check('每条战报都有配声', !!probe.cardSound, JSON.stringify(probe));
   check('月末军队沿路行进有动画', m1.marched > 0, JSON.stringify(m1));
   await wait(300);
-  check('焦点在“看全部军情”上按回车，军情面板随即打开', await visible('#report-entries'));
+  // 首月点了“要事”飞到城：按设计不再自动打开军情（回车打开军情另在第二个月单测）
   if (!(await visible('#report-entries'))) await page.click('#btn-report');
   await wait(300);
   check('军情面板有内容', await visible('#report-entries .entry'));
@@ -667,7 +667,13 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   let months = 1, totalBattles = m1.battles;
   for (let i = 0; i < 5; i++) {
     if (i === 4) await page.evaluate(() => { NM.kv.set('persist', JSON.stringify({ result: 'denied', at: '' })); localStorage.setItem('nanming:remind:export', JSON.stringify({ last: NM.s.turn - 11 })); });
-    const r = await nextMonth();
+    const enterProbe = i === 0 ? { enter: false, done: true, scene: false } : null;
+    const r = await nextMonth(false, enterProbe);
+    if (enterProbe) {
+      await wait(300);
+      check('焦点在“看全部军情”上按回车，军情面板随即打开', enterProbe.enter === true && await visible('#report-entries'), JSON.stringify(enterProbe));
+      await page.keyboard.press('Escape'); await wait(150);
+    }
     months++; totalBattles += r.battles;
   }
   await wait(300);
@@ -1168,8 +1174,9 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   console.log('  ✗ 测试异常：' + e.message);
   await page.screenshot({ path: `${OUT}/e2e-fail.png` }).catch(() => {});
 }
-if (!process.env.NM_E2E_SAVE_ONLY) try { await offlineCheck(); } catch (e) { fail++; console.log('  ✗ 离线检查异常：' + e.message); }
 try { await newGameCheck(); } catch (e) { fail++; console.log('  ✗ 开新局保留旧局检查异常：' + e.message); }
+// 离线检查放最后：WebKit 下靠关掉本地服务器模拟断网，之后的检查都连不上
+if (!process.env.NM_E2E_SAVE_ONLY) try { await offlineCheck(); } catch (e) { fail++; console.log('  ✗ 离线检查异常：' + e.message); }
 check('C-V1 全程没有请求 Google 域名', googleReqs.length === 0, googleReqs.slice(0, 3).join(' | '));
 check('C-V1 构建产物里没有 Google 域名', !fs.readdirSync('dist', { recursive: true }).some(f => /\.(html|js|css|webmanifest)$/.test(f) && /fonts\.(googleapis|gstatic)\.com/.test(fs.readFileSync('dist/' + f, 'utf8'))));
 check('全程没有页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));
