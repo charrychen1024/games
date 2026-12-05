@@ -23,7 +23,7 @@ describe('A-V6 命令注册表', () => {
   it('A-V6 每个有快捷键的命令至少出现在一个屏幕按钮上（data-cmd）；没有按钮的只限键盘焦点轮换，须写明理由', () => {
     const missing = COMMANDS.filter(c => !c.noButton).filter(c => !new RegExp(`cmdAttr\\(\\s*'${c.id.replace('.', '\\.')}'`).test(src)).map(c => c.id);
     expect(missing).toEqual([]);
-    expect(COMMANDS.filter(c => c.noButton).map(c => c.id).sort()).toEqual(['b.focus', 'focus']);
+    expect(COMMANDS.filter(c => c.noButton).map(c => c.id).sort()).toEqual(['b.focus', 'b.next', 'city', 'focus']);
   });
 
   it('A2-3 地图原有的全部快捷键都在注册表里：R、L、M、H、1～9、+/-、Esc、Tab', () => {
@@ -70,7 +70,7 @@ describe('A-V6 命令注册表', () => {
       'b.all': { run: () => log.push('all') },
       cancel: { run: () => log.push('cancel') },
     };
-    vi.stubGlobal('document', { documentElement: { dataset: { rotate: 'lock' } } });
+    vi.stubGlobal('document', { documentElement: { dataset: { rotate: 'ask' } } });
     expect(dispatchKey('map', { key: 'r' }, hs)).toBeNull();
     expect(dispatchKey('map', { key: 'Escape' }, hs)).toBeNull();
     expect(dispatchKey('battle', { key: ' ' }, hs)).toBeNull();

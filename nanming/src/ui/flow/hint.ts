@@ -38,6 +38,8 @@ export const hintFlow = {
     if (to >= 3) {
       try { localStorage.setItem(HINT_KEY, '9'); } catch { /* ignore */ }
       const el = $('#hint');
+      el.classList.remove('hidden');   // 月结时被收起过，完成反馈要先露出来（2026-12-05 UI 专项审查）
+      el.style.opacity = '';
       this.map.view.beacon = null;
       clear(el).append(h('div', { class: 'q-done' }, ic('winner'), h('b', null, '上手了'), h('small', null, '接下来，天下由你')));
       gsap.fromTo(el, { scale: 1.15 }, { scale: 1, duration: 0.4, ease: 'back.out(2)' });

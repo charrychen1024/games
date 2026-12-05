@@ -32,7 +32,8 @@ self.addEventListener('fetch', e => {
   if (req.mode === 'navigate') {
     // 入口页：网络优先；断网时用缓存的入口页（忽略查询串）
     e.respondWith(fetch(req).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./', copy)); }
+      // 只缓存真正的入口页：同域的 CREDITS.md 等文件也是导航，缓存进去会让离线打开变成一份纯文本（2026-12-05 复核）
+      if (res.ok && /text\/html/i.test(res.headers.get('content-type') || '')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./', copy)); }
       return res;
     }).catch(() => caches.match('./', { cacheName: CACHE }).then(r => r || caches.match(req, { ignoreSearch: true }))));
     return;

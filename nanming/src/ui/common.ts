@@ -30,6 +30,27 @@ export const FIELD_ICON: Record<string, string> = { grain: 'grain', silver: 'sil
 export const CAT_ICON: Record<ReportCat, string> = { 急报: 'urgent', 军报: 'war', 易主: 'capture', 交涉: 'envoy', 内政: 'admin', 人事: 'person', 史事: 'event', 线索: 'clue' };
 export const POLICY_ICON: Record<Policy, string> = { balanced: 'order', agri: 'agri', commerce: 'commerce', fortify: 'wall', relief: 'minxin', edu: 'edu', levy: 'reward' };
 export const ORDER_ICON: Record<Order['kind'], string> = { trade: 'grain', loan: 'silver', policy: 'policy', appoint: 'appoint', transfer: 'transfer', recruit: 'recruit', army: 'army', supply: 'grain', conduct: 'policy', evacuate: 'exit', gift: 'reward', breakAlly: 'close', reinforce: 'reinforce', disband: 'troops', envoy: 'envoy', persuade: 'persuade', command: 'urgent', reward: 'reward', independence: 'crown', war: 'war', raise: 'army', seek: 'chars', prisoner: 'prisoner' };
+/** 触屏上的提示文案：去掉键盘与鼠标的说法。
+ *  2026-12-05 玩家实测：平板长按「势力」图层钮，提示写「L 键切换图层」——触屏没有键盘。
+ *  先去掉括注里的按键（如「（R）」「（空格）」「（L 键切换图层）」），再丢掉整段只讲键鼠的分句。 */
+export function touchTip(t: string): string {
+  // 只认键鼠说法，别误伤「关键时刻」这类词（2026-12-05）
+  const KEY = /[A-Za-z0-9⌘+]\s*键|键盘|按键|空格|回车|Esc|Tab|Enter|Ctrl|Shift|滚轮|悬停|右键|左键|按\s*[0-9]/;
+  // 纯按键括注才去掉；带斜杠的是「已用/上限」这类数字，留着（2026-12-05 复核）
+  let s = t.replace(/（[^（）]*）/g, m => (KEY.test(m) || (/^（[+\-A-Z0-9 —～]{1,12}）$/.test(m) && !/[/／]/.test(m)) ? '' : m));
+  const parts = s.split(' · ');
+  const keep = parts.filter(x => x.trim() && !KEY.test(x));
+  if (keep.length) s = keep.join(' · ');
+  else {
+    // 整条都在讲键鼠：抹掉键鼠词，留下动作本身（如「悬停看各策得失 · 按 1—3 速选」→「看各策得失 · 速选」）
+    const bare = parts.map(x => x.replace(/悬停|右键|左键|滚轮|双击|空格|回车/g, '')
+      .replace(/按\s*[0-9][0-9—～\-]*\s*/g, '').replace(/(Ctrl|Shift|Alt|⌘)\s*\+\s*\S+/g, '')
+      .replace(/\b(Esc|Tab|Enter)\b/g, '').replace(/^[ ·、，]+/, '').trim()).filter(Boolean);
+    if (bare.length) s = bare.join(' · ');
+  }
+  return s.replace(/\s{2,}/g, ' ').replace(/[ ·、，；]+$/, '').trim() || t;
+}
+
 export const HINT_KEY = 'nanming:hint';
 
 /** 选势力卡片：难度、一句处境、目标。星级按 tools/difficulty.ts 实测定（规格 B2-3，2026-12-04） */

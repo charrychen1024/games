@@ -8,7 +8,7 @@ import { armyOrderText } from '../core/orders';
 import { marchRoute, paceOf } from '../core/military';
 import { routeNotes } from '../core/route';
 import type { App } from './app';
-import { ic } from './common';
+import { ic, touchTip } from './common';
 import { createGesture, LONG_MS, type Gesture, type Intent } from './input/gesture';
 import { inputKind } from './input/bind';
 
@@ -23,7 +23,7 @@ export const tips = {
     let cur: HTMLElement | null = null;
     const show = (el: HTMLElement) => {
       cur = el;
-      tip.textContent = el.dataset.tip!;
+      tip.textContent = inputKind() === 'touch' ? touchTip(el.dataset.tip!) : el.dataset.tip!;
       tip.classList.remove('hidden');
       const r = el.getBoundingClientRect(), w = tip.offsetWidth, hh = tip.offsetHeight;
       let x = r.left + r.width / 2 - w / 2, y = r.bottom + 8;

@@ -16,6 +16,8 @@ export const TOUCH_R = 22;
 
 /** 触屏两段确认（规格 A2-5）：选目标时第一次点按只预览，再点同一目标才确认 */
 let preview: string | null = null;
+/** 取消或重开选目标时清掉上一次的预览：否则再点同一座城会跳过预览直接发令（2026-12-05 UI 专项审查 P1-2） */
+export const clearTargetPreview = () => { preview = null; };
 
 export const mapInput = {
   /* ================= 地图交互 ================= */
@@ -161,6 +163,13 @@ export const mapInput = {
       dock: { when: () => ready() && open('#cmddock'), run: k => ($(`#cmddock .dk-btn[data-key="${k}"]`) as HTMLElement | null)?.click() },
       march: { when: () => ready() && sel(), run: () => $('#ring-march')?.click() },
       hold: { when: () => ready() && sel(), run: () => $('#ring-hold')?.click() },
+      // 纯键盘走城：N 下一城、Shift+N 上一城，选中并飞过去（画布之外的完整入口，2026-12-05 UI 专项审查 P1-1）
+      city: { when: ready, run: k => {
+        const ids = Object.keys(this.s!.cities).sort();
+        const i = ids.indexOf(this.map.view.selected ?? '');
+        const next = ids[(i + (/^N$/.test(k) ? ids.length - 1 : 1) + ids.length) % ids.length];
+        this.map.flyTo(next, Math.max(this.map.cam.z, 2)); this.selectNode(next);
+      } },
       zoomIn: { when: ready, run: () => this.map.zoomAt(this.map.w / 2, this.map.h / 2, 1.25) },
       zoomOut: { when: ready, run: () => this.map.zoomAt(this.map.w / 2, this.map.h / 2, 0.8) },
     };

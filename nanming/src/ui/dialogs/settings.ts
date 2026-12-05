@@ -48,7 +48,8 @@ export function openInfo(app: App) {
   const kvRow = (k: string, v: string, id?: string) => h('div', { class: 'info-kv' }, h('span', null, k), h('b', { id }, v));
   app.sceneNext = null;
   app.modal('info', '关于', '南明 · 甲申以后', [
-    h('div', { class: 'info-box' }, kvRow('版本', VERSION, 'about-version'), kvRow('构建', `${COMMIT}${BUILT_AT ? ' · ' + BUILT_AT : ''}`, 'about-commit'), kvRow('作者', '一尾小石斑')),
+    h('div', { class: 'info-box' }, kvRow('版本', VERSION, 'about-version'), kvRow('构建', `${COMMIT}${BUILT_AT ? ' · ' + BUILT_AT : ''}`, 'about-commit'), kvRow('作者', '一尾小石斑'),
+      h('div', { class: 'info-kv' }, h('span', null, '素材署名'), h('a', { class: 'linkish', id: 'about-credits', href: 'CREDITS.md', target: '_blank', rel: 'noopener' }, '图标、地形与字体来源'))),
     h('div', { class: 'set-k' }, ic('report'), h('b', null, '错误记录'), h('small', null, '最近 20 条 · 只存本机，反馈时可复制')),
     list],
   [{ label: '复制', icon: 'report', id: 'err-copy-all', onclick: () => { void copyText(errorText(errorLog(kv))).then(ok => app.toast(ok ? '已复制' : '复制失败', 'info')); return false; } },

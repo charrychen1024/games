@@ -9,7 +9,8 @@
   --gold-dim: #8c6a35;
   --text: #f3e6c8;
   --dim: #b8a17c;
-  --faint: #7f6c52;
+  /* 说明小字要读得清：对漆木底 ≥4.5:1（2026-12-05 UI 专项审查 5.2；原 #7f6c52 只有 3.2～3.9） */
+  --faint: #9a8768;
   --red: #c8352a;
   --red-2: #e0503f;
   --green: #74b46b;
@@ -28,6 +29,8 @@
   --fs-body: 14px;
   --gap: 8px;
   --top-y: 82px;
+  /* 顶栏占满顶部一行的高度（2026-12-05 玩家反馈：地图不再从顶栏下穿过） */
+  --top-band: 64px;
   /* 安全区（规格 A3-4）：刘海与底部横条；电脑上为 0 */
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
@@ -54,7 +57,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 body { height: 100vh; height: 100dvh; }
 button { font: inherit; color: inherit; cursor: pointer; }
 #app { position: fixed; inset: 0; }
-#map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+/* 地图从顶栏下沿开始；标题画面顶栏为空，地图铺满全屏作背景 */
+#map { position: absolute; top: calc(var(--top-band) + var(--safe-t)); left: 0; width: 100%; height: calc(100% - var(--top-band) - var(--safe-t)); display: block; cursor: grab; touch-action: none; }
+body:has(#topbar:not(.hud)) #map { top: 0; height: 100%; }
 #map.dragging { cursor: grabbing; }
 #map.targeting { cursor: crosshair; }
 .hidden { display: none !important; }
@@ -71,7 +76,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .hud::before { content: ''; position: absolute; inset: 3px; border: 1px solid rgba(217, 173, 91, 0.18); border-radius: 8px; pointer-events: none; }
 
 /* ---------- 顶栏 ---------- */
-#topbar { position: absolute; top: calc(var(--gap) + var(--safe-t)); left: calc(var(--gap) + var(--safe-l)); right: calc(var(--gap) + var(--safe-r)); height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 10px; z-index: 10; }
+/* 顶栏：通栏固定在顶部、不透明（原先是浮在地图上的圆角面板，拖图时会从栏下穿过——2026-12-05 按玩家意见改掉） */
+#topbar { position: absolute; top: var(--safe-t); left: 0; right: 0; height: calc(var(--top-band) + var(--safe-t)); box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 calc(10px + var(--safe-r)) 0 calc(10px + var(--safe-l)); z-index: 10; }
+#topbar.hud { border-radius: 0; border-width: 0 0 1.5px; background: linear-gradient(180deg, #2a2019, #1a140f); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); }
+#topbar.hud::before { display: none; }
 .emblem { width: 48px; height: 48px; border-radius: 10px; background: radial-gradient(circle at 35% 30%, var(--red-2), #7d1a12); border: 2px solid var(--gold); display: grid; place-items: center;
   font-family: var(--brush); font-size: 28px; color: #fff3d9; box-shadow: 0 0 12px rgba(200, 53, 42, 0.5); flex: none; }
 .datebox { display: flex; align-items: center; gap: 8px; padding-right: 12px; border-right: 1px solid rgba(217, 173, 91, 0.25); }
@@ -93,6 +101,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ibtn .ic { width: 24px; height: 24px; }
 .ibtn:hover, .ibtn:focus-visible { border-color: var(--gold); box-shadow: 0 0 10px rgba(217, 173, 91, 0.35); outline: none; color: #fff3d9; }
 .ibtn.on { background: linear-gradient(180deg, #5a3a1f, #3a2412); border-color: var(--gold); }
+/* 顶栏贴屏幕顶边，角标不能再用负偏移，否则露到屏幕外（2026-12-05 顶栏通栏） */
+#topbar .badge { top: 2px; right: 2px; }
 .badge { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--red); color: #fff; font-size: 11px; font-weight: 900; display: grid; place-items: center; padding: 0 4px; border: 1.5px solid #1c1510; }
 .endturn { height: 48px; padding: 0 18px 0 14px; border-radius: 10px; border: 2px solid var(--gold); background: linear-gradient(180deg, #d8402f, #8f2015); color: #fff3d9; font-size: 17px; font-weight: 900; letter-spacing: 0.1em;
   display: flex; align-items: center; gap: 8px; box-shadow: 0 3px 0 #5a120b, 0 0 16px rgba(200, 53, 42, 0.45); position: relative; flex: none; }
@@ -104,7 +114,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 [data-tip] { position: relative; }
 
 /* ---------- 右侧卡片 ---------- */
-#panel { position: absolute; top: calc(var(--top-y) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); width: var(--panel-w); overflow-y: auto; z-index: 9; padding: 0 0 14px; }
+#panel { position: absolute; top: calc(var(--top-y) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); width: var(--panel-w); overflow-y: auto; overflow-x: hidden; z-index: 9; padding: 0 0 14px; }
 .banner { position: relative; padding: 14px 16px 12px; border-radius: 9px 9px 0 0; overflow: hidden; }
 .banner::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.55)); pointer-events: none; }
 .banner > * { position: relative; z-index: 1; }
@@ -186,7 +196,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .filt .ic { width: 16px; height: 16px; }
 .filt b { color: var(--text); }
 .filt.on { border-color: var(--gold); color: var(--gold-2); background: rgba(90, 58, 31, 0.6); }
-.entries { overflow-y: auto; padding: 8px 10px 12px; flex: 1; }
+.entries { overflow-y: auto; overflow-x: hidden; padding: 8px 10px 12px; flex: 1; }
 .card { display: flex; gap: 10px; padding: 8px 10px; margin-bottom: 6px; border-radius: 9px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(217, 173, 91, 0.15); cursor: pointer; }
 .card:hover { border-color: rgba(217, 173, 91, 0.5); }
 .card.urgent { border-color: var(--red-2); background: linear-gradient(90deg, rgba(200, 53, 42, 0.32), rgba(0, 0, 0, 0.3)); }

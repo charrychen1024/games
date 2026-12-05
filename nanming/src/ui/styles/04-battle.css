@@ -278,18 +278,19 @@ html.reduced .bh-pips i.now { animation: none; }
 /* ---- 即时战斗指挥台：底栏 = 各营卡片 + 全军号令；选中一营时战场下方浮出号令牌 ---- */
 #battle-ui.rt-ui { display: block; padding: 8px 14px 10px; background: linear-gradient(180deg, #2b1f15, #150e09); box-shadow: 0 -2px 0 #6e5128, 0 -3px 0 #1a110a, 0 -12px 26px rgba(0, 0, 0, 0.55); }
 .su-body { display: flex; gap: 14px; align-items: stretch; }
-.ucards { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: thin; }
-.ucard { flex: 0 0 156px; text-align: left; padding: 7px 9px 6px; border-radius: 8px; border: 1.5px solid #6e5128; background: linear-gradient(180deg, #3d2c1d, #20150d); transition: transform 0.12s, border-color 0.12s; }
+/* 营卡按内容高度排，不再被右侧号令栏拉高留出一大片空白（2026-12-05 玩家反馈） */
+.ucards { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: thin; }
+.ucard { flex: 0 0 138px; text-align: left; padding: 5px 7px 5px; border-radius: 8px; border: 1.5px solid #6e5128; background: linear-gradient(180deg, #3d2c1d, #20150d); transition: transform 0.12s, border-color 0.12s; }
 .ucard.on { border-color: var(--gold-2); background: linear-gradient(180deg, #5a4026, #2a1c10); box-shadow: 0 0 0 1px var(--gold-2), 0 0 14px rgba(240, 207, 134, 0.45); }
 .ucard.rout { border-color: #8f2015; background: linear-gradient(180deg, #3a1a14, #1c0d09); } .ucard.gone { opacity: 0.32; }
-.uc-h { display: flex; align-items: center; gap: 6px; }
-.uc-ic { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: #6e5128; box-shadow: inset 0 0 0 1.5px rgba(255, 240, 200, 0.35); flex: none; }
-.uc-ic .ic { width: 16px; height: 16px; color: #fff3d9; }
+.uc-h { display: flex; align-items: center; gap: 5px; }
+.uc-ic { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #6e5128; box-shadow: inset 0 0 0 1.5px rgba(255, 240, 200, 0.35); flex: none; }
+.uc-ic .ic { width: 14px; height: 14px; color: #fff3d9; }
 .uc-ic.k-cav { background: #7a3a1c; } .uc-ic.k-gun { background: #3d4a5a; } .uc-ic.k-art { background: #2f3236; } .uc-ic.k-fire { background: #a0381c; }
-.uc-h b { font-size: 14px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.uc-h em { font-style: normal; font-weight: 900; color: #fff1cf; font-size: 16px; font-variant-numeric: tabular-nums; }
-.uc-bars { display: flex; flex-direction: column; gap: 3px; margin: 6px 0 5px; }
-.uc-bars i { display: block; height: 4px; border-radius: 2px; transition: width 0.3s; } .uc-bars .tr { background: linear-gradient(90deg, #b88a3a, #f0cf86); } .uc-bars .mo { background: linear-gradient(90deg, #4f8a45, #8fce7f); }
+.uc-h b { font-size: 13px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uc-h em { font-style: normal; font-weight: 900; color: #fff1cf; font-size: 15px; font-variant-numeric: tabular-nums; }
+.uc-bars { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 3px; }
+.uc-bars i { display: block; height: 3px; border-radius: 2px; transition: width 0.3s; } .uc-bars .tr { background: linear-gradient(90deg, #b88a3a, #f0cf86); } .uc-bars .mo { background: linear-gradient(90deg, #4f8a45, #8fce7f); }
 .uc-st { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: rgba(0, 0, 0, 0.35); color: var(--dim); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .uc-st.s-melee, .uc-st.s-climb, .uc-st.s-ram, .uc-st.s-inside, .uc-st.s-sortie { background: #7a2216; color: #ffd9c8; }
 .uc-st.s-shoot, .uc-st.s-bombard, .uc-st.s-wall { background: #4a3a1c; color: #ffe2a0; }

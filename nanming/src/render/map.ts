@@ -22,6 +22,7 @@ import { emblem, flagAnchor, drawWavingFlag, type EmblemType } from './emblems';
 import { decorOn, pixelRatio, onQuality, sharedCanvasBudget as budget } from './quality';
 import { wantFrame, mapSig } from './frame';
 import { relationTone, frontEdge, cityStores, storeTier, monthsText, TONE_COLOR, TIER_COLOR, type LensId, type Stores } from './lens';
+import { isReduced as reducedMotion } from '../ui/motion';
 
 const ICON_CACHE: Record<string, Path2D> = {};
 /** game-icons 的 SVG 路径 → Canvas Path2D（512×512 坐标） */
@@ -1453,6 +1454,8 @@ export class MapRenderer {
   }
   /** 平滑飞到某城 */
   flyTo(id: string, z?: number) {
+    // 简化演出：不飞镜，直接定位（2026-12-05 UI 专项审查 P1-5，统一在此收口）
+    if (reducedMotion()) { this.focus(id, z); return; }
     const [x, y] = nodePt(id);
     this.target = { x, y, z: Math.max(this.minZoom(), Math.min(MAX_Z, z ?? this.cam.z)) };
   }

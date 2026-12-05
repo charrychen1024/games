@@ -7,7 +7,7 @@
   "description": "南明：1644—1662 历史地图策略游戏（网页版）",
   "scripts": {
     "dev": "vite --port 8110",
-    "build": "node tools/build-fonts.mjs && tsc --noEmit && vite build",
+    "build": "node tools/build-fonts.mjs && node tools/copy-credits.mjs && tsc --noEmit && vite build",
     "fonts": "node tools/build-fonts.mjs",
     "start": "node tools/serve.mjs 8110",
     "test": "vitest run",

@@ -23,7 +23,7 @@ html[data-layout="tablet"]:has(#panel:not(.hidden)) { --right-open: calc(var(--p
 html[data-input="touch"] img, html[data-input="touch"] canvas { -webkit-user-drag: none; }
 
 /* ---------- 顶栏：一行放下；窄于 1180 时“在途、天下、人物”收进菜单 ---------- */
-html[data-layout="tablet"] #topbar { gap: 6px; padding: 0 8px; }
+html[data-layout="tablet"] #topbar { gap: 6px; padding: 0 calc(8px + var(--safe-r)) 0 calc(8px + var(--safe-l)); }
 html[data-layout="tablet"] .emblem { width: 44px; height: 44px; font-size: 24px; }
 html[data-layout="tablet"] .datebox .era { font-size: 19px; }
 html[data-layout="tablet"] .datebox .yr { font-size: 12px; }
@@ -110,7 +110,7 @@ html[data-layout="tablet"][data-input="touch"] #mapctl { right: calc(var(--gap) 
 /* ---------- 弹窗：宽 ≤ 92vw、高 ≤ 88vh，内容在内部滚动，确认按钮固定在底部（D1-6） ---------- */
 html[data-layout="tablet"] .dialog { max-width: 92vw; max-height: 88vh; max-height: 88dvh; display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; }
 html[data-layout="tablet"] .dialog > .scene, html[data-layout="tablet"] .dialog > .dh, html[data-layout="tablet"] .dialog > .df { flex: none; }
-html[data-layout="tablet"] .dialog > .db { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+html[data-layout="tablet"] .dialog > .db { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-bottom: 8px; }
 html[data-layout="tablet"] .dialog.wide { width: min(1080px, 92vw); }
 html[data-layout="tablet"] .dialog > .df { padding: 10px 20px 0; border-top: 1px solid rgba(217, 173, 91, 0.18); flex-wrap: wrap; }
 :is(html[data-layout="tablet"], html[data-layout="phone"]) .btn { min-height: 44px; }

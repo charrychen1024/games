@@ -99,6 +99,8 @@ export function stepper(id: string, value: number, opts: { step: number; min?: n
     // 按住连加：弹窗被关掉（按钮离开文档）或指针被收走时一定停下
     b.addEventListener('pointerdown', () => { stop(); fire(); let k = 0; hold = window.setInterval(() => { if (!b.isConnected) { stop(); return; } k++; set(v + d * opts.step * (k > 8 ? 5 : 1)); }, 120); });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, stop);
+    // 键盘 Enter／空格只发 click（detail 0），原来只有 pointerdown，纯键盘按不动加减（2026-12-05 UI 专项审查 P1-1）
+    b.addEventListener('click', e => { if ((e as MouseEvent).detail === 0) fire(); });
     return b;
   };
   out.addEventListener('change', () => set(Number(out.value.replace(/[^\d]/g, '')) || 0));

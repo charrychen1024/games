@@ -24,7 +24,8 @@ watchGoogle(page);
 const wait = ms => page.waitForTimeout(ms);
 const visible = sel => page.locator(sel).first().isVisible().catch(() => false);
 const text = sel => page.locator(sel).first().innerText().catch(() => '');
-const armyXY = id => page.evaluate(id => { const m = NM.map; const h = m.armyHits.find(x => x.id === id) ?? m.armyHits.find(x => x.stack.includes(id)); if (!h) return null; return [h.x, h.y]; }, id);
+// 画布内坐标要加画布在页面中的位置：顶栏通栏后地图不再从页面顶端开始（2026-12-05）
+const armyXY = id => page.evaluate(id => { const m = NM.map, r = m.canvas.getBoundingClientRect(); const h = m.armyHits.find(x => x.id === id) ?? m.armyHits.find(x => x.stack.includes(id)); if (!h) return null; return [r.left + h.x, r.top + h.y]; }, id);
 
 /** 推进一个月：遇到史事抉择选第一项，遇到战斗交给部将自动打完 */
 async function nextMonth(manualBattle = false, probe = null) {
@@ -410,6 +411,8 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await wait(1500);
   const au = await page.evaluate(() => NM_audio());
   check('声音已启动，地图配乐在排', au.running && au.scene === 'map' && au.scheduled > 0, JSON.stringify(au));
+  // iOS／iPadOS 把 WebAudio 挂在铃声通道，受静音键控制；首次手势里播一段静音 audio 切到媒体通道（2026-12-05 真机反馈）
+  check('首次手势后已切到媒体通道（iOS 静音键不再掐断声音）', await page.evaluate(() => NM_audio().media === true));
   // 直接用页面里暴露的投影：点南京
   const nj = await page.evaluate(() => { const m = NM.map; const r = m.canvas.getBoundingClientRect(); const p = window.NM_nodePt('nanjing'); return (q => [r.left + q[0], r.top + q[1]])(m.toScreen(p[0], p[1])); });
   await page.mouse.click(nj[0], nj[1]);
@@ -504,6 +507,9 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
     await page.mouse.click(sxy[0], sxy[1]);
     await wait(250);
     check('点军旗打开军队详情', (await text('#army-name')).includes('督师标营'));
+    // 环形菜单按画布内坐标摆放：地图从顶栏下沿开始后，菜单要跟着下移（2026-12-05）
+    const ringAt = await page.evaluate(() => { const r = document.querySelector('#ring').getBoundingClientRect(); return [r.left, r.top]; });
+    check('环形菜单对准军旗（不偏移一个顶栏高度）', Math.hypot(ringAt[0] - sxy[0], ringAt[1] - sxy[1]) < 3, JSON.stringify([ringAt, sxy]));
     check('驻在粮台的军队不写粮道一行', !(await visible('#army-supplyline')));
     check('军队面板主将头像在右上角', await page.evaluate(() => { const g = document.querySelector('#panel .banner #army-cmd img'); const b = document.querySelector('#panel .banner'); if (!g || !b) return false; const r = g.getBoundingClientRect(), q = b.getBoundingClientRect(); return r.left > q.left + q.width / 2 && r.top < q.top + 40; }), await text('#army-cmd'));
     await page.click('#act-move');
@@ -659,6 +665,11 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   check('劝捐助饷弹窗写明得银与代价', (await text('#modal')).includes('民心'), (await text('#modal')).slice(0, 80));
   await page.evaluate(() => NM.closeModal());
   check('左上角不显示剧本进度条', (await page.locator('#topbar .yearbar').count()) === 0);
+  const barGeom = await page.evaluate(() => { const t = document.querySelector('#topbar').getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect();
+    const cs = getComputedStyle(document.querySelector('#topbar')); return { left: t.left, top: t.top, w: t.width, h: t.height, mapTop: m.top, vw: innerWidth, radius: cs.borderRadius, grad: cs.backgroundImage }; });
+  // 2026-12-05 玩家反馈：顶栏原先浮在地图上，拖图时地图从栏下穿过
+  check('顶栏通栏固定在顶部、不透明，地图从栏下沿开始', barGeom.left === 0 && barGeom.top === 0 && barGeom.w === barGeom.vw && Math.abs(barGeom.mapTop - barGeom.h) < 0.6 && barGeom.radius === '0px' && !/rgba\(/.test(barGeom.grad), JSON.stringify(barGeom));
+  check('标题画面地图铺满全屏（顶栏为空时不留黑带）', await page.evaluate(() => { document.querySelector('#topbar').classList.remove('hud'); const r = document.querySelector('#map').getBoundingClientRect(); document.querySelector('#topbar').classList.add('hud'); return r.top === 0 && r.height === innerHeight; }));
   const eras = await page.evaluate(() => { const s = NM.s; const t0 = s.turn; const out = []; for (const y of [1644, 1647, 1652, 1658]) { s.turn = (y - 1644) * 12 + 2; NM.musicForState(); out.push(NM_audio().era); } s.turn = t0; NM.musicForState(); return out; });
   check('地图配乐随年代自动换曲（四段）', JSON.stringify(eras) === '[0,1,2,3]', JSON.stringify(eras));
   await page.evaluate(() => NM.selectNode('nanjing'));
@@ -829,7 +840,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.click('#ring-march');
   await page.evaluate(() => NM.map.focus('xuzhou', 1.3));
   await wait(300);
-  const bd = await page.evaluate(() => { const m = NM.map; const p = NM_nodePt('baoding'); return m.toScreen(p[0], p[1]); });
+  const bd = await page.evaluate(() => { const m = NM.map, r = m.canvas.getBoundingClientRect(); const p = NM_nodePt('baoding'); const q = m.toScreen(p[0], p[1]); return [r.left + q[0], r.top + q[1]]; });
   await page.mouse.move(bd[0], bd[1]);
   await wait(300);
   check('瞄准时显示行程日数与月数', /\d+\s*日/.test(await text('#tooltip')) && (await text('#tooltip')).includes('个月'), await text('#tooltip'));
@@ -843,9 +854,9 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   // 右键直接出征
   await page.click('#armybar .achip[data-army="a_shi"]');
   await wait(300);
-  const yzp = await page.evaluate(() => { const m = NM.map; NM.map.focus('nanjing', 2); const p = NM_nodePt('yangzhou'); return m.toScreen(p[0], p[1]); });
+  const yzp = await page.evaluate(() => { const m = NM.map, r = m.canvas.getBoundingClientRect(); NM.map.focus('nanjing', 2); const p = NM_nodePt('yangzhou'); const q = m.toScreen(p[0], p[1]); return [r.left + q[0], r.top + q[1]]; });
   await wait(200);
-  const under = await page.evaluate(([x, y]) => { const p = NM.map.pick(x, y); return p?.kind === 'node' ? NM_presets.name(p.id) : ''; }, yzp);
+  const under = await page.evaluate(([x, y]) => { const r = NM.map.canvas.getBoundingClientRect(); const p = NM.map.pick(x - r.left, y - r.top); return p?.kind === 'node' ? NM_presets.name(p.id) : ''; }, yzp);
   await page.mouse.click(yzp[0], yzp[1], { button: 'right' });
   await wait(300);
   check('右键点城即开赴（友城不问宣战）', !!under && (await text('#orders')).includes('开赴' + under), `${under} | ${await text('#orders')}`);
@@ -946,7 +957,18 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
       await wait(1300);
       check('择定战机后继续', !(await visible('.bmoment')));
     }
-    check(`${K}底栏各营看板只看不点（不是按钮）`, (await page.locator('#battle-ui .ucard').count()) >= 4 && (await page.locator('#battle-ui button.ucard').count()) === 0);
+    // 2026-12-05 玩家实测：点营名方块必须能选中部队（原来只有援军守城时才是按钮）
+    check(`${K}底栏各营看板都是可点按钮`, (await page.locator('#battle-ui .ucard').count()) >= 4 && (await page.locator('#battle-ui button.ucard').count()) === (await page.locator('#battle-ui .ucard').count()));
+    const pickId = await page.evaluate(() => [...document.querySelectorAll('#battle-ui .ucard')].find(x => !x.classList.contains('on') && !x.disabled)?.dataset.unit ?? null);
+    if (pickId) {
+      await page.click(`#battle-ui .ucard[data-unit="${pickId}"]`).catch(() => {}); await wait(250);
+      check(`${K}点营卡即选中该营`, await page.evaluate(id => NM_siege?.view?.selected === id, pickId), await page.evaluate(() => NM_siege?.view?.selected));
+      // 焦点留在营卡（现在是按钮）上时，空格仍应暂停，而不是再选一次同一营
+      const paused0 = await page.evaluate(() => NM_siege.paused);
+      await page.keyboard.press('Space'); await wait(200);
+      check(`${K}点过营卡后空格仍暂停`, await page.evaluate(p => NM_siege.paused !== p, paused0), await page.evaluate(() => NM_siege.paused));
+      await page.keyboard.press('Space'); await wait(150);
+    }
     if (kind === 'field') check('战斗标明地点与谁在指挥', (await text('#battle-where')).includes('·') && /指挥|号令/.test(await text('#battle .bh-who')), await text('#battle .sh-mid'));
     check(`${K}头部标出我军、敌军与两军军心`, (await text('#battle .sh-side.mine .bm-tag')) === '我军' && (await page.locator('#battle .sres').count()) === 2);
     check(`${K}写明距日暮多久${kind === 'naval' ? '、风向' : '、地形'}`, /日暮/.test(await text('#battle .sh-info')) && (kind === 'naval' ? /风/.test(await text('#battle .sh-info')) : /平原|丘陵|隔河/.test(await text('#battle .sh-info'))), await text('#battle .sh-info'));

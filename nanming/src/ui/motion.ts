@@ -8,3 +8,15 @@ export function setReducedMotion(v: boolean) {
   if (typeof document !== 'undefined') document.documentElement.classList.toggle('reduced', v);
 }
 if (typeof document !== 'undefined') document.documentElement.classList.toggle('reduced', reduced);
+/* 运行中改系统“减少动态效果”也要跟上；用户在设置里显式选过就不跟随（2026-12-05 UI 专项审查 P1-5） */
+if (typeof matchMedia === 'function') {
+  try {
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener?.('change', e => {
+      let explicit = false;
+      try { explicit = !!localStorage.getItem('nanming:motion'); } catch { /* 读不到就跟随系统 */ }
+      if (explicit) return;
+      reduced = e.matches;
+      if (typeof document !== 'undefined') document.documentElement.classList.toggle('reduced', reduced);
+    });
+  } catch { /* 老内核没有 addEventListener */ }
+}

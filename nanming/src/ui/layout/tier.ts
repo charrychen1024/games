@@ -15,10 +15,12 @@ export function layoutOf(w: number, h: number, coarse: boolean, portraitOk = fal
 /** 触屏平板竖着拿：提示横过来（鼠标设备的窄窗口不提示） */
 export const askRotate = (w: number, h: number, coarse: boolean) => coarse && h > w && Math.min(w, h) >= 600;
 
-/** 竖屏提示（纯函数）：真实触屏手机竖拿为 lock（全屏、不能关，规格 E-V3）；触屏平板竖拿且未关过为 ask（可关）；鼠标窄窗口不提示 */
-export function rotateMode(w: number, h: number, coarse: boolean, portraitOk: boolean): '' | 'ask' | 'lock' {
-  if (coarse && Math.min(w, h) < 600 && h > w) return 'lock';
-  return askRotate(w, h, coarse) && !portraitOk ? 'ask' : '';
+/** 竖屏提示（纯函数）：触屏设备竖拿时提示横过来，**可以关掉**，关掉后本次打开不再提示，按竖屏布局玩。
+ *  2026-12-05 玩家实测：手机浏览器横不过来（系统竖排锁定、微信外壳等），原来的不可关全屏遮罩等于整局玩不了。
+ *  鼠标设备的窄窗口不提示。 */
+export function rotateMode(w: number, h: number, coarse: boolean, portraitOk: boolean): '' | 'ask' {
+  const portraitPhone = coarse && Math.min(w, h) < 600 && h > w;
+  return (portraitPhone || askRotate(w, h, coarse)) && !portraitOk ? 'ask' : '';
 }
 
 /** 主要输入是否触屏（2026-12-05 审查 M3）：带触控板的 iPad 报 pointer:fine，只看它会掉进桌面档。
@@ -40,7 +42,7 @@ export function watchLayout(onChange?: (t: Tier) => void, root: HTMLElement = do
   const update = () => {
     const w = window.innerWidth, h = window.innerHeight;
     const c = coarsePointer(!!mq?.matches, navigator.maxTouchPoints ?? 0, navigator.platform ?? '');
-    // 竖屏提示：写 data-rotate=ask|lock，由 rotate.ts 的遮罩显示；平板关掉之后本次打开不再提示，手机关不掉
+    // 竖屏提示：写 data-rotate=ask，由 rotate.ts 的遮罩显示；关掉之后本次打开不再提示，改按竖屏布局玩
     const ask = rotateMode(w, h, c, portraitOk);
     if ((root.dataset.rotate ?? '') !== ask) { if (ask) root.dataset.rotate = ask; else delete root.dataset.rotate; }
     const t = layoutOf(w, h, c, portraitOk);

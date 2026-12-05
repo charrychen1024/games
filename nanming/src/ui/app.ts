@@ -76,6 +76,9 @@ export class App implements Ctx {
     this.map = new MapRenderer(canvas);
     this.map.resize();
     window.addEventListener('resize', () => { this.map.resize(); this.map.clamp(); });
+    // 顶栏占一行、地图从顶栏下沿开始；标题画面顶栏为空，地图铺满。两种高度之间切换时画布要跟着重设
+    let sized = false;
+    new ResizeObserver(() => { if (!sized) { sized = true; return; } this.map.resize(); this.map.clamp(); }).observe(this.map.canvas);
     trackInput(); watchLayout(t => applyShell(t));   // 输入方式与布局档位（规格 A2-8、A3）
     // 平板：左右抽屉互斥、横滑收起；竖屏提示横过来（规格 D1-2、D1-3）
     bindDrawers({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden'), armybar: () => this.foldArmyBar(true) });
@@ -181,7 +184,7 @@ export class App implements Ctx {
   projBase: GameState | null = null;
   toast(text: string, icon = 'info', kind?: 'alert') {
     if (icon === 'close') denySfx();
-    const el = h('div', { class: 'hud' + (kind ? ' ' + kind : '') }, ic(icon), text);
+    const el = h('div', { class: 'hud' + (kind ? ' ' + kind : ''), role: kind === 'alert' ? 'alert' : 'status' }, ic(icon), text);
     $('#toast').append(el);
     gsap.from(el, { y: -16, opacity: 0, scale: 0.9, duration: 0.3, ease: 'back.out(2)' });
     setTimeout(() => el.remove(), kind === 'alert' ? 3700 : 3300);
@@ -220,6 +223,8 @@ export class App implements Ctx {
   lastNums: Record<string, number> = {};
 
   modalOpener: HTMLElement | null = null;
+  /** 弹窗打开时把背景设为 inert 的还原函数（2026-12-05 UI 专项审查 5.2） */
+  modalUndo: (() => void) | null = null;
   forcedModal = false;
   /** 下一个弹窗顶部的小场景（null 为不画） */
   sceneNext: { kind: SceneKind; opts?: SceneOpts } | null | undefined = undefined;

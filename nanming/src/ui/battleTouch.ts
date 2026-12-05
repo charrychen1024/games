@@ -41,7 +41,6 @@ export function battleTouchBar(o: TouchBarOpts): HTMLElement {
   return h('div', { class: 'btouch', id: 'btouch' },
     B(cmdAttr('b.all'), 'army', '全选', false, () => o.run('b.all'), 'bt-all'),
     o.queueable ? B(cmdAttr('b.queue'), 'calendar', '排队', o.queue, () => o.run('b.queue'), 'bt-queue') : null,
-    B(cmdAttr('b.next'), 'target', '下一营', false, () => o.run('b.next', 'Tab'), 'bt-next'),
     B(cmdAttr('b.deselect'), 'close', '取消', false, () => o.run('b.deselect'), 'bt-deselect'),
     ...(o.fight ? [
       B(cmdAttr('b.pause'), o.paused ? 'play' : 'hourglass', o.paused ? '继续' : '暂停', o.paused, () => o.run('b.pause'), 'bt-pause'),

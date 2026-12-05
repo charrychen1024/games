@@ -518,3 +518,24 @@ describe('玩家实测：资源没到齐先置灰「开始」（放行时机在 
     expect(LOAD_MAX_MS).toBeLessThanOrEqual(20000);
   });
 });
+
+describe('2026-12-05 晚 · 玩家试玩反馈（第二批）', () => {
+  it('触屏提示不出现键盘、鼠标的说法（平板长按「势力」曾提示「L 键切换图层」）', async () => {
+    const { touchTip } = await import('../src/ui/common');
+    expect(touchTip('各家疆域、城池与军队（L 键切换图层）')).toBe('各家疆域、城池与军队');
+    expect(touchTip('军情（R）')).toBe('军情');
+    expect(touchTip('暂停 / 继续（空格）')).toBe('暂停 / 继续');
+    expect(touchTip('关闭（Esc）')).toBe('关闭');
+    expect(touchTip('放大（+）')).toBe('放大');
+    expect(touchTip('点我军一营选中，再点目标下令 · 右键或 Esc 取消 · 空格暂停')).toBe('点我军一营选中，再点目标下令');
+    expect(touchTip('悬停看各策得失 · 按 1—3 速选')).not.toMatch(/悬停|按 1/);
+  });
+  it('触屏提示保留与键鼠无关的括注与正文', async () => {
+    const { touchTip } = await import('../src/ui/common');
+    expect(touchTip('本月还可募 2,000（上限 5,000）')).toBe('本月还可募 2,000（上限 5,000）');
+    expect(touchTip('本月政令已用尽（3/5）· 下月再排')).toBe('本月政令已用尽（3/5）· 下月再排');
+    expect(touchTip('部将按常法布阵、指挥；关键时刻仍请你定夺')).toBe('部将按常法布阵、指挥；关键时刻仍请你定夺');
+    const long = '按与我方的关系着色：交战为红、同阵营为蓝、停战为黄；红色锯线为前线；各城标出驻军';
+    expect(touchTip(long)).toBe(long);
+  });
+});

@@ -113,6 +113,8 @@ export const turnFlow = {
     if (go && !this.s.ended && this.s.cities[go]) { this.map.flyTo(go, Math.max(this.map.cam.z, 2.2)); this.selectNode(go); }
     gsap.fromTo('#btn-report', { scale: 1.4 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
     if (this.hintStep === 2) this.advanceHint(3);
+    // 月结时收起的开局三步：没走完就再露出来（2026-12-05 UI 专项审查：空过首月后引导消失）
+    else if (this.hintStep < 9 && !this.s.ended) this.showHint();
     if (this.s.ended) this.showEnd();
     else monthEndRemind(this);   // 未获持久存储：每 12 个月提醒导出存档（C2-3）
   },

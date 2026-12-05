@@ -24,6 +24,7 @@ import { movedTo } from '../version';
 import { loadBar, assetsReady } from './loading';
 import { oldRun, keepOldRunSettled } from '../flow/newGame';
 import { isolate } from '../layout/isolate';
+import { isReduced } from '../motion';
 
 let offUpdate: (() => void) | null = null;
 /** 选势力页打开时背景（标题页等）设为 inert；关掉时还原（2026-12-04 独立审查问题 3） */
@@ -54,7 +55,8 @@ export const titleScreen = {
     let ti = 0;
     clearInterval(this.titleTimer);
     this.map.flyTo(tour[0], 1.5);
-    this.titleTimer = window.setInterval(() => { if (this.s) { clearInterval(this.titleTimer); return; } ti = (ti + 1) % tour.length; this.map.flyTo(tour[ti], 1.3 + (ti % 3) * 0.25); }, 4200);
+    // 简化演出时不巡游（镜头不动），只停在南京
+    if (!isReduced()) this.titleTimer = window.setInterval(() => { if (this.s) { clearInterval(this.titleTimer); return; } ti = (ti + 1) % tour.length; this.map.flyTo(tour[ti], 1.3 + (ti % 3) * 0.25); }, 4200);
     const auto = loadFrom(this.kv, 'auto');
     const sample = loadFrom(this.kv, 'sample');
     // 样稿入口只供开发与自动测试：网址带 ?sample 才出现
@@ -95,6 +97,7 @@ export const titleScreen = {
       t.append(h('div', { class: 'update-ready hud', id: 'update-ready', role: 'status' }, ic('star'), h('b', null, '有新版本'),
         h('button', { class: 'mini', id: 'update-apply', onclick: () => { click(); applyUpdate(); } }, ic('next'), '刷新即可')));
     });
+    if (isReduced()) { gsap.from('#title .title-in', { opacity: 0, duration: 0.2 }); return; }
     const tl = gsap.timeline({ defaults: { clearProps: 'transform,filter' } });
     tl.from('#title .ch', { opacity: 0, y: 40, scale: 1.4, filter: 'blur(12px)', duration: 0.9, stagger: 0.25, ease: 'power3.out' })
       .from('#title .seal', { opacity: 0, scale: 2.4, rotate: -25, duration: 0.45, ease: 'back.out(2.5)' }, '-=0.2')

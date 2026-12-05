@@ -8,7 +8,7 @@ import { makeRng } from '../core/rng';
 
 let ctx: AudioContext | null = null;
 /* 混响按声部分开：配乐的混响回到配乐总线、音效的混响回到音效总线，滑杆拉到零，连同余响一起归零 */
-let master: GainNode, musicBus: GainNode, sfxBus: GainNode, ambBus: GainNode, duckBus: GainNode, musicSend: GainNode, sfxSend: GainNode;
+let master: GainNode, musicBus: GainNode, sfxBus: GainNode, ambBus: GainNode, duckBus: GainNode, musicSend: GainNode, sfxSend: GainNode, ambSend: GainNode;
 let muted = false;
 let musicVol = 0.55, sfxVol = 0.8, ambVol = 0.5;
 const num = (v: string | null, d: number) => { const n = Number(v ?? d); return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : d; };
@@ -36,6 +36,9 @@ function init(): AudioContext | null {
     musicSend = ctx.createGain(); musicSend.gain.value = 0.55; musicSend.connect(mv).connect(duckBus);
     const sv = ctx.createConvolver(); sv.buffer = ir;
     sfxSend = ctx.createGain(); sfxSend.gain.value = 0.55; sfxSend.connect(sv).connect(sfxBus);
+    // 环境声自己的混响回到环境总线：否则调低环境音量仍留着余响（2026-12-05 UI 专项审查 6.3）
+    const av = ctx.createConvolver(); av.buffer = ir;
+    ambSend = ctx.createGain(); ambSend.gain.value = 0.55; ambSend.connect(av).connect(ambBus);
     return ctx;
   } catch { ctx = null; return null; }
 }
@@ -56,6 +59,7 @@ export function setMuted(m: boolean) {
   muted = m;
   try { localStorage.setItem('nanming:muted', m ? '1' : '0'); } catch { /* ignore */ }
   if (ctx) master.gain.setTargetAtTime(m ? 0 : 1, ctx.currentTime, 0.1);
+  if (!m && ctx && track) track.nextBar = Math.max(track.nextBar, ctx.currentTime + 0.05);   // 不补播静音期间的小节
 }
 export function getVolumes() { return { music: musicVol, sfx: sfxVol, amb: ambVol }; }
 /** 三条滑杆各管一类：配乐（连同其混响）、音效（连同其混响）、环境声 */
@@ -136,7 +140,7 @@ function out(bus: GainNode, pan = 0, wet = 0.3): AudioNode {
   const p = a.createStereoPanner(); p.pan.value = pan;
   p.connect(bus);
   // 音效走音效混响；配乐各曲目的总线走配乐混响（都在各自的音量滑杆之后）
-  if (wet > 0) { const s = a.createGain(); s.gain.value = wet; p.connect(s).connect(bus === sfxBus ? sfxSend : musicSend); }
+  if (wet > 0) { const s = a.createGain(); s.gain.value = wet; p.connect(s).connect(bus === sfxBus ? sfxSend : bus === ambBus ? ambSend : musicSend); }
   return p;
 }
 
@@ -373,7 +377,7 @@ export function setScene(scene: Scene, polity = want.polity, seed = want.seed, c
 }
 /** 局势紧张度（0—1），地图配乐据此加层、换调、提速；战斗中按回合推进 */
 export function setIntensity(v: number) { targetIntensity = Math.max(0, Math.min(1, v)); }
-export function audioState() { return { era: track?.era ?? 0, bpm: track?.bpm ?? 0, running: ctx?.state === 'running', scene: track?.scene ?? 'none', want: want.scene, intensity: Math.round(intensity * 100) / 100, scheduled: scheduledNotes, muted, amb: track?.ambKind ?? 'none', bar: track?.bar ?? 0, levels: busLevels(), sfxActive: activeSfx }; }
+export function audioState() { return { media: !!silent, era: track?.era ?? 0, bpm: track?.bpm ?? 0, running: ctx?.state === 'running', scene: track?.scene ?? 'none', want: want.scene, intensity: Math.round(intensity * 100) / 100, scheduled: scheduledNotes, muted, amb: track?.ambKind ?? 'none', bar: track?.bar ?? 0, levels: busLevels(), sfxActive: activeSfx }; }
 
 function startTrack(scene: Scene, t: number): Track {
   const a = ctx!;
@@ -410,6 +414,7 @@ const resumeKey = (scene: Scene) => (scene === 'map' ? 'map:' + want.polity + ':
 function tick() {
   const a = ctx;
   if (!a || a.state !== 'running') return;
+  if (muted) return;   // 静音时连配乐也不排程，省电（2026-12-05 UI 专项审查 6.2）；取消静音后从当前小节接着走
   intensity += (targetIntensity - intensity) * 0.08;
   const now = a.currentTime;
   if (!track || track.scene !== want.scene || (track.scene === 'map' && (track.polity !== want.polity || (track.color === 'coast') !== want.coast || track.era !== want.era))) {
@@ -424,7 +429,10 @@ function tick() {
   }
   const tr = track;
   const barDur = () => 4 * 60 / (tr.bpm + (tr.scene === 'map' ? intensity * 24 : tr.scene === 'battle' || tr.scene === 'siege' || tr.scene === 'naval' ? intensity * 24 : 0));
-  while (tr.nextBar < now + barDur() * 1.2) {
+  // 后台定时器被节流后恢复：跳过已过期的小节，不补排；单次至多排四小节（2026-12-05 UI 专项审查 6.1）
+  if (tr.nextBar < now - barDur()) tr.nextBar = now + 0.05;
+  let bars = 0;
+  while (tr.nextBar < now + barDur() * 1.2 && bars++ < 4) {
     scheduleBar(tr, tr.nextBar, barDur());
     tr.nextBar += barDur();
     tr.bar++;
@@ -572,7 +580,7 @@ function scheduleBar(tr: Track, t0: number, dur: number) {
 let activeSfx = 0;
 const recent: Record<string, number> = {};
 function fx(key?: string, max = 3, windowMs = 260): { a: AudioContext; t: number } | null {
-  const a = ac(); if (!a || a.state !== 'running') return null;
+  const a = ac(); if (!a || a.state !== 'running' || muted) return null;   // 静音时不合成音效（2026-12-05 UI 专项审查 6.2）
   if (key) {
     const now = performance.now(), k0 = key + ':' + Math.floor(now / windowMs);
     recent[k0] = (recent[k0] ?? 0) + 1;
@@ -740,5 +748,14 @@ if (typeof window !== 'undefined') {
   const go = () => { mediaUnlock(); unlockAudio(); };
   for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, go, { capture: true });
   // 切后台再回来：iOS 会把音频上下文挂起，回来时在手势之外先试一次恢复
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx?.state === 'suspended') void ctx.resume().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      // 切到后台就停排程，回来再从头接上，不补排过期小节（2026-12-05 UI 专项审查 6.1）
+      if (timer) { clearInterval(timer); timer = 0; }
+      return;
+    }
+    if (ctx?.state === 'suspended') void ctx.resume().catch(() => {});
+    if (ctx && track) track.nextBar = ctx.currentTime + 0.05;
+    if (!timer && ctx) { timer = window.setInterval(tick, 120); tick(); }
+  });
 }

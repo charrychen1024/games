@@ -37,6 +37,8 @@ export function newsArt(): NewsArt {
     tl?.kill(); tl = null;
     loops.forEach(x => x.kill()); loops = [];
     gsap.killTweensOf([bg, rays, glow, ring, ico, shine]);
+    // 快切卡时不留上一条的位移、亮度（2026-12-05 UI 专项审查 5.4）
+    for (const e of [bg, rays, glow, ring, ico, shine, el]) { e.style.transform = ''; e.style.filter = ''; e.style.opacity = ''; }
     fx.replaceChildren();
   };
   /** 一簇粒子：从 (x,y)（百分比）向外迸或向上飘 */

@@ -82,6 +82,27 @@ export const savesDialog = {
 
   saveSlot(this: App, slot: Slot) {
     if (this.resolving) return;
+    // 已占用的手动槽先问一句（与新局、导入、删除同强度）；旧份仍自动留底可「找回」（2026-12-05 UI 专项审查 P1-4）
+    const old = loadFrom(this.kv, slot);
+    if (old && slot !== 'auto' && slot !== 'sample') {
+      const mine = this.saveLabel(this.s!);
+      if (old.label !== mine) {
+        this.modal('save', `覆盖存档 ${slot}？`, '这一栏已有一局，覆盖后旧局留一份「上一份」可找回', [
+          h('div', { class: 'save-note warn' }, ic('info'), `旧：${old.label}`),
+          h('div', { class: 'save-note' }, ic('save'), `新：${mine}`),
+        ], [
+          { label: '取消', icon: 'exit', id: 'overwrite-cancel', onclick: () => { this.openSaves(false); return false; } },
+          { label: '覆盖', icon: 'save', primary: true, id: 'overwrite-ok', onclick: () => { this.writeSlot(slot); return false; } },
+        ]);
+        return;
+      }
+    }
+    this.writeSlot(slot);
+  },
+
+  /** 真正写入手动槽（覆盖确认之后） */
+  writeSlot(this: App, slot: Slot) {
+    if (this.resolving) return;
     if (this.orders.length) this.toast('本月未结束的命令不会存入', 'info');
     if (!saveTo(this.kv, slot, this.s!, this.saveLabel(this.s!))) { this.saveFailed(`存档 ${slot}`); return; }
     this.closeModal();
@@ -183,7 +204,8 @@ export const savesDialog = {
     try {
       const r = await importSaveText(this.kv, text);
       this.closeModal();
-      if (r.kind === 'single') { this.start(r.file.state, false); this.toast('已导入：' + r.file.label, 'load'); return; }
+      // 导入后立刻落盘：否则直接刷新会回到导入前的旧局（2026-12-05 UI 专项审查 P1-3）
+      if (r.kind === 'single') { this.start(r.file.state, false); this.autoSave(); this.toast('已导入并存好：' + r.file.label, 'load'); return; }
       if (r.slots.length) this.toast(`已导入 ${r.slots.length} 份存档${r.failed.length ? `，${r.failed.length} 份未能写入或已损坏` : ''}`, 'load');
       else this.saveFailed(`导入的 ${r.failed.length} 份存档`);
       if (!this.s) this.showTitle();

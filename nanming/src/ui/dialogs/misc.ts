@@ -17,6 +17,7 @@ import { ic } from '../common';
 import { tierFold, DIALOG_DETAIL } from '../layout/tierFold';
 import type { Party, Hat } from '../scene';
 import { polityOf } from '../../core/regime';
+import { isolate } from '../layout/isolate';
 
 export const miscDialog = {
   /* ================= 弹窗 ================= */
@@ -28,9 +29,9 @@ export const miscDialog = {
     // 手机：标题栏左侧一枚返回（规格 E2-7）；从列表点进来的详情，返回回到列表（E2-8）。别的档位不显示
     const back = this.backNext; this.backNext = undefined;
     const db = h('div', { class: 'db' }, ...body);
-    const dlg = h('div', { class: 'dialog hud' + (size ? ' ' + size : ''), role: 'dialog' },
+    const dlg = h('div', { class: 'dialog hud' + (size ? ' ' + size : ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-title' },
       h('div', { class: 'dh' }, buttons.length ? h('button', { class: 'dh-back ph-only', type: 'button', 'aria-label': '返回', onclick: () => { this.closeModal(); if (back) setTimeout(back, 0); } }, '‹') : null,
-        h('div', { class: 'emb' }, ic(icon)), h('div', null, h('h2', null, title), sub ? h('small', null, sub) : null)),
+        h('div', { class: 'emb' }, ic(icon)), h('div', null, h('h2', { id: 'dlg-title' }, title), sub ? h('small', null, sub) : null)),
       db);
     // 首屏与详情（规格 E3-1）：说明性的段落归详情，手机上点“详情”才展开
     tierFold(db, 'dlg:' + title, DIALOG_DETAIL);
@@ -45,10 +46,17 @@ export const miscDialog = {
       dlg.append(foot);
     }
     m.append(dlg);
+    // 背景不可交互：Tab 与读屏都留在弹窗里（与选势力、旋转遮罩同一套）
+    this.modalUndo?.();   // 弹窗里再开弹窗：先还原上一次的 inert，免得关闭后背景一直不可交互
+    // 旋转遮罩比弹窗更外层：开着弹窗时竖过来，「竖屏继续」必须点得动（2026-12-05 复核）
+    this.modalUndo = isolate([...$('#app').children], [m, $('#toast'), $('#rotate'), $('#tooltip')]);
     m.onclick = e => { if (e.target === m && buttons.length) this.closeModal(); };
     scroll();
-    gsap.fromTo(dlg, { scale: 0.88, opacity: 0, y: 12 }, { scale: 1, opacity: 1, y: 0, duration: 0.3, ease: 'back.out(1.7)' });
-    gsap.from(dlg.querySelectorAll('.opt, .gopt, .lrow, .slot, .tile'), { opacity: 0, y: 10, duration: 0.25, stagger: 0.03, delay: 0.1 });
+    if (isReduced()) gsap.fromTo(dlg, { opacity: 0 }, { opacity: 1, duration: 0.15 });
+    else {
+      gsap.fromTo(dlg, { scale: 0.88, opacity: 0, y: 12 }, { scale: 1, opacity: 1, y: 0, duration: 0.3, ease: 'back.out(1.7)' });
+      gsap.from(dlg.querySelectorAll('.opt, .gopt, .lrow, .slot, .tile'), { opacity: 0, y: 10, duration: 0.25, stagger: 0.03, delay: 0.1 });
+    }
     requestAnimationFrame(() => { if (!dlg.contains(document.activeElement)) dlg.querySelector<HTMLElement>('button:not([disabled]):not(.dh-back)')?.focus({ preventScroll: true }); });
     return dlg;
   },
@@ -56,6 +64,7 @@ export const miscDialog = {
   closeModal(this: App) {
     const done = this.modalDone; this.modalDone = undefined;
     closeSelects(); this.forcedModal = false;
+    this.modalUndo?.(); this.modalUndo = null;
     $('#modal').classList.add('hidden'); clear($('#modal'));
     const o = this.modalOpener; this.modalOpener = null;
     if (o && o.isConnected && !o.closest('#modal')) o.focus({ preventScroll: true });

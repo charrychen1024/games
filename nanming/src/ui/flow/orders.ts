@@ -1,6 +1,8 @@
 /* 排令：行军与选目标、加令撤令、预估局势、令旗栏 */
 import type { GameState, Order, NodeId } from '../../core/types';
 import { h, $, clear } from '../dom';
+import { inputKind } from '../input/bind';
+import { clearTargetPreview } from '../input/mapInput';
 import gsap from 'gsap';
 import { click, stampSfx, orderSfx } from '../audio';
 import { portrait } from '../lazy';
@@ -49,6 +51,7 @@ export const orderFlow = {
 
   /** 进入选目标：屏幕上方一条提示带“取消”；点空地、右键、Esc、再点一次出征都可取消 */
   beginTarget(this: App, army: string, text: string, cb: (node: NodeId) => void, onArmy?: (foe: string) => void, mode: 'march' | 'supply' = 'march') {
+    clearTargetPreview();   // 换成另一种目标命令时，上一次的预览不算数（2026-12-05 复核）
     this.targetMode = mode;
     this.map.view.targeting = { army, path: null };
     this.targetCb = cb;
@@ -58,13 +61,14 @@ export const orderFlow = {
     if (isPhone()) { $('#panel').classList.add('hidden'); $('#cmddock').classList.add('hidden'); this.hideRing(); }
     document.getElementById('targetbar')?.remove();
     const bar = h('div', { id: 'targetbar', class: 'hud' }, ic('target'), h('span', null, text),
-      h('small', null, '点空地、右键或 Esc 也可取消'),
+      h('small', null, inputKind() === 'touch' ? '点空地或「取消」也可取消' : '点空地、右键或 Esc 也可取消'),
       h('button', { id: 'target-cancel', ...cmdAttr('cancel'), onclick: (e: Event) => { e.stopPropagation(); click(); this.endTarget(); } }, ic('close'), '取消'));
     $('#app').append(bar);
     gsap.fromTo(bar, { y: -12, opacity: 0 }, { y: 0, opacity: 1, duration: isReduced() ? 0.01 : 0.2 });
   },
 
   endTarget(this: App) {
+    clearTargetPreview();
     this.map.view.targeting = null;
     this.targetCb = null;
     this.targetArmy = null;
