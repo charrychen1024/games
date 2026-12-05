@@ -14,6 +14,7 @@ import { retreatCity, siegeRatioText } from '../core/military';
 import { commandsArmy, nodeName as nodeNameOf } from '../core/state';
 import { portrait } from './portrait';
 import { h, $, clear, wan } from './dom';
+import { commandsBlocked } from './input/commands';
 import { iconSvg } from './icons';
 import { setScene, setIntensity, click, gong, battleSfx } from './audio';
 import { barkLine } from './barks';
@@ -220,6 +221,14 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   }
 
   /* ---------- 底栏：各营卡片 + 全军号令 ---------- */
+  /** 攻城方略的快算结果按战局记一次（2026-12-05 审查 F6）：每次重绘都重跑五局，桌面 160–235ms、手机更久。
+   *  局面（双方兵力、城防、种子）没变就复用；变了才重算。 */
+  let trialCache: { key: string; q: ReturnType<typeof quickTrials> } | null = null;
+  const trialsOnce = () => {
+    const key = `${b0.seed}|${ssim ? `${ssim.att.start}|${ssim.def.start}|${Math.round(ssim.segs.reduce((n, g) => n + Math.max(0, g.hp), 0))}` : ''}`;
+    if (!trialCache || trialCache.key !== key) trialCache = { key, q: quickTrials(b0) };
+    return trialCache.q;
+  };
   function renderUi() {
     const who = document.getElementById('battle-who'); if (who) who.textContent = whoText();
     if (!paused || phase !== 'fight') pauseWhy = '';
@@ -251,7 +260,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       const ratio = siegeRatioText(ssim!.att.start / Math.max(1, ssim!.def.start));
       const need = 1.6 + wall / 40;   // 约需几比一（墙六十约三比一）
       // 代价：按本场兵力、士气、编成、城防由部将快算五局，写明胜几局、平均折多少；建议与推荐按钮都以此为准（2026-11-28 第三轮审查：写“足以强攻”而快算 0/5）
-      const q = quickTrials(b0), tWin = q.wins, tLoss = q.avgLoss;
+      const q = trialsOnce(), tWin = q.wins, tLoss = q.avgLoss;
       const cost = `部将快算五局：胜 ${tWin}，我军平均折 ${wan(tLoss)}`;
       const advice = tWin <= 1 ? '强攻多半折兵而无功，宜先围困断粮，或增兵再攻' : tWin <= 3 ? '胜负难料：先炮击、擂鼓，城门一破再全军登城' : '兵力足以强攻：全军撞门登城，宜速战';
       void need;
@@ -534,7 +543,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     raf = requestAnimationFrame(frame);
     const dtReal = Math.min(0.1, (now - last) / 1000); last = now;
     // 战机卡在时，战局一律停住（不因按空格、点倍速而推进；2026-11-28 审查）
-    if (phase === 'fight' && !paused && !momentEl) {
+    // 竖屏遮罩期间战局停表：玩家看不了也操作不了，不该照掉兵（2026-12-05 审查）
+    if (phase === 'fight' && !paused && !momentEl && !commandsBlocked()) {
       acc += dtReal * speed;
       while (acc >= 0.1 && !sim.over) {
         acc -= 0.1;
@@ -644,7 +654,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
       if (r && o.odds !== undefined && o.odds < 1) showBanner(`${ok ? '得手' : '失手'} · ${txt}`, ok ? 'good' : 'bad'); else say(`${m.title}：${txt}`, 'good');
       setTimeout(() => {
         momentEl?.remove(); momentEl = null; momentPick = null;
-        paused = wasPaused && !autoMe ? false : false;
+        // 战机择定后恢复原先的暂停状态（2026-12-05 审查 F7：旧写法两支都是 false，玩家按了暂停也被强行继续）
+        paused = wasPaused && !autoMe;
         renderUi();
       }, isReduced() ? 300 : 1300);
     };

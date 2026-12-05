@@ -36,6 +36,7 @@ export function orderHit(after: GameState, t: number, f = after.player): OrderHi
   const g = new Map<string, { node: string; field: LedgerField; delta: number; text: string; big: number; ref?: string }>();
   for (const e of after.ledger) {
     if (e.turn !== t || e.src.kind !== 'order' || !SCALE[e.field] || after.cities[e.node]?.controller !== f) continue;
+    if (e.src.faction && e.src.faction !== f) continue;   // 电脑的赠银、调饷不算你的命令（B6）
     const k = `${e.node}|${e.field}|${e.src.ref ?? ''}`;
     const x = g.get(k) ?? { node: e.node, field: e.field, delta: 0, text: e.text, big: 0, ref: e.src.ref };
     x.delta += e.delta;

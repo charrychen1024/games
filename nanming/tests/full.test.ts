@@ -74,7 +74,14 @@ describe('继统：君主被俘后玩家议定监国、另立、迎回或权臣�
     expect(lead.royal).toBeTruthy();
     // 名号带“监国”者（潞王）只监国、不改元；其余宗室即位改元
     if (lead.royal!.era.includes('监国')) expect(lead.title).toBe('监国');
-    else expect(dateLabel(polityOf(s, 'ming'), s.turn)).toContain(lead.royal!.era);
+    else {
+      // 逾年改元者（永历）即位当年仍沿用旧年号，次年正月才起算元年（2026-12-05 审查修正）
+      const pol = polityOf(s, 'ming');
+      const era = pol.eras.find(e => e.name === lead.royal!.era)!;
+      expect(era).toBeTruthy();
+      const y = era.firstYear;
+      expect(dateLabel(pol, turnOf(y, 1))).toContain(lead.royal!.era + '元年');
+    }
   });
   it('权臣主事：不改元，下属服从下降', () => {
     const s = createGame('hongguang');

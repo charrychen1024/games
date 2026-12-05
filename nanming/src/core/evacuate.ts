@@ -35,7 +35,8 @@ export function evacPlan(s: GameState, f: string, node: string, to: string, opts
   const troops = Math.round(c.garrison * (besieged ? 0.7 : 0.95));
   const silver = Math.round(Math.max(0, c.silver) * (besieged ? 0.5 : 1));
   const pop = !besieged && opts.people ? Math.round(c.pop * 0.3 * 100) / 100 : 0;
-  const grain = besieged ? 0 : Math.round(Math.min(c.grain, c.garrison * 3 + pop * 100) / 100) * 100;
+  // 向下取整并封顶于库存：四舍五入会凭空造粮（2026-12-05 审查：仓粮 1050 → 车队 1085，全图粮 +35）
+  const grain = besieged ? 0 : Math.min(c.grain, Math.floor(Math.min(c.grain, c.garrison * 3 + pop * 100) / 100) * 100);
   const leftGrain = Math.max(0, Math.round(c.grain - grain)), leftSilver = Math.max(0, Math.round(c.silver - silver));
   const burnt = opts.scorch ? { grain: leftGrain, silver: leftSilver, wall: Math.round(c.wall * 0.3) } : null;
   return { besieged, days: leg.days, months: Math.max(1, Math.ceil(leg.days / 30)), path: leg.path, troops, silver, grain: Math.round(grain * leg.keep), pop,
@@ -45,10 +46,10 @@ export function evacPlan(s: GameState, f: string, node: string, to: string, opts
 export function applyEvacuate(s: GameState, f: string, o: { id: string; node: string; to: string; people?: boolean; scorch?: boolean }) {
   const p = evacPlan(s, f, o.node, o.to, o);
   const isPlayer = f === s.player;
-  const src = { kind: 'order' as const, ref: o.id, turn: s.turn };
+  const src = { kind: 'order' as const, ref: o.id, turn: s.turn, faction: f };
   if (p.error) { if (isPlayer) report(s, { cat: '内政', node: o.node, text: `撤离${nodeName(o.node)}未成：${p.error}。`, src }); return; }
   const c = s.cities[o.node];
-  const g0 = c.garrison, grainOut = Math.min(c.grain, Math.round(Math.min(c.grain, c.garrison * 3 + p.pop * 100) / 100) * 100);
+  const g0 = c.garrison, grainOut = Math.min(c.grain, Math.floor(Math.min(c.grain, c.garrison * 3 + p.pop * 100) / 100) * 100);
   bump(s, o.node, 'garrison', -g0, p.besieged ? '突围而出' : '撤离', src);
   if (p.silver) bump(s, o.node, 'silver', -p.silver, '撤离时运走', src);
   if (!p.besieged && grainOut) bump(s, o.node, 'grain', -grainOut, '撤离时运走', src);

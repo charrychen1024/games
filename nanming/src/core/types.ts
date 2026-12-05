@@ -241,7 +241,9 @@ export interface Mission {
 
 /* ---------- 因果账 ---------- */
 export type LedgerField = 'grain' | 'silver' | 'pop' | 'minxin' | 'garrison' | 'wall' | 'order' | 'agri' | 'commerce' | 'edu';
-export interface CauseSrc { kind: 'order' | 'policy' | 'event' | 'battle' | 'siege' | 'upkeep' | 'income' | 'remit' | 'disaster' | 'diplomacy'; ref?: string; turn?: number }
+export interface CauseSrc { kind: 'order' | 'policy' | 'event' | 'battle' | 'siege' | 'upkeep' | 'income' | 'remit' | 'disaster' | 'diplomacy'; ref?: string; turn?: number;
+  /** 下这道命令的是谁（2026-12-05 审查 B6）：电脑赠银、调饷进玩家城，账上不能写成「你的命令」 */
+  faction?: FactionId }
 export interface LedgerEntry {
   turn: number;
   node: NodeId;

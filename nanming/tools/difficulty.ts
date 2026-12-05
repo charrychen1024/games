@@ -66,21 +66,31 @@ export function metrics(gs: Game[], lastYear = 1662) {
     cityYears: Math.round(median(gs.map(g => g.cityMonths / 12 / Math.max(1, g.startCities))) * 10) / 10,
     endCities: median(gs.map(g => g.endCities)),
     grow: pct(gs.map(g => g.endCities > g.startCities)),
+    // 绝对口径（2026-12-05 审查）：原 grow 以开局城数为基准，大西 1 城起、弘光 31 城起，
+    // 「终局比开局多」对两家完全不是一回事，五家星级因此不可比。改用统一的绝对城数门槛。
+    hold30: pct(gs.map(g => g.endCities >= 30)),
+    hold60: pct(gs.map(g => g.endCities >= 60)),
+    cityYearsAbs: Math.round(median(gs.map(g => g.cityMonths / 12)) * 10) / 10,
     errors: gs.filter(g => g.error).length,
     avgMs: Math.round(gs.reduce((n, g) => n + g.ms, 0) / Math.max(1, gs.length)),
   };
 }
 type M = ReturnType<typeof metrics>;
 
-/** B2-3 档位（2026-12-03 第一轮后修订）：千局代玩无一统一，统一率分不出档，改看代玩的两年存活、中位存活年、都城保有与扩张。
- *  ★ 两年存活≥95%、中位存活到剧本终了、终局城数多于开局≥50%；★★ 两年存活≥95%、中位存活年≥1660、扩张≥25%；
- *  ★★★ 两年存活≥90%、中位存活年≥1658、都城保有≥75%；★★★★ 两年存活≥80%、中位存活年≥1654；其余 ★★★★★。统一率≥1% 时再按原表取较易的一档。 */
+/** B2-3 档位（2026-12-05 第二次修订，按当日五家各 20 局代玩实测定标）：
+ *  扩张改用**绝对城数**门槛 hold30（终局≥30 城的局数占比），五家可比——旧 grow 以开局城数为基准，
+ *  大西 1 城起、弘光 31 城起，「终局比开局多」对两家不是一回事。
+ *  ★ 两年存活≥95%、中位存活到剧本终了、hold30≥50%（实测大清 55%）；
+ *  ★★ 两年存活≥95%、中位存活年≥1660、hold30≥20%；
+ *  ★★★ 两年存活≥90%、中位存活年≥1658、都城保有≥75%（实测大西 1659／85%）；
+ *  ★★★★ 两年存活≥80%、中位存活年≥1654、都城保有≥60%（实测弘光 1655／90%；大顺都城仅 40%，落到五星）；
+ *  其余 ★★★★★（实测大顺首危机第 6 月、郑氏中位 1653.5）。统一率≥1% 时再按原表取较易的一档。 */
 export function starsOf(m: M): number {
   let st = 5;
-  if (m.survive2y >= 80 && m.medianFallYear >= 1654) st = 4;
+  if (m.survive2y >= 80 && m.medianFallYear >= 1654 && m.capital2y >= 60) st = 4;
   if (m.survive2y >= 90 && m.medianFallYear >= 1658 && m.capital2y >= 75) st = 3;
-  if (m.survive2y >= 95 && m.medianFallYear >= 1660 && m.grow >= 25) st = 2;
-  if (m.survive2y >= 95 && m.medianFallYear >= 1662 && m.grow >= 50) st = 1;
+  if (m.survive2y >= 95 && m.medianFallYear >= 1660 && m.hold30 >= 20) st = 2;
+  if (m.survive2y >= 95 && m.medianFallYear >= 1662 && m.hold30 >= 50) st = 1;
   const byUni = m.unifyRate >= 30 ? 1 : m.unifyRate >= 15 ? 2 : m.unifyRate >= 5 ? 3 : m.unifyRate >= 1 ? 4 : 5;
   return Math.min(st, byUni);
 }

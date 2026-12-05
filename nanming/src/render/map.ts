@@ -6,7 +6,7 @@ import { Delaunay } from 'd3-delaunay';
 import type { GameState, Army } from '../core/types';
 import { NODES, NODE, ROUTES, RIVERS, CANALS, LAKES, GREAT_WALL } from '../data/geography';
 import type { Route } from '../core/types';
-import { loadRelief, paintRelief, grainTile, snapRiver, type Relief } from './relief';
+import { loadRelief, paintReliefAsync, grainTile, snapRiver, type Relief, type ReliefImages } from './relief';
 import reliefUrl from '../assets/relief.png?url';
 import { POLITIES } from '../data/factions';
 import { project, WORLD_W, WORLD_H, worldToScreen, screenToWorld, flatV, flatW, flatZ, depthAt, type Camera } from './projection';
@@ -111,6 +111,8 @@ export class MapRenderer {
   w = 0;
   h = 0;
   relief: Relief | null = null;
+  /** 着色好的地形图（分片画完后缓存，换画质、海岸线先到位时直接复用） */
+  reliefImg: ReliefImages | null = null;
   flats: HTMLCanvasElement[] | null = null;
   /** 世界坐标 → 屏幕坐标（含 2.5D 倾斜） */
   toScreen(x: number, y: number): [number, number] { return worldToScreen(this.cam, this.w, this.h, x, y); }
@@ -132,16 +134,18 @@ export class MapRenderer {
       }
       this.landPath = p;
       this.landReady = true;
-      this.base = this.buildBase(this.relief);
+      this.base = this.buildBase(this.relief, this.reliefImg);
       this.invalidate();
     }).catch(err => console.warn('land', err));
     this.buildCells();
     this.buildWater(null);
     this.base = this.buildBase(null);
-    loadRelief(reliefUrl).then(r => {
+    loadRelief(reliefUrl).then(async r => {
       this.relief = r;
       this.buildWater(r);
-      this.base = this.buildBase(r);
+      // 着色分片进行（2026-12-05 审查 D1）：整幅一次画完要占住主线程近半秒，低端机数秒
+      this.reliefImg = await paintReliefAsync(r);
+      this.base = this.buildBase(r, this.reliefImg);
       this.reliefReady = true;
       this.invalidate();
     }).catch(err => console.warn('relief', err));
@@ -214,7 +218,7 @@ export class MapRenderer {
   }
 
   /* ---------- 底图：真实地形晕渲 + 道路 + 长城 ---------- */
-  buildBase(r: Relief | null): HTMLCanvasElement {
+  buildBase(r: Relief | null, img: ReliefImages | null = null): HTMLCanvasElement {
     const c = document.createElement('canvas');
     // 底图面积压在单画布上限与画布总内存预算之内（iOS Safari，规格 C4-4）
     const BS = budget.scale('map:base', WORLD_W, WORLD_H, BASE_SCALE);
@@ -226,7 +230,6 @@ export class MapRenderer {
     g.scale(BS, BS);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    const img = r ? paintRelief(r) : null;
     // 海
     if (img) g.drawImage(img.sea, 0, 0, WORLD_W, WORLD_H);
     else { g.fillStyle = '#3f7f97'; g.fillRect(0, 0, WORLD_W, WORLD_H); }

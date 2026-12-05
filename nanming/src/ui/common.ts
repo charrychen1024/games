@@ -33,12 +33,14 @@ export const ORDER_ICON: Record<Order['kind'], string> = { trade: 'grain', loan:
 export const HINT_KEY = 'nanming:hint';
 
 /** 选势力卡片：难度、一句处境、目标。星级按 tools/difficulty.ts 实测定（规格 B2-3，2026-12-04） */
+/* 星级按代玩实测（规格 B2-3、B-V5）：2026-12-05 五家各 20 局（种子 1–20，AI 远征改动撤回后），弘光 3、清 1、大顺 5、大西 3、郑 4。
+   数据与门槛见 tools/difficulty.ts 的 starsOf 与 Docs/全面独立审查-2026-12-05.md；真人试玩复核尚未做。 */
 export const PICK: { id: string; name: string; stars: number; z: number; line: string; situation: string; goal: string }[] = [
   { id: 'hongguang', name: '弘光朝廷', stars: 3, z: 1.5, line: '坐拥江南财赋，号令却出不了南京。', situation: '福王在南京即位。江北四镇各拥重兵，朝中党争不息。', goal: '路线要明：驾驭四镇，守住长江，再图恢复' },
   { id: 'qing', name: '大清', stars: 1, z: 1.2, line: '铁骑新入关，天下尚未归心。', situation: '清军入北京。大顺西撤，江南另立新君。', goal: '兵强势稳，比的是一统之速：先逐大顺，再定江南' },
-  { id: 'shun', name: '大顺', stars: 4, z: 1.3, line: '山海关新败，退守关中。', situation: '李自成弃北京西走。清军与吴三桂紧追不舍。', goal: '开局即危，一步失误难挽：择地站稳，收拾人心' },
-  { id: 'xi', name: '张献忠部', stars: 2, z: 1.3, line: '溯江入蜀，天府之国就在眼前。', situation: '西营已据夔州，兵锋直指重庆、成都。四川明军单薄。', goal: '有压力，失误可挽回：取成都，建大西，进而争雄' },
-  { id: 'zheng', name: '福建郑氏', stars: 4, z: 1.5, line: '海上船队与贸易都在手里。', situation: '郑芝龙受明封爵，海舶无郑氏令旗不得往来。', goal: '强邻压境，守土最难：以海养兵，奉明或自立由你' },
+  { id: 'shun', name: '大顺', stars: 5, z: 1.3, line: '山海关新败，退守关中。', situation: '李自成弃北京西走。清军与吴三桂紧追不舍。', goal: '先求生存：开局即危，择地站稳，收拾人心' },
+  { id: 'xi', name: '张献忠部', stars: 3, z: 1.3, line: '溯江入蜀，天府之国就在眼前。', situation: '西营已据夔州，兵锋直指重庆、成都。四川明军单薄。', goal: '路线要明：取成都，建大西，进而争雄' },
+  { id: 'zheng', name: '福建郑氏', stars: 4, z: 1.5, line: '海上船队与贸易都在手里。', situation: '郑芝龙受明封爵，海舶无郑氏令旗不得往来。', goal: '开局就要处理危机：强邻压境，以海养兵，奉明或自立由你' },
 ];
 
 /** 内联图标元素 */

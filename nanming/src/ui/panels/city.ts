@@ -9,7 +9,7 @@ import { shortDate } from '../../core/calendar';
 import { POLITIES } from '../../data/factions';
 import { isReduced } from '../motion';
 import { NODE } from '../../data/geography';
-import { friendly, hostile, roughTroops, charName, topOf } from '../../core/state';
+import { friendly, hostile, roughTroops, charName, topOf, mineCause } from '../../core/state';
 import { popTip, devTip, reached, MILESTONE_NAME, type DevKey } from '../../core/develop';
 import { POLICY_NAME, POLICY_HINT, upkeepOf, monthlyIncome, cityForecast, yearOutlook, grainPrice, marketCap } from '../../core/economy';
 import { siegeAwe, siegeRatioText } from '../../core/military';
@@ -253,13 +253,13 @@ export const cityPanel = {
         if (m) { m.delta += e.delta; m.n++; } else merged.set(k, { delta: e.delta, e: grouped ? { ...e, text: '各城起运、解饷' } : e, n: 1 });
       }
       for (const { delta, e, n } of [...merged.values()].sort((a, b) => a.delta - b.delta)) {
-        const isOrder = e.src.kind === 'order';
+        const isOrder = mineCause(s, e.src);
         if (n > 1) e.text = `${e.text}（${n} 城）`;
         box.append(h('div', { class: 'row' + (isOrder ? ' mine' : ''), title: e.text }, ic(isOrder ? 'appoint' : e.src.kind === 'event' ? 'event' : e.src.kind === 'battle' || e.src.kind === 'siege' ? 'war' : delta >= 0 ? 'agri' : 'troops'),
           h('span', { class: 't' }, isOrder ? `${e.text} · 你的命令` : e.text), h('b', { class: delta >= 0 ? 'up' : 'down' }, signed(delta))));
       }
     }
-    const orders = s.ledger.filter(e => e.node === id && e.src.kind === 'order' && e.turn < turn && e.turn >= turn - 6);
+    const orders = s.ledger.filter(e => e.node === id && mineCause(s, e.src) && e.turn < turn && e.turn >= turn - 6);
     if (orders.length) {
       box.append(h('div', { class: 'row head' }, ic('hourglass'), h('span', { class: 't' }, '此前的命令'), h('b', null, '')));
       const seen = new Set<string>();
@@ -285,10 +285,11 @@ export const cityPanel = {
         ...(['grain', 'silver'] as const).map(f => h('b', { class: net(f) >= 0 ? 'up' : 'down' }, ic(f), signed(net(f)))));
       const body = h('div', { class: 'lg-mb' });
       for (const e of [...list].sort((a, b) => a.delta - b.delta)) {
-        const mine = e.src.kind === 'order';
-        const why = h('div', { class: 'lg-why hidden' }, ic(mine ? 'appoint' : 'why'), mine ? `源自 ${shortDate(e.src.turn ?? e.turn)} 你的命令：${e.text}` : `${SRC[e.src.kind] ?? '常例'}：${e.text}`);
+        const mine = mineCause(s, e.src);
+        const who = e.src.kind === 'order' && !mine ? `${s.factions[e.src.faction!]?.name ?? '他方'}的调度` : SRC[e.src.kind] ?? '常例';
+        const why = h('div', { class: 'lg-why hidden' }, ic(mine ? 'appoint' : 'why'), mine ? `源自 ${shortDate(e.src.turn ?? e.turn)} 你的命令：${e.text}` : `${who}：${e.text}`);
         body.append(h('button', { class: 'row lg-r' + (mine ? ' mine' : ''), type: 'button', onclick: () => why.classList.toggle('hidden') },
-          ic(FIELD_ICON[e.field]), h('b', { class: e.delta >= 0 ? 'up' : 'down' }, signed(e.delta)), h('span', { class: 't' }, mine ? '你的命令' : SRC[e.src.kind] ?? e.text)), why);
+          ic(FIELD_ICON[e.field]), h('b', { class: e.delta >= 0 ? 'up' : 'down' }, signed(e.delta)), h('span', { class: 't' }, mine ? '你的命令' : who)), why);
       }
       grp.append(head, body);
       box.append(grp);

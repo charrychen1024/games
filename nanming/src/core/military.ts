@@ -381,7 +381,12 @@ export function applyBattle(s: GameState, b: BattleState, manual: boolean) {
     // 败方后撤
     const losers = (b.winner === 'att' ? defArmies : attArmies).filter(a => s.armies[a.id]);
     if (b.roadTo) {
-      for (const a of [...attArmies, ...defArmies]) {
+      // 败方仍须退走：两军 location 都已被 moveArmies 设成相遇点、path 已空，
+      // 旧写法「退回来路」取到的就是原地，两军叠在一处下月再战（2026-12-05 审查）。
+      const routed = b.outcome === 'rout' || b.outcome === 'collapse';
+      const beaten = b.outcome === 'rout' || b.outcome === 'repulsed' || b.outcome === 'collapse' || b.outcome === 'retreat';
+      if (beaten) for (const a of losers) if (s.armies[a.id]) retreat(s, a, routed);
+      for (const a of [...attArmies, ...defArmies].filter(x => s.armies[x.id] && !(beaten && losers.some(l => l.id === x.id)))) {
         // 退回自己的来路。若连出发城也已闭关，宁可滞留途中，勿把军队送进禁入城。
         const end = [a.location, a.path[0]].find(id => id && !closedTo(s, a.faction, id));
         if (end) {
@@ -429,7 +434,7 @@ export function takeCaptives(s: GameState, winners: Army[], loserLoss: number, b
     if (mine) report(s, { cat: '军报', node, text: `${w.name}收编降卒 ${troopsText(n)}，兵力增至 ${troopsText(w.troops)}；新附之卒未经训练、人心未附，全军士气降至 ${w.morale}。`, src: { kind: 'order', ref: w.id } });
   } else {
     const c = s.cities[node];
-    if (c) bump(s, node, 'minxin', 3, `${w.name}释归降卒`, { kind: 'order', ref: w.id });
+    if (c) bump(s, node, 'minxin', 3, `${w.name}释归降卒`, { kind: 'order', ref: w.id, faction: topOf(s, w.faction) });
     s.flags['mercy_' + topOf(s, w.faction)] = s.turn;
     if (mine) report(s, { cat: '军报', node, text: `${w.name}释归降卒 ${troopsText(n)}，发给路费遣还乡里。仁义之名传开，一年之内各城更肯归附。`, src: { kind: 'order', ref: w.id } });
   }
@@ -463,7 +468,7 @@ export function retreat(s: GameState, a: Army, routed: boolean) {
     const lost = Math.round(a.troops * 0.5);
     a.troops -= lost;
     a.morale = Math.max(5, a.morale - 20);
-    a.path = []; a.order = { kind: 'hold' };
+    a.path = []; a.progress = 0; a.order = { kind: 'hold' };   // 溃散之部不再带着行军进度
     report(s, { cat: '军报', act: 'retreat', from: a.faction, node: a.location, text: `${a.name}退路断绝，溃散 ${troopsText(lost)}。`, faction: a.faction });
   }
   if (a.troops < 300) disband(s, a);
@@ -500,12 +505,17 @@ export function captureChar(s: GameState, id: string, by: string, how: string) {
 export function handover(s: GameState, a: Army) {
   const busy = new Set(Object.values(s.armies).filter(x => x.id !== a.id).map(x => x.commander));
   const cands = Object.values(s.chars).filter(c => c.faction === a.faction && c.status === 'active' && !busy.has(c.id) && s.factions[a.faction]?.leader !== c.id);
+  // 在任主官优先不动（领兵即离任，与玩家自己 raise 同规矩）；无他人可用时才取主官，并随即卸任
+  const governing = new Set(Object.values(s.cities).map(c => c.governor).filter(Boolean) as string[]);
   const near = cands.filter(c => c.location === a.location);
-  const pick = (near.length ? near : cands).sort((x, y) => y.ab.tong - x.ab.tong)[0];
+  const pool = near.length ? near : cands;
+  const pick = pool.sort((x, y) => (governing.has(x.id) ? 1 : 0) - (governing.has(y.id) ? 1 : 0) || y.ab.tong - x.ab.tong)[0];
   const old = charName(s, a.commander);
   if (pick) {
     a.commander = pick.id;
     pick.location = a.location;
+    // 领兵即离任：不得一人同时统兵与治城（2026-12-05 审查：自动交接破例，玩家还调不走）
+    for (const c of Object.values(s.cities)) if (c.governor === pick.id) delete c.governor;
     a.morale = Math.max(5, a.morale - 8);
     report(s, { cat: '人事', node: a.location, text: `军权交接：${old}不能视事，${a.name}由${pick.name}接掌，军心稍乱。`, faction: a.faction });
     if (mineSide(s, a.faction)) s.reports[s.reports.length - 1].faction = undefined;
@@ -548,7 +558,7 @@ export function unrest(s: GameState) {
     if (!rngFor(s.seed, 'unrest', s.turn, c.id).chance(0.15)) continue;
     report(s, { cat: '急报', urgent: topOf(s, f) === s.player, node: c.id, text: `${nodeName(c.id)}民心尽失，饥民啸聚，地方豪强据城自守，不复听${factionName(s, f)}号令。` });
     capture(s, c.id, 'local', '归附');
-    c.minxin = Math.max(c.minxin, 30);
+    if (c.minxin < 30) bump(s, c.id, 'minxin', 30 - c.minxin, '豪强据城，裹挟乡里', { kind: 'event', ref: 'unrest:' + c.id, turn: s.turn });
     delete s.flags[k];
   }
 }
@@ -563,12 +573,17 @@ export function tidyPeople(s: GameState) {
     if (!s.armies[a.id]) continue;
     const c = s.chars[a.commander];
     if (!c || c.status !== 'active' || c.faction !== a.faction) handover(s, a);
-    else c.location = a.location;   // 统兵之将的所在随军
+    else {
+      c.location = a.location;   // 统兵之将的所在随军
+      // 兜底：统兵者不得仍挂主官（历史存档或旧路径遗留）
+      for (const city of Object.values(s.cities)) if (city.governor === c.id) delete city.governor;
+    }
   }
   for (const f of Object.values(s.factions).sort((x, y) => x.id < y.id ? -1 : 1)) {
     if (f.defunct || f.id === 'local' || f.id === 'helan' || s.flags['need_succession_' + f.id]) continue;
     const l = s.chars[f.leader];
-    if (l && l.status === 'dead') succession(s, f.id, `${l.name}身故`);
+    // 君主身故，或其人已改隶他家（旧写法只查 dead，被别家挖走的君主永不修复）
+    if (l && (l.status === 'dead' || l.faction !== f.id)) succession(s, f.id, l.status === 'dead' ? `${l.name}身故` : `${l.name}已归${factionName(s, l.faction)}，本方不可无主`);
   }
 }
 

@@ -207,17 +207,21 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
   const late = opt.proxy && vic.filter(c => topOf(s, c.controller) === f).length >= vic.length * 0.6;
   const reach = late ? 150 : fac.overlord ? 12 : f === 'qing' ? 45 : 30;
   for (let round = 0; round < 3 && idle.length; round++) {
+    /* 2026-12-05 审查曾提议放宽远征半径（内陆势力「最近敌城 41 日 > 30 日硬上限」而整月空转）。
+       实测否掉了这个改动：放宽到 150 日五家全部在 1653 年前后覆灭；收到 60 日、再改成「只在停摆时放宽」，
+       大清终局城数中位仍从 64 掉到 23.5。故半径照旧，改动撤回，数据见 Docs/全面独立审查-2026-12-05.md 第八节。 */
+    const R = reach;
     let best: { node: string; score: number; def: number } | null = null;
     const seen = new Set<string>();
     for (const it of idle) for (const [node, d] of Object.entries(it.dist)) {
-      if (d > reach || seen.has(node) || claimed.has(node)) continue;
+      if (d > R || seen.has(node) || claimed.has(node)) continue;
       seen.add(node);
       const c = s.cities[node];
       if (!c || !hostile(s, f, c.controller)) continue;
       const w = areaWeight(s, f, NODE[node].area);
       if (w <= 0) continue;
       const def = holdStrength(s, node);
-      const avail = idle.filter(x => x.dist[node] !== undefined && x.dist[node] <= reach).reduce((m, x) => m + x.power, 0);
+      const avail = idle.filter(x => x.dist[node] !== undefined && x.dist[node] <= R).reduce((m, x) => m + x.power, 0);
       if (avail < def * 1.3) continue;
       const near = Math.min(...idle.filter(x => x.dist[node] !== undefined).map(x => x.dist[node]));
       const score = cityValue(s, node) * w / (near + 6) * (1 + Math.min(1, (avail - def) / Math.max(1, avail)));
@@ -225,7 +229,7 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
     }
     if (!best || !rng.chance(fac.overlord ? 0.4 : 0.9)) break;
     claimed.add(best.node);
-    const group = idle.filter(x => x.dist[best!.node] !== undefined && x.dist[best!.node] <= reach).sort((x, y) => x.dist[best!.node] - y.dist[best!.node]);
+    const group = idle.filter(x => x.dist[best!.node] !== undefined && x.dist[best!.node] <= R).sort((x, y) => x.dist[best!.node] - y.dist[best!.node]);
     let sum = 0;
     for (const it of group) {
       if (sum >= best.def * 1.6) break;

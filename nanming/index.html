@@ -22,6 +22,11 @@
   #boot em { position: absolute; inset: 0 auto 0 0; width: 40%; background: #d9ad5b; animation: nm-boot 1.2s ease-in-out infinite; }
   #boot small { color: #7f6c52; font-size: 12px; }
   @keyframes nm-boot { from { left: -40%; } to { left: 100%; } }
+  /* 载入失败的兜底（审查 D4）：说清原因，给一条出路 */
+  #boot .boot-fail { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: min(88vw, 460px); text-align: center; }
+  #boot .boot-why { font-size: 24px; letter-spacing: 0.06em; color: #f0d79a; }
+  #boot .boot-fail p { margin: 0; color: #b9a684; font-size: 14px; line-height: 1.6; }
+  #boot .boot-fail button { font: inherit; font-size: 16px; padding: 10px 22px; min-height: 44px; border-radius: 8px; border: 1.5px solid #d9ad5b; background: rgba(217,173,91,0.14); color: #f3e6c8; cursor: pointer; }
 </style>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-180.png">

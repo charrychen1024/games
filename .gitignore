@@ -12,6 +12,14 @@ docs/
 !nanming/Docs/
 # 自媒体素材（含主创原话与大体积音视频，不公开）
 nanming/Docs/自媒体素材/
+# 宣发素材（口播、录屏，330MB，不公开）——2026-12-05 审查：此前未被忽略，一次 git add -A 就进公开仓库
+nanming/宣发/
+# 审查附件里的录屏（33MB）不入库，截图仍可入库
+nanming/Docs/审查附件/**/*.mts
+nanming/Docs/审查附件/**/*.mp4
+nanming/Docs/审查附件/**/*.mov
+*.mp4
+*.mts
 *.log
 *.jsonl
 

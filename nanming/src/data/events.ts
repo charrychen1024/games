@@ -207,8 +207,12 @@ export const EVENTS: EventDef[] = [
   },
   {
     id: 'ss_tuqiao', kind: 'shishi', title: '土桥之役', from: 3, to: 5, node: 'yizhen',
-    // 两部须同在江北、相去不过两站，才谈得上争防地
-    cond: s => alive(s, 'gaojie') && alive(s, 'huangdegong') && !!s.armies.a_gao && !!s.armies.a_huang && near(s.armies.a_gao.location, s.armies.a_huang.location, 2),
+    // 两部须同在江北防区、相去不过五站，才谈得上争防地。
+    // 2026-12-05 审查：旧条件只判「相去两站」而 near() 同城即真，两军同在成都也会播报仪真伏击；
+    // 又因开局扬州↔庐州实测五站，正常对局反而永不触发（代玩五局 0/5）。今补防区判定并放宽站数。
+    cond: s => alive(s, 'gaojie') && alive(s, 'huangdegong') && !!s.armies.a_gao && !!s.armies.a_huang
+      && inJiangbei(s.armies.a_gao.location) && inJiangbei(s.armies.a_huang.location)
+      && near(s.armies.a_gao.location, s.armies.a_huang.location, 5),
     text: () => '高杰与黄得功争夺防地，高杰部在仪真土桥伏击黄得功，黄部死伤甚众。两镇几成仇敌。',
     history: '甲申九月，高杰伏兵土桥袭黄得功，史可法居间调停，两镇积怨难解。',
     source: '《明史·黄得功传》；' + SRC_GU + '第三章',
@@ -374,6 +378,9 @@ function yzState(s: GameState): 'surrendered' | 'besieged' | 'relieved' | 'none'
   if (s.flags.sieged_yangzhou !== undefined && ctrl(s, 'yangzhou') !== 'qing') return 'relieved';
   return 'none';
 }
+/** 江北防区（江北诸镇汛地）：长江以北的南直隶诸城。南京、镇江在江南，不在此列。 */
+const JIANGBEI = new Set(['yangzhou', 'yizhen', 'guazhou', 'huaian', 'xuzhou', 'sizhou', 'fengyang', 'shouzhou', 'luzhou', 'chuzhou', 'hezhou']);
+function inJiangbei(node: string): boolean { return JIANGBEI.has(node); }
 function near(a: string, b: string, steps: number): boolean {
   if (a === b) return true;
   const p = shortestPath(a, b, false);

@@ -60,6 +60,12 @@ export function newId(s: GameState, prefix: string): string {
 
 const INDEX_FIELDS: LedgerField[] = ['minxin', 'wall', 'order', 'agri', 'commerce', 'edu'];
 
+/** 这笔账出自玩家自己的命令吗（2026-12-05 审查 B6）：电脑赠银、调饷落在玩家城里，出处仍是电脑，不能标「你的命令」。
+ *  旧存档没有 faction 字段，按原样算作玩家的。 */
+export function mineCause(s: GameState, src: CauseSrc): boolean {
+  return src.kind === 'order' && (!src.faction || src.faction === s.player);
+}
+
 /** 改动城池数值并记入因果账。返回实际变动量。 */
 export function bump(s: GameState, node: string, field: LedgerField, delta: number, text: string, src: CauseSrc): number {
   const c = s.cities[node];

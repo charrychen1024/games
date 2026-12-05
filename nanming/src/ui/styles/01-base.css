@@ -20,6 +20,8 @@
   --panel-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 220, 150, 0.08);
   /* 布局变量（规格 A3-2）：各档位只改这些值。下列为 wide 档；desk 见下方 1380 断点；tablet、phone 由规格 D、E 填写 */
   --panel-w: 360px;
+  /* 大字号时抽屉用 zoom 放大，渲染宽度 = 宽度 × 此系数；不参与 zoom 的政令台、缩放浮钮须按渲染宽度让位（2026-12-05 审查） */
+  --panel-scale: 1;
   --report-w: 380px;
   --armybar-w: 214px;
   --hit: 42px;
@@ -48,7 +50,7 @@ html { touch-action: pan-x pan-y; }
 @supports (-moz-appearance: none) { * { scrollbar-width: thin; scrollbar-color: #8c6a35 rgba(0, 0, 0, 0.25); } }
 ::selection { background: rgba(200, 53, 42, 0.6); color: #fff; }
 button:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0f0c09; color: var(--text); font: var(--fs-body)/1.45 var(--serif); }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #0f0c09; color: var(--text); font: var(--fs-body)/1.45 var(--serif); }
 body { height: 100vh; height: 100dvh; }
 button { font: inherit; color: inherit; cursor: pointer; }
 #app { position: fixed; inset: 0; }

@@ -543,7 +543,9 @@ export function autoMarket(s: GameState, c: City, grain: number, silver: number)
   if (silver >= up.silver * 2 || grain <= keep) return null;
   const sell = Math.min(Math.round((grain - keep) / 100) * 100, room);
   if (sell < 500) return null;
-  const unit = grainPrice(s, c) * 0.85;
+  // 与手动粜粮同一口径：同一市面、同一用量，价差不因「谁来卖」而异
+  // （2026-12-05 审查：自动市粜恒按 0.85 平价，手动还要按市面用量折价，同量差 17.6%，玩家越主动经营越吃亏）
+  const unit = tradeQuote(s, c, -sell).unit;
   return { grain: -sell, silver: Math.round(sell * unit), unit };
 }
 

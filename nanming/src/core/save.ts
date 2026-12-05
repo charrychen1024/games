@@ -56,9 +56,18 @@ export function deserialize(text: string): SaveFile {
   if (text.startsWith(PACK)) text = decompressFromUTF16(text.slice(PACK.length)) ?? '';
   try { f = JSON.parse(text); } catch { throw new Error('存档不是有效的 JSON'); }
   if (!f || f.format !== SAVE_FORMAT) throw new Error('不是南明的存档');
+  // 版本号须是数字：旧写法只比大小，字符串或缺失都能蒙混过关（2026-12-05 审查）
+  if (typeof f.version !== 'number' || !Number.isFinite(f.version)) throw new Error('存档版本号不对');
   if (f.version > SAVE_VERSION) throw new Error('存档来自更新的版本');
   f = migrate(f);
-  if (!f.state || typeof f.state.turn !== 'number' || !f.state.cities) throw new Error('存档内容不完整');
+  // 启动即要用的几块都须在：旧写法只查 turn 与 cities，cities 为字符串、缺 factions 也放行，读档后界面立刻抛错
+  const st = f.state as GameState | undefined;
+  const obj = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x);
+  if (!st || !Number.isFinite(st.turn) || st.turn < 0 || !obj(st.cities) || !obj(st.factions) || !obj(st.chars) || !obj(st.armies))
+    throw new Error('存档内容不完整');
+  if (st.ledger !== undefined && !Array.isArray(st.ledger)) throw new Error('存档内容不完整');
+  if (st.reports !== undefined && !Array.isArray(st.reports)) throw new Error('存档内容不完整');
+  if (!st.factions[st.player]) throw new Error('存档里没有玩家势力');
   return f;
 }
 

@@ -41,7 +41,10 @@ export const newsFx = {
       const art = artFx.el;
       const cat = h('span', { class: 'nw-cat' }), count = h('span', { class: 'nw-count' });
       const hl = h('div', { class: 'nw-hl' }), more = h('div', { class: 'nw-more' }), seals = h('div', { class: 'nw-seals' });
-      const card = h('div', { class: 'nw-card hud', onclick: () => next(), onmouseenter: () => { paused = true; }, onmouseleave: () => { paused = false; } }, art, h('div', { class: 'nw-body' }, h('div', { class: 'nw-top' }, cat, count), hl, more, seals), h('div', { class: 'nw-prog' }, bar));
+      // 悬停暂停只对真鼠标生效：触屏点按会补发 mouseenter 却永不 mouseleave，
+      // 旧写法让手机战报自动播放永久停住、进度条恒 0%（2026-12-05 审查）
+      const hover = (on: boolean) => (e: PointerEvent) => { if (e.pointerType === 'mouse') paused = on; };
+      const card = h('div', { class: 'nw-card hud', onclick: () => { paused = false; next(); }, onpointerenter: hover(true), onpointerleave: hover(false) }, art, h('div', { class: 'nw-body' }, h('div', { class: 'nw-top' }, cat, count), hl, more, seals), h('div', { class: 'nw-prog' }, bar));
       const el = h('div', { id: 'news' },
         h('div', { class: 'nw-head' }, h('b', null, s.ended ? '本局终' : `${shortDate(t)} · 战报`), h('small', null, `共 ${all.length} 条，择要 ${top.length} 条`)),
         card,
@@ -213,7 +216,7 @@ export const newsFx = {
     const sum = new Map<string, number>();
     for (const e of after.ledger) {
       // 本月下的号令所致；方针只在本月新定方针的城显示，免得每月满屏飘字
-      if (e.turn !== t || !SHOW[e.field] || !(e.src.kind === 'order' || (e.src.kind === 'policy' && issued.some(o => o.kind === 'policy' && o.node === e.node)))) continue;
+      if (e.turn !== t || !SHOW[e.field] || !((e.src.kind === 'order' && (!e.src.faction || e.src.faction === me)) || (e.src.kind === 'policy' && issued.some(o => o.kind === 'policy' && o.node === e.node)))) continue;
       if (topOf(after, after.cities[e.node]?.controller ?? '') !== topOf(after, me)) continue;
       const key = e.node + '|' + e.field;
       sum.set(key, (sum.get(key) ?? 0) + e.delta);

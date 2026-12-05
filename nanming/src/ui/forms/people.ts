@@ -96,14 +96,13 @@ export const peopleForms = {
     const old = s.factions[c.faction];
     const price = ransomOf(c), rErr = ransomError(s, id);
     const pc = Math.round(odds.p * 100);
-    const COL = { recruit: '#3f6f8f', ransom: '#b0702a', release: '#5f8a3a', execute: '#7d1a12' } as const;
     const ICON = { recruit: 'persuade', ransom: 'silver', release: 'minxin', execute: 'war' } as const;
     const cards: GameCard[] = ([
       ['recruit', '劝降', [{ icon: 'persuade', text: `成算约 ${pc}%`, tone: pc >= 30 ? 'good' : 'bad' }, { icon: 'chars', text: '成则改投、可任用' }], `不成则降意 +5，下月可再劝。依据：${odds.factors.join('；')}`],
       ['ransom', '索赎', rErr ? [{ icon: 'close', text: rErr, tone: 'bad' }] : [{ icon: 'silver', text: `+${fmt(price)} 两`, tone: 'good' }, { icon: 'chars', text: `放回${old?.short ?? '旧主'}` }], `向${old?.name ?? '旧主'}索银赎人，银入本方治所府库；才高者价高。此人回去后仍为敌用。`],
       ['release', '释放', [{ icon: 'minxin', text: '各城民心 +1', tone: 'good' }, { icon: 'war', text: '其人主战 −10', tone: 'good' }], `以礼遣归${old?.name ?? '旧主'}，得宽厚之名；此人对我方敌意减轻，日后或可招抚。`],
       ['execute', '处斩', [{ icon: 'war', text: `${old?.short ?? '旧主'}上下主战 +5`, tone: 'bad' }, { icon: 'morale', text: '本方主战之臣忠诚 +1' }], '永绝后患；但其旧主上下同仇，更难议和、招抚。'],
-    ] as const).map(([k, title, chips, note], i) => ({ id: k, title, art: cardArt(ICON[k], COL[k], i), chips: [...chips] as Chip[], note, on: queued?.act === k, color: COL[k], disabled: k === 'ransom' && rErr ? rErr : undefined }));
+    ] as const).map(([k, title, chips, note], i) => ({ id: k, title, art: cardArt(ICON[k], '#8c6a35', i), chips: [...chips] as Chip[], note, on: queued?.act === k, disabled: k === 'ransom' && rErr ? rErr : undefined }));
     this.modal('prisoner', `处置 · ${c.name}`, `${c.title} · 原属${old?.name ?? '—'} · 月末施行，占一道政令`, [
       h('div', { class: 'cnote', id: 'prisoner-note' }, ic('info'), h('span', null, queued ? `已定“${({ recruit: '劝降', release: '释放', execute: '处斩', ransom: '索赎' } as const)[queued.act]}”，月末结算时施行。可另选一张改换，或撤销。` : '选一张。处置在月末结算时施行，结果见当月军情；结算之前可以改换或撤销。')),
       cardHand(cards, k => {

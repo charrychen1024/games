@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { cityDefenders } from '../../src/core/military';
 import { autoResolve } from '../../src/core/resolve';
 import { runMonthAuto, type Interrupt, type Answer } from '../../src/core/turn';
+import { applyEvacuate } from '../../src/core/evacuate';
 import type { GameState } from '../../src/core/types';
 import { forAll, TIMEOUT, pick } from './run';
 import { buildCity, genCity, type CityParams, baseState, PLAYABLE } from './gen';
@@ -79,6 +80,10 @@ describe('B1-1g 易主有因', () => {
 
   it('B1-1g-4 反例：电脑撤离（突围）后敌军入空城，记作弃城而非陷城', () => {
     const s = baseState('hongguang', 6);
+    // 显式令守方撤离：原先靠电脑自行选择撤离，AI 远征半径与算力修正后它改为出击，
+    // 该反例便不再走撤离这条路（2026-12-05）。此处直接布置撤离，仍验「空城易主记作弃城」。
+    const holder = s.cities.kaifeng.controller;
+    applyEvacuate(s, holder, { id: 'ev-kaifeng', node: 'kaifeng', to: 'luoyang' });
     const out = runMonthAuto(s, []);
     expect(out.cities.kaifeng.controller).toBe('qing');
     expect(out.flags.lost_how_kaifeng).toBe('弃城');

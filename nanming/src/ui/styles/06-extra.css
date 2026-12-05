@@ -127,7 +127,7 @@ html.reduced *:not(#toast, #toast *), html.reduced *:not(#toast, #toast *)::befo
 /* 触屏专用的命令按钮（规格 A2-3）：快捷键在触屏上的对应按钮；鼠标输入时不显示，电脑网页画面不变 */
 #mapctl, .btouch { display: none; }
 html[data-input="touch"] #mapctl { position: absolute; right: calc(var(--gap) + var(--safe-r)); top: 50%; transform: translateY(-50%); z-index: 7; display: flex; flex-direction: column; gap: 6px; }
-html[data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel-w) + 2 * var(--gap) + var(--safe-r)); }
+html[data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel-w) * var(--panel-scale) + 2 * var(--gap) + var(--safe-r)); }
 #mapctl .ibtn b { position: absolute; right: 3px; bottom: 0; font-size: 15px; font-weight: 900; color: #fff3d9; text-shadow: 0 1px 2px #000; }
 html[data-input="touch"] .btouch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; pointer-events: auto; }
 .btouch .bt-b { display: flex; align-items: center; gap: 4px; min-width: var(--hit); height: var(--hit); padding: 0 10px; border-radius: 9px; border: 1px solid rgba(217, 173, 91, 0.35); background: linear-gradient(180deg, #3a2c21, #241a13); color: var(--gold-2); font-weight: 900; }
@@ -165,3 +165,14 @@ html[data-input="touch"] .btouch { display: flex; flex-wrap: wrap; gap: 6px; mar
 .ms-focus-t .mf-lb { grid-row: 2; grid-column: 2; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ms-focus-t .mf-city { grid-row: 3; grid-column: 2; display: flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 900; color: var(--gold-2); }
 .ms-focus-t .mf-city .ic { width: 14px; height: 14px; }
+
+/* 本月得失里的一统进度（2026-12-05 审查 H6）：一行，图标＋大字＋进度条，不用长句 */
+.ms-unity { display: flex; align-items: center; gap: 10px; padding: 8px 12px; margin: 0 0 10px; border-radius: 10px; border: 1px solid rgba(217, 173, 91, 0.28); background: linear-gradient(180deg, rgba(58, 42, 24, 0.5), rgba(28, 20, 12, 0.5)); }
+.ms-unity .mu-tag { display: flex; align-items: center; gap: 6px; color: var(--gold); font-size: 13px; white-space: nowrap; }
+.ms-unity .mu-tag .ic { width: 18px; height: 18px; }
+.ms-unity .mu-n { font-size: 22px; font-weight: 900; color: #fff1cf; white-space: nowrap; }
+.ms-unity .mu-n small { font-size: 12px; font-weight: 400; color: var(--dim); }
+.ms-unity .mu-bar { flex: 1; min-width: 40px; height: 6px; border-radius: 3px; background: rgba(217, 173, 91, 0.16); overflow: hidden; }
+.ms-unity .mu-bar i { display: block; height: 100%; background: linear-gradient(90deg, #b88a3a, #f0cf86); }
+.ms-unity .mu-note { font-size: 12px; color: #cdb894; white-space: nowrap; }
+@media (max-width: 719px) { .ms-unity { flex-wrap: wrap; gap: 6px 10px; } .ms-unity .mu-bar { flex-basis: 100%; order: 3; } }

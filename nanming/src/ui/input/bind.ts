@@ -1,6 +1,11 @@
 /* 输入层接到 DOM（规格 A2-1、A2-2、A2-8）：pointer 事件 → 识别器 → 意图回调。触屏不再单独监听 touch 事件 */
 import { createGesture, inputKindOf, type GestureOpts, type Intent, type PtrKind } from './gesture';
 
+/** 滚轮位移换算成像素：0=像素，1=行（约 16px），2=页（一屏高）。Firefox 的行模式与像素模式因此缩放一致 */
+export const wheelPx = (e: { deltaY: number; deltaMode: number }, pageH = typeof window !== 'undefined' ? window.innerHeight : 800) =>
+  e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? pageH : 1);
+
+
 const kindOf = (e: PointerEvent): PtrKind => (e.pointerType === 'touch' || e.pointerType === 'pen' ? e.pointerType : 'mouse');
 
 export interface BindOpts extends GestureOpts {
@@ -35,7 +40,8 @@ export function bindGestures(el: HTMLElement, on: (it: Intent, e: Event) => void
       emit(g.feed({ type: 'context', ...local(e), kind: k }), e);
     }],
   ];
-  if (opts.wheel) L.push(['wheel', (e: WheelEvent) => { e.preventDefault(); const { x, y } = local(e); on({ type: 'zoom', cx: x, cy: y, k: Math.exp(-e.deltaY * 0.0015) }, e); }, { passive: false }]);
+  // 滚轮单位（2026-12-05 审查 M2）：Firefox 默认按「行」报数（deltaMode=1），一格只有 3，不换算几乎不缩放
+  if (opts.wheel) L.push(['wheel', (e: WheelEvent) => { e.preventDefault(); const { x, y } = local(e); on({ type: 'zoom', cx: x, cy: y, k: Math.exp(-wheelPx(e) * 0.0015) }, e); }, { passive: false }]);
   for (const [n, f, o] of L) el.addEventListener(n, f, o);
   return () => { clearTimeout(timer); for (const [n, f, o] of L) el.removeEventListener(n, f, o); };
 }

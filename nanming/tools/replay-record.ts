@@ -13,7 +13,7 @@ const from = Number(process.argv[3] ?? 1), count = Number(process.argv[4] ?? 200
 /** 按记录重放，返回结局与统一之月 */
 function replay(seed: number, orders: Order[][]) {
   let s = createGame(faction, seed);
-  for (const os of orders) { if (s.ended) break; s = runMonthWith(s, false, os).state; }
+  for (const os of orders) { if (s.ended) break; s = runMonthWith(s, true, os).state; }
   return s;
 }
 function save(seed: number, orders: Order[][]) {

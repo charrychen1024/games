@@ -40,10 +40,13 @@ export async function idbKV(name = 'nanming', idb: IDBFactory | undefined = glob
   } catch { return null; }
   const tx = (mode: IDBTransactionMode) => db.transaction(STORE, mode).objectStore(STORE);
   const done = (t: IDBObjectStore) => new Promise<void>((ok, no) => { t.transaction.oncomplete = () => ok(); t.transaction.onerror = () => no(t.transaction.error); t.transaction.onabort = () => no(t.transaction.error); });
+  // 每笔操作都有超时：iOS 后台冻结或数据库挂起时，旧写法会让整条写入链永远排下去，
+  // 确认按钮永久禁用、后续各槽一并堵死（2026-12-05 审查）
+  const guard = <T>(p: Promise<T>, ms = 5000) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('IndexedDB 操作超时')), ms))]);
   return {
-    get: async k => (await req(tx('readonly').get(k)) as string | undefined) ?? null,
-    set: async (k, v) => { const s = tx('readwrite'); s.put(v, k); await done(s); },
-    remove: async k => { const s = tx('readwrite'); s.delete(k); await done(s); },
+    get: async k => (await guard(req(tx('readonly').get(k))) as string | undefined) ?? null,
+    set: async (k, v) => { const s = tx('readwrite'); s.put(v, k); await guard(done(s)); },
+    remove: async k => { const s = tx('readwrite'); s.delete(k); await guard(done(s)); },
     entries: async () => {
       const s = tx('readonly');
       const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
@@ -58,6 +61,13 @@ export function stamp(key: string, value: string): number | null {
   try { const t = Date.parse(deserialize(value).savedAt); return Number.isFinite(t) ? t : 0; } catch { return -Infinity; }
 }
 
+/** 存档槽的游戏进度（回合数）；不是存档槽或读不出返回 null。
+ *  校对以进度为先、时刻为次：真实时钟可被回拨，只比 savedAt 会把两百月的长局判成旧档就地销毁（2026-12-05 审查） */
+export function progressOf(key: string, value: string): number | null {
+  if (!key.startsWith('slot:')) return null;
+  try { return deserialize(value).state.turn; } catch { return null; }
+}
+
 export interface DualKV extends KV {
   volatile?: boolean;
   /** 两处都写完（测试与页面关闭前用） */
@@ -66,6 +76,8 @@ export interface DualKV extends KV {
   restored: string[];
   /** 后台写 IndexedDB 的最近一次错误 */
   lastError: unknown;
+  /** 本次会话中被进度倒退的写入顶掉的槽（并发标签页等）：已留 `slot:x:prev` 副本，界面应告知玩家 */
+  regressed: string[];
   /** 等这个键的写入落定：两处都没留住（localStorage 写满、IndexedDB 也失败）时为 false，此时读到的是上一份确实留住的值 */
   settle(key: string): Promise<boolean>;
 }
@@ -85,12 +97,26 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
   const needsDurable = new Map<string, boolean>();
   let revision = 0;
   let chain: Promise<unknown> = Promise.resolve();
+  /** 进度倒退的写入（并发标签页、误覆盖）：把被取代的那份留作 `slot:x:prev`，两处都留 */
+  const backup = (k: string, old: string, next: string) => {
+    if (!k.startsWith('slot:') || k.endsWith(':prev')) return;
+    const po = progressOf(k, old), pn = progressOf(k, next);
+    if (po == null || pn == null || po <= pn) return;
+    const pk = k + ':prev';
+    if (local.get(pk) === old) return;
+    local.set(pk, old);
+    if (idb) chain = chain.then(() => idb.set(pk, old)).catch(e => { out.lastError = e; });
+    out.regressed.push(k);
+  };
   const out: DualKV = {
+    regressed: [],
     volatile: !!local.volatile && !idb,
     restored, lastError: null,
     get: k => shadow.get(k) ?? local.get(k),
     set: (k, v) => {
       const rev = ++revision; latest.set(k, rev);
+      const old = out.get(k);
+      if (old != null && old !== v) backup(k, old, v);
       const ok = local.set(k, v);
       needsDurable.set(k, !ok);
       failed.delete(k);
@@ -122,25 +148,46 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
     },
     keys: () => [...new Set([...local.keys(), ...shadow.keys()])],
     flush: () => chain.then(() => {}),
-    settle: k => chain.then(() => !failed.has(k)),
+    // 落定确认也有兜底超时：数据库挂起时不得让确认按钮永远禁用（2026-12-05 审查）
+    settle: k => Promise.race([
+      chain.then(() => !failed.has(k)),
+      new Promise<boolean>(ok => setTimeout(() => ok(false), 10000)),
+    ]),
   };
   if (!idb) return out;
   let remote: [string, string][] = [];
   try { remote = await idb.entries(); } catch (e) { out.lastError = e; return out; }
   const rmap = new Map(remote);
+  /** 校对时被取代的那一份留作副本：时钟回拨、并发标签页、误判都不至于让进度无处可寻（2026-12-05 审查） */
+  const keepPrev = (k: string, v: string) => {
+    if (!k.startsWith('slot:') || k.endsWith(':prev')) return;
+    const pk = k + ':prev';
+    if (local.get(pk) === v) return;
+    local.set(pk, v);
+    chain = chain.then(() => idb!.set(pk, v)).catch(e => { out.lastError = e; });
+  };
   for (const k of new Set([...local.keys(), ...rmap.keys()])) {
     const a = local.get(k), b = rmap.get(k) ?? null;
     if (a === b) continue;
     let useRemote = a == null;
     if (a != null && b != null) {
-      const sa = stamp(k, a), sb = stamp(k, b);
-      useRemote = sa != null && sb != null && sb > sa;
+      // 先比游戏进度，进度相同再比写入时刻
+      const pa = progressOf(k, a), pb = progressOf(k, b);
+      if (pa != null && pb != null && pa !== pb) useRemote = pb > pa;
+      else {
+        const sa = stamp(k, a), sb = stamp(k, b);
+        useRemote = sa != null && sb != null && sb > sa;
+      }
     }
     if (useRemote && b != null) {
+      if (a != null) keepPrev(k, a);
       if (!local.set(k, b)) { shadow.set(k, b); durable.set(k, b); }
       restored.push(k);
     }
-    else if (a != null) chain = chain.then(() => idb.set(k, a)).catch(e => { out.lastError = e; });
+    else if (a != null) {
+      if (b != null) keepPrev(k, b);
+      chain = chain.then(() => idb.set(k, a)).catch(e => { out.lastError = e; });
+    }
   }
   await out.flush();
   return out;

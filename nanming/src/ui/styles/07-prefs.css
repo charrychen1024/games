@@ -1,6 +1,7 @@
 /* 上线配套（规格 C）：设置面板、关于与错误记录、出错提示卡、存档提醒、标题页加载进度、新版本与迁站公告、字号“大” */
 
 /* 字号：大（C6-1）。根上 class 与 --ui-font-scale；先放大读字为主的面板，平板、手机细节由 D、E 完善 */
+html.font-large { --panel-scale: var(--ui-font-scale, 1.15); }
 html.font-large #panel, html.font-large #report, html.font-large #modal .dialog, html.font-large #menu, html.font-large #tooltip, html.font-large #legend, html.font-large #toast { zoom: var(--ui-font-scale, 1.15); }
 
 /* 设置面板 */

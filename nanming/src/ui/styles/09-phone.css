@@ -74,7 +74,7 @@ html[data-layout="phone"] #lens .lens-b span { display: none; }
 html[data-layout="phone"]:has(#panel:not(.hidden)) #lens, html[data-layout="phone"]:has(#armybar:not(.fold)) #lens { display: none; }
 /* 缩放 +/−：地图右下、视角三钮左侧；抽屉打开时贴着抽屉左缘 */
 html[data-layout="phone"][data-input="touch"] #mapctl { right: calc(2 * var(--gap) + var(--safe-r) + 50px); top: auto; bottom: calc(var(--gap) + var(--safe-b)); transform: none; flex-direction: row; }
-html[data-layout="phone"][data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel-w) + 2 * var(--gap) + var(--safe-r)); }
+html[data-layout="phone"][data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel-w) * var(--panel-scale) + 2 * var(--gap) + var(--safe-r)); }
 
 /* ---------- E2-4、E2-5 地图左侧：“报”“军”两钮带角标 ---------- */
 html[data-layout="phone"] #topbar #btn-report { position: fixed; left: var(--side-x); top: calc(var(--top-y) + var(--safe-t)); width: 48px; height: 48px; z-index: 8; border-radius: 12px; border-width: 1.5px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.5); }
@@ -105,7 +105,7 @@ html[data-layout="phone"] #hint.open { flex-direction: column; align-items: stre
 html[data-layout="phone"] #hint .q-done { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 0; }
 
 /* ---------- E2-2 城池 / 军队抽屉：约半屏、占满高度；政令台并入抽屉底部（E2-3） ---------- */
-html[data-layout="phone"] #panel { top: calc(var(--top-y) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); width: var(--panel-w); max-width: calc(60vw - var(--safe-r));
+html[data-layout="phone"] #panel { top: calc(var(--top-y) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); width: var(--panel-w); max-width: calc((60vw - var(--safe-r)) / var(--panel-scale));
   touch-action: pan-y; overscroll-behavior: contain; box-sizing: border-box; animation: drawerR 0.2s ease-out; padding-bottom: 8px; }
 html[data-layout="phone"] #panel:has(~ #cmddock:not(.hidden)) { bottom: calc(var(--dock-h) + var(--gap) + var(--safe-b)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 html[data-layout="phone"] #panel .banner { padding: 8px 12px 8px; }
@@ -129,7 +129,7 @@ html[data-layout="phone"] .crings { margin: 8px 0 2px; }
 html[data-layout="phone"] .cr-disc { width: 52px; height: 52px; }
 html[data-layout="phone"] .cring small { font-size: 12px; }
 /* 政令台：抽屉底部一行，横向滑动，按钮 ≥ 44px */
-html[data-layout="phone"] #cmddock { left: auto; right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); transform: none; width: var(--panel-w); max-width: calc(60vw - var(--safe-r)); height: var(--dock-h);
+html[data-layout="phone"] #cmddock { left: auto; right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); transform: none; width: calc(var(--panel-w) * var(--panel-scale)); max-width: calc(60vw - var(--safe-r)); height: var(--dock-h);
   box-sizing: border-box; padding: 4px 6px; gap: 6px; border-radius: 0 0 10px 10px; align-items: stretch; z-index: 9; }
 html[data-layout="phone"] #panel:not(.hidden) ~ #cmddock { left: auto; }
 html[data-layout="phone"] #panel.hidden ~ #cmddock { display: none; }
@@ -163,9 +163,11 @@ html[data-layout="phone"] #report .nav button { width: 44px; height: 44px; font-
 html[data-layout="phone"] #report .summary { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 html[data-layout="phone"] #report .filt { min-height: 44px; flex: none; font-size: 13px; }
 html[data-layout="phone"] #report .rhead { display: none; }
-html[data-layout="phone"] #report .entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px; align-content: start; }
+/* 军情单列大字（2026-12-05 审查 H5）：横屏手机只有 375–430px 高，两列 300px 小字一屏塞十条，读不动。
+   改一列、正文加大，一屏四五条，往下滑看其余 */
+html[data-layout="phone"] #report .entries { display: grid; grid-template-columns: 1fr; gap: 6px; align-content: start; }
 html[data-layout="phone"] #report .card { margin: 0; min-height: 48px; }
-html[data-layout="phone"] #report .card .hl { font-size: 14px; }
+html[data-layout="phone"] #report .card .hl { font-size: 16px; line-height: 1.45; }
 html[data-layout="phone"] #report .card .meta { font-size: 12px; }
 html[data-layout="phone"] #report .card .mini { min-height: 44px; }
 
@@ -237,6 +239,7 @@ html[data-layout="phone"] .pseal { grid-row: 1 / span 3; width: 64px; height: 64
 html[data-layout="phone"] .pseal i { font-size: 36px; }
 html[data-layout="phone"] .pname { font-size: 24px; margin: 0; }
 html[data-layout="phone"] .plead { font-size: 13px; }
+html[data-layout="phone"] .pface { width: 26px; height: 26px; }
 html[data-layout="phone"] .pstars::before { font-size: 12px; }
 html[data-layout="phone"] .pline { grid-column: 1 / -1; min-height: 0; font-size: 14px; align-self: start; margin-top: 4px; }
 html[data-layout="phone"] .pstat { grid-column: 1 / -1; font-size: 13px; }
@@ -250,7 +253,8 @@ html[data-layout="phone"] #intro .bar { height: 8vh; }
 html[data-layout="phone"] .intro-in { display: grid; grid-template-columns: auto minmax(0, 520px); column-gap: 22px; row-gap: 6px; text-align: left; align-items: center; justify-items: start; padding: 0 calc(20px + var(--safe-r)) 0 calc(20px + var(--safe-l)); }
 html[data-layout="phone"] .i-date { grid-column: 1 / -1; justify-self: center; font-size: 40px; }
 html[data-layout="phone"] .i-seal { grid-row: 2 / span 4; width: 84px; height: 84px; font-size: 52px; }
-html[data-layout="phone"] .i-name { font-size: 22px; }
+html[data-layout="phone"] .i-name { font-size: 22px; gap: 8px; }
+html[data-layout="phone"] .i-face { width: 40px; height: 40px; }
 html[data-layout="phone"] .i-line { font-size: 14px; }
 html[data-layout="phone"] .i-goal { font-size: 14px; }
 html[data-layout="phone"] .i-skip { bottom: 9vh; text-align: center; }
@@ -291,7 +295,19 @@ html[data-layout="phone"] #targetbar button { height: 44px; flex: none; }
 /* ---------- E4 战斗：顶部双方信息压成一行，底部两行（全军号令、触屏操作条），战场居中一屏 ---------- */
 html[data-layout="phone"] .shud { grid-template-columns: 1fr auto 1fr; gap: 6px; padding: calc(4px + var(--safe-t)) calc(6px + var(--safe-r)) 0 calc(6px + var(--safe-l)); }
 html[data-layout="phone"] .shud .sh-side > div.sh-card { display: flex; align-items: center; gap: 6px; width: auto; min-width: 0; padding: 3px 8px; }
-html[data-layout="phone"] .sh-face, html[data-layout="phone"] .sh-info2 > small, html[data-layout="phone"] .sh-side .bm-tag, html[data-layout="phone"] .sh-mid .bh-who, html[data-layout="phone"] .sh-mid .scap { display: none; }
+html[data-layout="phone"] .sh-info2 > small, html[data-layout="phone"] .sh-mid .bh-who, html[data-layout="phone"] .sh-mid .scap { display: none; }
+/* 2026-12-05 审查：主将头像与「我军／敌军」标签不得整个藏掉——手机上分不清敌我、看不到主将。改为压小保留 */
+/* 头像尺寸在 05-city.css 里带 !important，这里必须同级压过，否则仍是 92px、信息条涨到 104px 以上 */
+html[data-layout="phone"] .shud .sh-face, html[data-layout="phone"] .shud .sh-face .bface { width: 28px !important; height: 28px !important; border-radius: 5px; border-width: 1.5px !important; }
+html[data-layout="phone"] .shud .sh-face { flex: none; }
+html[data-layout="phone"] .shud .sh-side > div.sh-card { flex-direction: row; flex: 1; gap: 4px; padding: 3px 6px; }
+html[data-layout="phone"] .sh-info2 { gap: 4px; min-width: 0; }
+html[data-layout="phone"] .sh-l1 { gap: 4px; min-width: 0; }
+html[data-layout="phone"] .sh-l1 b { overflow: hidden; text-overflow: ellipsis; }
+html[data-layout="phone"] .sh-l3 { gap: 3px; }
+html[data-layout="phone"] .sh-info2 .sres { min-width: 36px; }
+html[data-layout="phone"] .sh-face .sh-mark { display: none; }
+html[data-layout="phone"] .sh-side .bm-tag { font-size: 10px; letter-spacing: 0; padding: 0 4px; align-self: center; }
 html[data-layout="phone"] .sh-info2 { flex-direction: row; align-items: center; gap: 6px; flex: 1; }
 html[data-layout="phone"] .sh-side.foe .sh-info2 { flex-direction: row-reverse; }
 html[data-layout="phone"] .sh-l1 b { font-size: 16px; }
@@ -311,7 +327,8 @@ html[data-layout="phone"] #battle .stoast:not(.open) .st-line:not(:last-child) {
 html[data-layout="phone"] #battle .stoast:not(.open) .st-line:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-layout="phone"] .st-line { font-size: 13px; min-height: 24px; box-sizing: border-box; }
 html[data-layout="phone"] .selchip { bottom: 8px; max-width: 60%; padding: 4px 10px; }
-html[data-layout="phone"] .selchip .ot-tip { display: none; }
+/* 选中之后「该点什么」的指引保留（2026-12-05 审查：手机玩家不知道点什么） */
+html[data-layout="phone"] .selchip .ot-tip { display: block; font-size: 11px; line-height: 1.25; white-space: normal; }
 html[data-layout="phone"] .rt-hint { bottom: 8px; font-size: 12px; white-space: normal; max-width: 60%; }
 /* 暂停缘故（E4-3）：战场正中上方一枚条 */
 .bpause { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 12px; border: 1.5px solid var(--gold);
@@ -322,6 +339,8 @@ html[data-layout="phone"] .rt-hint { bottom: 8px; font-size: 12px; white-space: 
 /* 底部：全军号令一行横滑；触屏操作条一行（E4-1） */
 html[data-layout="phone"] #battle-ui.rt-ui { padding: 4px calc(8px + var(--safe-r)) calc(4px + var(--safe-b)) calc(8px + var(--safe-l)); }
 html[data-layout="phone"] .su-body { gap: 6px; }
+/* 营卡在手机上不显示（规格 E4）：底部只留「全军号令」「触屏操作条」两行，把高度让给战场。
+   2026-12-05 审查试过把六张营卡压成横滑一行，结果把全军号令挤出安全区，撤回；手机上各营兵力看战场旗号与选中后的信息条 */
 html[data-layout="phone"] .ucards { display: none; }
 html[data-layout="phone"] .uall { flex: 1; min-width: 0; flex-direction: row; align-items: center; }
 html[data-layout="phone"] .uall .speed { display: none; }

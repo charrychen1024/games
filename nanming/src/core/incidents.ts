@@ -13,6 +13,17 @@ import { capture } from './military';
 import type { EventTone } from './events';
 
 export interface IncidentChoice { label: string; desc: string; apply: (s: GameState) => string }
+
+/** 付得出才给好处：够付则扣款返回 true，不够则分文不扣、返回 false，由调用方如实回报。
+ *  2026-12-05 审查：旧写法直接 bump 负数，府库/仓粮为空时被截为零，好处照给——
+ *  穷城每半年「减赋安民」白得民心十点，比花粮赈济还划算。 */
+function payFor(st: GameState, node: string | undefined, field: 'silver' | 'grain', need: number, text: string, k: ReturnType<typeof src>): boolean {
+  if (!node || need <= 0) return false;
+  const c = st.cities[node];
+  if (!c || Math.floor(c[field]) < need) return false;
+  bump(st, node, field, -need, text, k);
+  return true;
+}
 export interface Incident {
   kind: string;
   title: string;
@@ -158,8 +169,8 @@ function disaster(s: GameState, rng: Rng, kind: string, c: City): Incident {
     kind, title: `${nodeName(c.id)}${d.title}`, node: c.id, tone: 'omen', cat: '内政',
     text: `${nodeName(c.id)}${d.what}。百姓扶老携幼，流离道路，乡老伏阙求赈。（农业 ${d.agri}${d.pop ? `、人口约 −${Math.round(-d.pop * 1000) / 10}%` : ''}${d.grain ? `、仓粮 −${Math.round(d.grain * 100)}%` : ''}）`,
     choices: [
-      { label: '开仓赈济', desc: `动用本城仓粮约 ${wan(relief)} 石，民心 +6。`, apply: st => { hit(st); bump(st, c.id, 'grain', -relief, `${d.title}，开仓赈济`, src(kind + c.id)); bump(st, c.id, 'minxin', 6, '开仓赈济', src(kind + c.id)); return `开仓放粮 ${wan(relief)} 石，灾民稍安。`; } },
-      { label: '蠲免钱粮', desc: `本城免征一季，少收银约 ${wan(remit)} 两，民心 +4。`, apply: st => { hit(st); bump(st, c.id, 'silver', -remit, `${d.title}，蠲免钱粮`, src(kind + c.id)); bump(st, c.id, 'minxin', 4, '蠲免钱粮', src(kind + c.id)); return `蠲免一季钱粮，百姓感恩。`; } },
+      { label: '开仓赈济', desc: `动用本城仓粮约 ${wan(relief)} 石，民心 +6。`, apply: st => { hit(st); if (!payFor(st, c.id, 'grain', relief, `${d.title}，开仓赈济`, src(kind + c.id))) return `仓中无粮可放，灾民失望而去。`; bump(st, c.id, 'minxin', 6, '开仓赈济', src(kind + c.id)); return `开仓放粮 ${wan(relief)} 石，灾民稍安。`; } },
+      { label: '蠲免钱粮', desc: `本城免征一季，少收银约 ${wan(remit)} 两，民心 +4。`, apply: st => { hit(st); if (!payFor(st, c.id, 'silver', remit, `${d.title}，蠲免钱粮`, src(kind + c.id))) return `府库本已空悬，无赋可蠲，百姓不领此情。`; bump(st, c.id, 'minxin', 4, '蠲免钱粮', src(kind + c.id)); return `蠲免一季钱粮，百姓感恩。`; } },
       { label: '照常征收', desc: '府库不减；民心 −6、吏治 −2，流民或将聚啸。', apply: st => { hit(st); bump(st, c.id, 'minxin', -6, `${d.title}而照常征收`, src(kind + c.id)); bump(st, c.id, 'order', -2, `${d.title}而照常征收`, src(kind + c.id)); return '照常催科，怨声载道。'; } },
     ],
   };
@@ -172,9 +183,9 @@ function unrestIncident(s: GameState, c: City): Incident {
     kind: 'unrest', title: `${nodeName(c.id)}人心涣散`, node: c.id, tone: 'omen', cat: '急报',
     text: `${nodeName(c.id)}民心只剩 ${Math.round(c.minxin)}。乡民抗粮不纳，聚众数千，扬言入城。士绅闭门观望，胥吏不敢下乡。（民心再跌破一成且无大军镇抚，恐生民变、豪强据城）`,
     choices: [
-      { label: '减赋安民', desc: `本城少收银约 ${wan(cost)} 两；民心 +10。`, apply: st => { mark(st, 'unrest' + c.id); bump(st, c.id, 'silver', -cost, '减赋安民', k); bump(st, c.id, 'minxin', 10, '减赋安民', k); return '下令减赋，乡民渐散。'; } },
-      { label: '遣兵弹压', desc: '驻军折损一成；吏治 +5、民心 −4。', apply: st => { mark(st, 'unrest' + c.id); bump(st, c.id, 'garrison', -Math.round(c.garrison * 0.1), '弹压乡民', k); bump(st, c.id, 'order', 5, '弹压乡民', k); bump(st, c.id, 'minxin', -4, '弹压乡民', k); return '官兵入乡弹压，为首者伏诛，余众暂散。'; } },
-      { label: '延请士绅调停', desc: `花银约 ${wan(cost / 3)} 两；民心 +5、吏治 +2。`, apply: st => { mark(st, 'unrest' + c.id); bump(st, c.id, 'silver', -Math.round(cost / 3), '延请士绅调停', k); bump(st, c.id, 'minxin', 5, '士绅调停', k); bump(st, c.id, 'order', 2, '士绅调停', k); return '乡绅出面调停，许以缓征，事态稍息。'; } },
+      { label: '减赋安民', desc: `本城少收银约 ${wan(cost)} 两；民心 +10。`, apply: st => { mark(st, 'unrest' + c.id); if (!payFor(st, c.id, 'silver', cost, '减赋安民', k)) return '府库无银可减，空言蠲赋，乡民不信，聚众如故。'; bump(st, c.id, 'minxin', 10, '减赋安民', k); return '下令减赋，乡民渐散。'; } },
+      { label: '遣兵弹压', desc: '驻军折损一成；吏治 +5、民心 −4。', apply: st => { mark(st, 'unrest' + c.id); const g = st.cities[c.id]?.garrison ?? 0; if (g < 500) return '城中无兵可遣，只能坐视乡民聚散。'; bump(st, c.id, 'garrison', -Math.round(g * 0.1), '弹压乡民', k); bump(st, c.id, 'order', 5, '弹压乡民', k); bump(st, c.id, 'minxin', -4, '弹压乡民', k); return '官兵入乡弹压，为首者伏诛，余众暂散。'; } },
+      { label: '延请士绅调停', desc: `花银约 ${wan(cost / 3)} 两；民心 +5、吏治 +2。`, apply: st => { mark(st, 'unrest' + c.id); if (!payFor(st, c.id, 'silver', Math.round(cost / 3), '延请士绅调停', k)) return '拿不出茶仪之资，士绅辞不赴命。'; bump(st, c.id, 'minxin', 5, '士绅调停', k); bump(st, c.id, 'order', 2, '士绅调停', k); return '乡绅出面调停，许以缓征，事态稍息。'; } },
     ],
   };
 }
@@ -215,7 +226,8 @@ function defectIncident(s: GameState, ch: Character): Incident | null {
     mark(st, 'defect' + ch.id);
     const t = cap(st), c = st.chars[ch.id];
     if (!c || c.status !== 'active' || c.faction !== from) return `${ch.name}事泄未能成行。`;
-    if (t) bump(st, t.id, 'silver', -Math.min(gift, t.silver), `厚礼迎${ch.name}`, k);
+    // 厚礼须足数：库空而许以重赂，敌将不受（2026-12-05 审查）
+    if (!payFor(st, t?.id, 'silver', gift, `厚礼迎${ch.name}`, k)) return `府库拿不出 ${wan(gift)} 两厚礼，${ch.name}疑其无诚，事遂寝。`;
     if (withCity && st.cities[ch.location]?.controller === from) {
       // 献城：交给易主流程，守将随城归附
       const node = ch.location;
@@ -336,7 +348,7 @@ function smithIncident(s: GameState, rng: Rng, armyId: string): Incident | null 
       { label: '拨银督造', desc: `花银 ${wan(cost)} 两；${a.name}火器 +4 成分、士气 +3。`, apply: st => {
         mark(st, 'smith'); const x = st.armies[armyId], t = cap(st);
         if (!x) return '军已不在，事遂寝。';
-        if (t) bump(st, t.id, 'silver', -Math.min(cost, t.silver), '督造火器', src('smith'));
+        if (!payFor(st, t?.id, 'silver', cost, '督造火器', src('smith'))) return `府库拨不出 ${wan(cost)} 两，匠人候了半月，怏怏而去。`;
         const g = Math.min(0.04, x.mix.inf); x.mix = { ...x.mix, gun: x.mix.gun + g, inf: x.mix.inf - g }; x.morale = Math.min(100, x.morale + 3);
         return `${x.name}换装新铳。`; } },
       { label: '赏而遣之', desc: '花银 500 两，无所改易。', apply: st => { mark(st, 'smith'); const t = cap(st); if (t) bump(st, t.id, 'silver', -500, '赏匠人', src('smith')); return '厚赏匠人遣归。'; } },
@@ -406,7 +418,7 @@ function campIncident(s: GameState, rng: Rng, armyId: string): Incident | null {
     kind: 'camp', title: `${a.name}${plague ? '营中疫病' : '逃兵日众'}`, node: a.location, tone: 'war', cat: '急报',
     text: plague ? `${a.name}驻${nodeName(a.location)}，饥疲之余疫气大作，营中卧病者日增。` : `${a.name}士气低落，夜有士卒结伙逃亡，哨官不能禁。`,
     choices: [
-      { label: plague ? '延医施药' : '加饷留人', desc: `花银约 ${wan(n * 2)} 两；只折 ${wan(n / 3)} 人。`, apply: st => { mark(st, 'camp' + armyId); const x = st.armies[armyId], t = cap(st); if (!x) return ''; if (t) bump(st, t.id, 'silver', -Math.min(n * 2, t.silver), plague ? '营中施药' : '加饷留人', src('camp' + armyId)); x.troops = Math.max(300, x.troops - Math.round(n / 3)); return plague ? '延医施药，疫势渐止。' : '加饷安抚，逃亡稍止。'; } },
+      { label: plague ? '延医施药' : '加饷留人', desc: `花银约 ${wan(n * 2)} 两；只折 ${wan(n / 3)} 人。`, apply: st => { mark(st, 'camp' + armyId); const x = st.armies[armyId], t = cap(st); if (!x) return ''; if (!payFor(st, t?.id, 'silver', n * 2, plague ? '营中施药' : '加饷留人', src('camp' + armyId))) { x.troops = Math.max(300, x.troops - n); x.morale = Math.max(5, x.morale - 3); return plague ? '府库无银延医，只能听其自便，病卒日增。' : '无银可加，空言抚慰，逃亡如故。'; } x.troops = Math.max(300, x.troops - Math.round(n / 3)); return plague ? '延医施药，疫势渐止。' : '加饷安抚，逃亡稍止。'; } },
       { label: plague ? '隔营而居' : '严申军法', desc: `折 ${wan(n)} 人；士气 ${plague ? '−3' : '−6'}。`, apply: st => { mark(st, 'camp' + armyId); const x = st.armies[armyId]; if (!x) return ''; x.troops = Math.max(300, x.troops - n); x.morale = Math.max(5, x.morale - (plague ? 3 : 6)); return plague ? `病卒隔营，折损 ${wan(n)} 人。` : `斩逃卒以徇，仍折 ${wan(n)} 人。`; } },
     ],
   };

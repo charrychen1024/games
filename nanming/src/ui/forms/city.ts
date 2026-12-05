@@ -19,7 +19,8 @@ export const cityForms = {
     const s = this.s!, c = s.cities[node];
     const cur = (this.orders.find(o => o.kind === 'policy' && o.node === node) as any)?.policy ?? c.policy;
     const p = c.pop;
-    const COL: Record<Policy, string> = { balanced: '#8c6a35', agri: '#5f8a3a', commerce: '#b0702a', fortify: '#6d6f75', relief: '#b5342a', edu: '#3f6f8f', levy: '#7d1a12' };
+    // 卡面统一墨金，类别由图标区分（2026-12-05 审查：每卡异色＋光晕正是主创点名的「五颜六色指示器」）
+    const INK = '#8c6a35';
     const CH: Record<Policy, Chip[]> = {
       balanced: [{ icon: 'order', text: '按常例征收' }],
       agri: [{ icon: 'silver', text: `−${wan(p * 20)}/月`, tone: 'bad' }, { icon: 'agri', text: `农业 +${devStep(c.agri)}/月`, tone: 'good' }],
@@ -35,7 +36,7 @@ export const cityForms = {
     const net = (k: Policy) => cityForecast({ ...ps, cities: { ...ps.cities, [node]: { ...pc, policy: k } } }, { ...pc, policy: k });
     const sg = (v: number) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
     const adv = advisePolicy(s, c);
-    const cards: GameCard[] = (Object.keys(POLICY_NAME) as Policy[]).map((k, i) => { const f = net(k); return { id: k, title: POLICY_NAME[k], art: cardArt(POLICY_ICON[k], COL[k], i), chips: [...CH[k], { icon: 'grain', text: `本月结余 ${sg(f.grain.total)}`, tone: f.grain.total >= 0 ? 'good' : 'bad' }, { icon: 'silver', text: `本月结余 ${sg(f.silver.total)}`, tone: f.silver.total >= 0 ? 'good' : 'bad' }], note: (policyOutlook(s, c, k) ? policyOutlook(s, c, k) + '。' : '') + POLICY_HINT[k], on: k === cur, color: COL[k], badge: k === adv.policy ? '幕僚荐' : undefined }; });
+    const cards: GameCard[] = (Object.keys(POLICY_NAME) as Policy[]).map((k, i) => { const f = net(k); return { id: k, title: POLICY_NAME[k], art: cardArt(POLICY_ICON[k], INK, i), chips: [...CH[k], { icon: 'grain', text: `本月结余 ${sg(f.grain.total)}`, tone: f.grain.total >= 0 ? 'good' : 'bad' }, { icon: 'silver', text: `本月结余 ${sg(f.silver.total)}`, tone: f.silver.total >= 0 ? 'good' : 'bad' }], note: (policyOutlook(s, c, k) ? policyOutlook(s, c, k) + '。' : '') + POLICY_HINT[k], on: k === cur, badge: k === adv.policy ? '幕僚荐' : undefined }; });
     this.modal('policy', '方针', `${nodeName(node)} · 选一张，此后每月持续执行`, [h('div', { class: 'cnote', id: 'policy-advice' }, ic('appoint'), h('span', null, `幕僚建议“${POLICY_NAME[adv.policy]}”：${adv.why}。可不从。`)), cardHand(cards, k => { this.closeModal(); this.addOrder({ id: this.newOrderId(), kind: 'policy', node, policy: k as Policy }); }, { stampText: '令' })], [this.cancelBtn()], 'wide');
   },
 

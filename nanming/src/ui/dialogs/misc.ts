@@ -4,7 +4,7 @@ import { h, $, clear, wan } from '../dom';
 import { closeSelects } from '../widgets';
 import gsap from 'gsap';
 import { scroll, stampSfx } from '../audio';
-import { portrait } from '../lazy';
+import { portrait, unificationProgress } from '../lazy';
 import { cardArt, type Chip, cardShow, type ShowCard } from '../cards';
 import { scene } from '../lazy';
 import type { SceneKind, SceneOpts } from '../scene';
@@ -118,6 +118,16 @@ export const miscDialog = {
       this.modal('calendar', '本月得失', shortDate(before.turn), [
         h('div', { class: 'ms-wrap', id: 'month-summary' },
           focus ? band('goal', '要事', focus) : null,
+          // 一统进度每月露一次（2026-12-05 审查 H6：胜负与中期目标此前只在 tooltip 与外交页里）
+          (() => {
+            const u = unificationProgress(after);
+            const pct = Math.round(u.held / Math.max(1, u.total) * 100);
+            return h('div', { class: 'ms-unity', id: 'ms-unity' },
+              h('span', { class: 'mu-tag' }, ic('factions'), '一统天下'),
+              h('b', { class: 'mu-n' }, `${u.held}`, h('small', null, ` / ${u.total} 城`)),
+              h('div', { class: 'mu-bar' }, h('i', { style: { width: pct + '%' } })),
+              h('span', { class: 'mu-note' }, u.vassalOf ? `奉${after.factions[u.vassalOf]?.short ?? ''}号令，须先自立` : u.rivals.length ? `尚有对手 ${u.rivals.length} 家` : '天下已归一家'));
+          })(),
           band('silver', '钱粮', cardShow(resCards, 'res')),
           people.length ? band('chars', '人物', cardShow(people, 'ppl')) : null,
           cities.length || war.length ? band(cities.length ? 'city' : 'war', cities.length && war.length ? '城池战事' : cities.length ? '城池' : '战事', cardShow([...cities, ...war], 'cty')) : null)],

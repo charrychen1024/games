@@ -3,7 +3,7 @@
 import type { Era, Faction, GameState, Polity } from './types';
 import { POLITIES } from '../data/factions';
 import { lunarOf } from './calendar';
-import { adjustAtt, adjustLoyalty, citiesOf, treasuryOf, friendly, hostile, nodeName, report, factionName } from './state';
+import { adjustAtt, adjustLoyalty, bump, citiesOf, treasuryOf, friendly, hostile, nodeName, report, factionName } from './state';
 import { distanceKm, NODE } from '../data/geography';
 import { rngFor } from './rng';
 
@@ -14,10 +14,14 @@ export function polityOf(s: GameState, pid: string): Polity {
   return eras ? { ...base, eras } : base;
 }
 
+/** 逾年改元的年号：即位当年仍沿用旧年号，次年正月才起算元年。
+ *  永历丙戌（1646）十一月即位，元年为 1647；隆武当年改元，不在此列（2026-12-05 审查：永历纪年整体早一年） */
+const NEXT_YEAR_ERAS = new Set(['永历']);
+
 export function pushEra(s: GameState, pid: string, name: string) {
   s.eras ??= {};
   const cur = (s.eras[pid] ?? POLITIES[pid]?.eras ?? []).filter(e => e.fromTurn <= s.turn);
-  const e: Era = { name, firstYear: lunarOf(s.turn).year, fromTurn: s.turn };
+  const e: Era = { name, firstYear: lunarOf(s.turn).year + (NEXT_YEAR_ERAS.has(name) ? 1 : 0), fromTurn: s.turn };
   s.eras[pid] = [...cur, e];
 }
 
@@ -31,9 +35,14 @@ export function isRuler(s: GameState, f: string): boolean {
   return !!s.factions[f] && f === s.flags.ming_court;
 }
 
-/** 可拥立的宗室：在世、未被执，身处不与本方敌对之地 */
+/** 此人是任一在世势力的在位之主：不可被别家拥立去（2026-12-05 审查：隆武之主被新朝廷挖走，仍挂隆武 leader） */
+function isAnyLeader(s: GameState, id: string): boolean {
+  return Object.values(s.factions).some(f => !f.defunct && f.leader === id);
+}
+
+/** 可拥立的宗室：在世、未被执，身处不与本方敌对之地，且非他家在位之主 */
 export function royalCandidates(s: GameState, f: string) {
-  return Object.values(s.chars).filter(c => c.royal && c.status === 'active' && c.id !== s.factions[f]?.leader
+  return Object.values(s.chars).filter(c => c.royal && c.status === 'active' && !isAnyLeader(s, c.id)
     && !hostile(s, f, s.cities[c.location]?.controller ?? f) && (s.factions[c.faction]?.polity === 'ming' || c.faction === f))
     .sort((a, b) => b.royal!.claim - a.royal!.claim || b.ab.wang - a.ab.wang);
 }
@@ -119,7 +128,7 @@ export function applySuccession(s: GameState, f: string, opt: SuccessionOpt): st
       const cap = s.cities[treasuryOf(s, f)];
       if (!cap) return '议赎未成。';
       cap.silver -= RANSOM_SILVER;
-      s.ledger.push({ turn: s.turn, node: cap.id, field: 'silver', delta: -150000, text: `议赎${c.name}`, src: { kind: 'order', ref: 'ransom:' + f } });
+      s.ledger.push({ turn: s.turn, node: cap.id, field: 'silver', delta: -150000, text: `议赎${c.name}`, src: { kind: 'order', ref: 'ransom:' + f, faction: f } });
       const keeper = Object.values(s.factions).find(x => x.capital === c.location) ?? null;
       const ok = !keeper || keeper.id !== 'qing' || rngFor(s.seed, 'ransom', f, s.turn).chance(0.35);
       const minister = Object.values(s.chars).filter(x => x.faction === f && x.status === 'active' && !x.royal).sort((a, b) => b.ab.wang - a.ab.wang)[0];
@@ -149,7 +158,7 @@ export function applySuccession(s: GameState, f: string, opt: SuccessionOpt): st
     }
     case 'summon': {
       c.status = 'active'; c.faction = f; fac.leader = c.id;
-      for (const x of citiesOf(s, f)) x.minxin = Math.max(0, x.minxin - 3);
+      for (const x of citiesOf(s, f)) bump(s, x.id, 'minxin', -3, `${c.name}征辟，地方供亿`, { kind: 'event', ref: 'summon:' + c.id, turn: s.turn });
       report(s, { cat: '人事', urgent: f === s.player, node: c.location, text: `${fac.name}征辟${c.name}出而主事。${c.bio}` });
       return `${c.name}出而主事。`;
     }
@@ -192,7 +201,7 @@ export function transferCourt(s: GameState): string | null {
   // 原奉旧朝者改奉新朝
   for (const f of Object.values(s.factions)) if (f.id !== heir.id && !f.defunct && f.polity === 'ming' && (f.overlord === old || !f.overlord) && f.id !== s.player) { f.overlord = heir.id; f.loyalty = f.loyalty ?? 55; }
   // 拥立宗室：就近迎来
-  const royal = Object.values(s.chars).filter(c => c.royal && c.status === 'active' && !hostile(s, heir.id, s.cities[c.location]?.controller ?? heir.id))
+  const royal = Object.values(s.chars).filter(c => c.royal && c.status === 'active' && !isAnyLeader(s, c.id) && !hostile(s, heir.id, s.cities[c.location]?.controller ?? heir.id))
     .sort((a, b) => b.royal!.claim - a.royal!.claim || distanceKm(NODE[a.location], NODE[heir.capital]) - distanceKm(NODE[b.location], NODE[heir.capital]))[0];
   if (royal) {
     const where = citiesOf(s, heir.id).some(c => c.id === royal.location) ? royal.location : heir.capital;

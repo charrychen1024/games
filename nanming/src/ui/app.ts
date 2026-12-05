@@ -118,6 +118,8 @@ export class App implements Ctx {
         mix: navy ? { inf: 0.4, cav: 0, gun: 0.2, navy: 0.4 } : { inf: 0.6, cav: 0.25, gun: 0.15, navy: 0 }, stratagems: 2, armies: [], garrison: kind === 'siege', troops: t, morale: 70 });
       const b = createBattle({ id: 'test', kind, node: 'zhenjiang', nodeName: '镇江', terrain: kind === 'naval' ? 'water' : kind === 'siege' ? 'city' : terrain ?? 'plain', weather: weather ?? 'wind',
         att: sd('qing', 'duoduo', 30000, kind === 'naval' ? 1 : 0), def: sd(s.player, s.factions[s.player].leader, 26000, kind === 'naval' ? 1 : 0), wall: 70, seed: 11 });
+      // 与真实入口（resolveTurn）一致：开战前收起城池抽屉、军情、菜单，手机上一次只留一个弹层（E-V2）
+      this.closePanel(); this.toggleMenu(false); $('#report').classList.add('hidden'); this.foldArmyBar(true);
       return (await loadBattle()).playBattle(s, b, side, false);
     };
   }
@@ -230,6 +232,8 @@ export class App implements Ctx {
   summaryGo: string | null = null;
   /** 存储不可用的提醒只说一次 */
   warnedVolatile = false;
+  /** 已提醒过「数据库写不进、只留浏览器存储一份」（A9） */
+  warnedIdb = false;
 }
 
 /* —— 各模块的方法挂到 App 上（规格 A1-2）：方法体里的 this 就是 App —— */

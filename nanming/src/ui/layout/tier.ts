@@ -21,6 +21,12 @@ export function rotateMode(w: number, h: number, coarse: boolean, portraitOk: bo
   return askRotate(w, h, coarse) && !portraitOk ? 'ask' : '';
 }
 
+/** 主要输入是否触屏（2026-12-05 审查 M3）：带触控板的 iPad 报 pointer:fine，只看它会掉进桌面档。
+ *  iPadOS 冒充 Macintosh，但触点数 > 1；Windows 触屏笔记本用鼠标时仍按桌面档，不受影响。 */
+export function coarsePointer(mqCoarse: boolean, maxTouchPoints = 0, platform = ''): boolean {
+  return mqCoarse || (maxTouchPoints > 1 && /Mac|iPad|iPhone|iPod/.test(platform));
+}
+
 /** 当前是否手机档位 */
 export const isPhone = () => typeof document !== 'undefined' && document.documentElement.dataset.layout === 'phone';
 
@@ -32,7 +38,8 @@ export function watchLayout(onChange?: (t: Tier) => void, root: HTMLElement = do
   let mq: MediaQueryList | null = null;
   try { mq = matchMedia('(pointer: coarse)'); } catch { /* 无 matchMedia 时按非触屏 */ }
   const update = () => {
-    const w = window.innerWidth, h = window.innerHeight, c = !!mq?.matches;
+    const w = window.innerWidth, h = window.innerHeight;
+    const c = coarsePointer(!!mq?.matches, navigator.maxTouchPoints ?? 0, navigator.platform ?? '');
     // 竖屏提示：写 data-rotate=ask|lock，由 rotate.ts 的遮罩显示；平板关掉之后本次打开不再提示，手机关不掉
     const ask = rotateMode(w, h, c, portraitOk);
     if ((root.dataset.rotate ?? '') !== ask) { if (ask) root.dataset.rotate = ask; else delete root.dataset.rotate; }

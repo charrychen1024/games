@@ -83,8 +83,11 @@ function hash(i: number, j: number) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-/** 把高程画成两张同尺寸图：陆地版、海洋版（由海岸线裁切拼合）。 */
-export function paintRelief(r: Relief): { land: HTMLCanvasElement; sea: HTMLCanvasElement } {
+export interface ReliefImages { land: HTMLCanvasElement; sea: HTMLCanvasElement }
+
+/** 把高程画成两张同尺寸图：陆地版、海洋版（由海岸线裁切拼合）。
+ *  分成 setup／rows／finish 三步，好让 paintReliefAsync 按行分片、边画边让出主线程。 */
+function painter(r: Relief) {
   const { w, h, e, per } = r;
   const land = document.createElement('canvas'), sea = document.createElement('canvas');
   land.width = sea.width = w; land.height = sea.height = h;
@@ -96,7 +99,7 @@ export function paintRelief(r: Relief): { land: HTMLCanvasElement; sea: HTMLCanv
   const flat = lz;
   const cy = 110574 / per;
   const cH = [0, 0, 0], cA = [0, 0, 0], cS = [0, 0, 0];
-  for (let j = 0; j < h; j++) {
+  const rows = (j0: number, j1: number) => { for (let j = j0; j < j1; j++) {
     const lat = BBOX.y1 - (j + 0.5) / per;
     const cx = 111320 * Math.cos(lat * Math.PI / 180) / per;
     const jn = Math.max(0, j - 1) * w, js = Math.min(h - 1, j + 1) * w, jr = j * w;
@@ -145,10 +148,43 @@ export function paintRelief(r: Relief): { land: HTMLCanvasElement; sea: HTMLCanv
         S[o] = cS[0] * sh * n; S[o + 1] = cS[1] * sh * n; S[o + 2] = cS[2] * sh * n; S[o + 3] = 255;
       }
     }
-  }
-  lg.putImageData(li, 0, 0);
-  sg.putImageData(si, 0, 0);
-  return { land, sea };
+  } };
+  const finish = (): ReliefImages => { lg.putImageData(li, 0, 0); sg.putImageData(si, 0, 0); return { land, sea }; };
+  return { rows, finish };
+}
+
+/** 同步着色（测试与离线出图用）：约 200 万像素，本机 460ms 上下。 */
+export function paintRelief(r: Relief): ReliefImages {
+  const p = painter(r);
+  p.rows(0, r.h);
+  return p.finish();
+}
+
+/* 分片让出主线程：MessageChannel 的宏任务没有 setTimeout 的 4ms 下限，
+   152 片也只多花十几毫秒，而每片只占 3ms 左右，界面不会卡住（2026-12-05 审查 D1）。 */
+let yieldCh: MessageChannel | null = null;
+const yieldTask = () => new Promise<void>(res => {
+  yieldCh ??= new MessageChannel();
+  yieldCh.port1.onmessage = () => res();
+  yieldCh.port2.postMessage(0);
+});
+const painted = new WeakMap<Relief, Promise<ReliefImages>>();
+
+/** 分片着色：同一份高程只画一次；每片约 1.2 万像素（3ms 上下），片间让出主线程。 */
+export function paintReliefAsync(r: Relief, pxPerSlice = 12000): Promise<ReliefImages> {
+  const hit = painted.get(r);
+  if (hit) return hit;
+  const job = (async () => {
+    const p = painter(r);
+    const band = Math.max(1, Math.round(pxPerSlice / r.w));
+    for (let j0 = 0; j0 < r.h; j0 += band) {
+      p.rows(j0, Math.min(r.h, j0 + band));
+      if (j0 + band < r.h) await yieldTask();
+    }
+    return p.finish();
+  })();
+  painted.set(r, job);
+  return job;
 }
 
 /** 细颗粒纹理（叠在晕渲上，免得放大后发糊） */

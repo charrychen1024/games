@@ -72,7 +72,11 @@ export const commandsBlocked = () => typeof document !== 'undefined' && !!docume
 /** 按键交给第一个可用的命令执行；返回执行的命令编号（没有则 null） */
 export function dispatchKey<E extends KeyLike>(scope: Scope, e: E, handlers: Handlers<E>): string | null {
   if (commandsBlocked()) return null;
-  for (const { cmd, arg } of keyMatches(scope, e)) {
+  const matches = keyMatches(scope, e);
+  // 按着 ⌘/Ctrl 时，若此键没有专设的组合命令，就不执行普通命令：
+  // ⌘R 本该刷新页面、⌘3 本该切标签页，旧写法却顺带开了军情、开了政令表单（2026-12-05 审查）
+  if ((e.ctrlKey || e.metaKey) && !matches.some(m => m.cmd.ctrl)) return null;
+  for (const { cmd, arg } of matches) {
     const h = handlers[cmd.id];
     if (h && (h.when?.() ?? true)) { h.run(arg, e); return cmd.id; }
   }

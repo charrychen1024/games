@@ -8,11 +8,14 @@ import { giftBonus, pactOn, passOn, aimError, AIM_NAME, envoyMonths, envoyScore 
 import type { App } from '../app';
 import { STANCE_NAME, envoyNote } from '../common';
 
+/** 卡面统一墨金，类别由图标区分（2026-12-05 审查：不要五颜六色的指示器） */
+const INK = '#8c6a35';
+
 export const envoyForms = {
   /** 赠礼：三档银两，越厚把握越高 */
   formGift(this: App, target: string) {
     const s = this.s!, tr = treasuryOf(s, s.player), cap = tr ? s.cities[tr] : undefined;
-    const cards: GameCard[] = [5000, 20000, 50000].map((v, i) => ({ id: String(v), title: `${wan(v)} 两`, art: cardArt('silver', '#a8781f', i), color: '#a8781f',
+    const cards: GameCard[] = [5000, 20000, 50000].map((v, i) => ({ id: String(v), title: `${wan(v)} 两`, art: cardArt('silver', INK, i),
       chips: [{ icon: 'envoy', text: `把握 +${giftBonus(v)}`, tone: 'good' }, { icon: 'war', text: `主战 −${Math.min(15, Math.round(v / 4000))}`, tone: 'good' }],
       disabled: !cap || cap.silver < v ? '治所府库不足' : undefined }));
     this.modal('reward', `赠礼 · ${s.factions[target].short}`, '一年之内议事更易', [cardHand(cards, k => { this.closeModal(); this.addOrder({ id: this.newOrderId(), kind: 'gift', target, silver: +k }); }, { stampText: '赠' })], [this.cancelBtn()], 'wide');
@@ -37,10 +40,10 @@ export const envoyForms = {
       const cards: GameCard[] = A.map(([aim, icon, col, chips], i) => {
         const err = list.length ? aimError(s, s.player, target, aim) : '无人可出使';
         const sc = err ? 0 : Math.round(best(aim));
-        return { id: aim, title: AIM_NAME[aim], art: cardArt(icon, col, i), color: col, chips: [...chips, ...(err ? [] : [{ icon: sc >= 55 ? 'ok' : sc >= 45 ? 'silver' : 'close', text: sc >= 55 ? '可望' : sc >= 45 ? '或要开价' : '难成', tone: sc >= 55 ? 'good' : sc >= 45 ? 'plain' : 'bad' } as Chip])], badge: err ? undefined : `把握 ${sc}`, disabled: err ?? undefined };
+        return { id: aim, title: AIM_NAME[aim], art: cardArt(icon, INK, i), chips: [...chips, ...(err ? [] : [{ icon: sc >= 55 ? 'ok' : sc >= 45 ? 'silver' : 'close', text: sc >= 55 ? '可望' : sc >= 45 ? '或要开价' : '难成', tone: sc >= 55 ? 'good' : sc >= 45 ? 'plain' : 'bad' } as Chip])], badge: err ? undefined : `把握 ${sc}`, disabled: err ?? undefined };
       });
-      cards.push({ id: 'gift', title: '赠礼', art: cardArt('reward', '#a8781f', 7), color: '#a8781f', chips: [{ icon: 'silver', text: '送银结好', tone: 'plain' }, { icon: 'envoy', text: '议事更易', tone: 'good' }] });
-      if (st === 'alliance') cards.push({ id: 'break', title: '绝盟', art: cardArt('close', '#7d1a12', 8), color: '#7d1a12', chips: [{ icon: 'war', text: '对方切齿', tone: 'bad' }] });
+      cards.push({ id: 'gift', title: '赠礼', art: cardArt('reward', INK, 7), chips: [{ icon: 'silver', text: '送银结好', tone: 'plain' }, { icon: 'envoy', text: '议事更易', tone: 'good' }] });
+      if (st === 'alliance') cards.push({ id: 'break', title: '绝盟', art: cardArt('close', INK, 8), chips: [{ icon: 'war', text: '对方切齿', tone: 'bad' }] });
       if (st !== 'war') cards.push({ id: 'war', title: '宣战', art: cardArt('war', '#7d1a12', 9), color: '#7d1a12', chips: [{ icon: 'war', text: '即刻交兵', tone: 'bad' }] });
       this.sceneNext = { kind: 'parley', opts: { a: this.party(s.player), b: this.party(target), seed: s.turn } };
       this.modal('envoy', `外交 · ${tf.short}`, `${STANCE_NAME[st] ?? st}${passOn(s, target, s.player) ? ' · 可借其道' : ''}${passOn(s, s.player, target) ? ' · 许其借道' : ''}${st !== 'war' && pactOn(s, 'trade', s.player, target) ? ' · 互市中' : ''}`, [cardHand(cards, k => {

@@ -350,10 +350,17 @@ function fight(sim: SiegeSim, dt: number, rng: Rng) {
     const sx = segX(d.seg);
     const targets = att.filter(a => a.state !== 'inside' && a.state !== 'wall' && a.y < WALL_RANGE_Y && Math.abs(a.x - sx) < WALL_RANGE_X);
     if (!targets.length) continue;
-    const near = targets.sort((a, b) => a.y - b.y)[0];
     const fire = d.troops * 0.0055 * (1 + sim.def.mix.gun * 1.2 * rain) * power(sim, d) * (d.order.t === 'repair' ? 0.5 : 1) * jit();
-    const bonus = near.state === 'ram' ? 2 : near.state === 'climb' ? 1.5 : 1;
-    hurt(near, fire * bonus * dt);
+    // 城头火力按人数分摊到城下各营，撞门、攀城者按倍率多担——与炮位、云梯同口径。
+    // 2026-12-05 审查：旧写法只取最前一营（撞门营 y 相同，稳定排序恒取最早创建者），
+    // 其余各营零伤亡，「一营当肉盾、各营白撞门」可稳定利用。总伤仍等于单营时的口径。
+    const w = targets.map(a => a.troops * (a.state === 'ram' ? 2 : a.state === 'climb' ? 1.5 : 1));
+    const totW = w.reduce((n, x) => n + x, 0);
+    const totT = targets.reduce((n, a) => n + a.troops, 0);
+    if (totW > 0 && totT > 0) {
+      const avg = totW / totT;
+      targets.forEach((a, i) => hurt(a, fire * avg * (w[i] / totW) * dt));
+    }
     d.engaged = true;
   }
   // 2. 炮击：毁城墙，兼伤城头。一段城前炮位有数（四千人份），各营共用、按人数分摊——分几营都一样（2026-11-28 审查：分营门槛改胜负）

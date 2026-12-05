@@ -90,6 +90,7 @@ async function nextMonth(manualBattle = false, probe = null) {
     if (await visible('.bm-card')) { await page.click('.bm-card', { timeout: 1000 }).catch(() => {}); await wait(1500); continue; }
     if (await visible('#summary-ok')) {
       if (!summary) summary = { tiles: await page.locator('#month-summary .res .gcard').count(), text: await text('#modal'), tips: await page.evaluate(() => [...document.querySelectorAll('#month-summary .gc-chip')].map(e => e.dataset.tip).join(',')),
+        unity: await text('#ms-unity'),
         hit: await text('#ms-hit'), next: await text('#ms-next'), hitNode: await page.getAttribute('#ms-hit', 'data-node', { timeout: 300 }).catch(() => null) };
       // 2026-12-04 独立审查：点“要事”里的命令结果，关掉总结并飞到那座城
       if (probe?.goHit && summary.hitNode) { await page.click('#ms-hit', { timeout: 1000 }).catch(() => {}); await wait(200); continue; }
@@ -570,6 +571,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   console.log('    要事：' + JSON.stringify({ hit: m1.summary?.hit, next: m1.summary?.next }));
   await page.evaluate(() => NM.closePanel());
   check('第一个月结算后日期前进', m1.after !== m1.before, `${m1.before} → ${m1.after}`);
+  check('H6 本月得失里写明一统进度（几城 / 共几城、尚有对手几家）', !!m1.summary?.unity && /一统天下/.test(m1.summary.unity) && /\d+\s*\/\s*\d+/.test(m1.summary.unity), m1.summary?.unity);
   check('结算之后弹出“本月得失”游戏卡：钱粮兵民四张，来由为小图示（悬停见名）', m1.summary && m1.summary.tiles === 4 && /府库/.test(m1.summary.text) && /赋税田粮|粮饷/.test(m1.summary.tips), JSON.stringify(m1.summary)?.slice(0, 200));
   check('第一个月有史事抉择（高杰争扬州）', m1.choices >= 1);
   check('强制决断：按 Esc 不关闭', probe.esc === true, JSON.stringify(probe));
@@ -1175,8 +1177,35 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.screenshot({ path: `${OUT}/e2e-fail.png` }).catch(() => {});
 }
 try { await newGameCheck(); } catch (e) { fail++; console.log('  ✗ 开新局保留旧局检查异常：' + e.message); }
+/* D4（2026-12-05 审查）：画布取不到上下文时，不能留一张永远转的「载入中」 */
+try {
+  const bctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const bp = await bctx.newPage();
+  await bp.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  await bp.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
+  await bp.waitForSelector('#boot .boot-fail', { timeout: 20000 }).catch(() => {});
+  const failBox = await bp.locator('#boot .boot-fail').isVisible().catch(() => false);
+  const words = failBox ? await bp.locator('#boot .boot-fail').innerText() : '';
+  check('D4 画布不可用：给载入失败卡而不是永远「载入中」', failBox && /没能|太久/.test(words), words.slice(0, 80));
+  check('D4 载入失败卡有「再试一次」', await bp.locator('#boot .boot-fail button').isVisible().catch(() => false));
+  await bctx.close();
+} catch (e) { fail++; console.log('  ✗ D4 启动兜底检查异常：' + e.message); }
 // 离线检查放最后：WebKit 下靠关掉本地服务器模拟断网，之后的检查都连不上
 if (!process.env.NM_E2E_SAVE_ONLY) try { await offlineCheck(); } catch (e) { fail++; console.log('  ✗ 离线检查异常：' + e.message); }
+// A9（2026-12-05 审查）：关页、切后台要把排队的双写发出去
+try {
+  const n = await page.evaluate(() => {
+    if (!window.NM?.kv) return -1;
+    const kv = NM.kv, raw = kv.flush?.bind(kv);
+    let hits = 0;
+    kv.flush = () => { hits++; return raw ? raw() : Promise.resolve(); };
+    window.dispatchEvent(new Event('pagehide'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    kv.flush = raw;
+    return hits;
+  });
+  if (n >= 0) check('A9 关页前 flush 排队写入', n >= 1, n);
+} catch (e) { fail++; console.log('  ✗ A9 flush 检查异常：' + e.message); }
 check('C-V1 全程没有请求 Google 域名', googleReqs.length === 0, googleReqs.slice(0, 3).join(' | '));
 check('C-V1 构建产物里没有 Google 域名', !fs.readdirSync('dist', { recursive: true }).some(f => /\.(html|js|css|webmanifest)$/.test(f) && /fonts\.(googleapis|gstatic)\.com/.test(fs.readFileSync('dist/' + f, 'utf8'))));
 check('全程没有页面错误', errors.length === 0, errors.slice(0, 3).join(' | '));

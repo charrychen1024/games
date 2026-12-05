@@ -138,7 +138,7 @@ export function genLocal(s: GameState, f: string, node: string, rng: Rng, edu: n
 export function seekTalent(s: GameState, f: string, node: string, ref: string): Character {
   const c = s.cities[node];
   const rng = rngFor(s.seed, 'seek', s.turn, node, ref);
-  bump(s, node, 'silver', -SEEK_SILVER, '招贤延请', { kind: 'order', turn: s.turn, ref });
+  bump(s, node, 'silver', -SEEK_SILVER, '招贤延请', { kind: 'order', turn: s.turn, ref, faction: f });
   const ch = genLocal(s, f, node, rng, c.edu);
   s.chars[ch.id] = ch;
   s.flags['seek_' + node] = s.turn;
@@ -213,14 +213,15 @@ export function handlePrisoner(s: GameState, f: string, id: string, act: Prisone
     const err = ransomError(s, id);
     if (err) { if (mine) report(s, { cat: '人事', ok: false, text: `索赎${c.name}不成：${err}。仍在押。` }); return; }
     const price = ransomOf(c), home = s.factions[old], cap = s.factions[f]?.capital;
-    bump(s, home.capital, 'silver', -price, `赎回${c.name}`, { kind: 'order', ref });
-    if (cap && s.cities[cap]?.controller === f) bump(s, cap, 'silver', price, `${home.name}赎${c.name}`, { kind: 'order', ref });
+    bump(s, home.capital, 'silver', -price, `赎回${c.name}`, { kind: 'order', ref, faction: old });
+    if (cap && s.cities[cap]?.controller === f) bump(s, cap, 'silver', price, `${home.name}赎${c.name}`, { kind: 'order', ref, faction: old });
     freeCaptive(s, c, old);
     report(s, { cat: '人事', ok: true, node: cap, text: `${home.name}出银 ${price} 两赎回${c.name}。`, faction: mine ? undefined : f });
   } else if (act === 'release') {
     freeCaptive(s, c, old);
     adjustAtt(s, id, 'hawk', -10, `${factionName(s, f)}以礼遣归`);
-    for (const x of citiesOf(s, f)) if (x.minxin < 90) x.minxin += 1;
+    // 民心变动一律走 bump 留痕（2026-12-05 审查：释俘使三十一城民心 +1，因果账零条）
+    for (const x of citiesOf(s, f)) if (x.minxin < 90) bump(s, x.id, 'minxin', 1, `以礼遣归${c.name}`, { kind: 'event', ref: 'captive:' + id, turn: s.turn });
     report(s, { cat: '人事', node: c.location, text: `${factionName(s, f)}以礼遣归${c.name}，各城称其宽厚（民心 +1）。`, faction: mine ? undefined : f });
   } else {
     c.status = 'dead'; delete c.captor;

@@ -20,7 +20,7 @@ describe('B-V6 统一回放', () => {
     if (r.status === 'unified') {
       it(`B-V6 ${f}：种子 ${r.seed} 按记录的逐月命令重放，第 ${r.unifiedTurn} 月统一`, () => {
         let s = createGame(r.faction, r.seed);
-        for (const os of r.orders) { if (s.ended) break; s = runMonthWith(s, false, os).state; }
+        for (const os of r.orders) { if (s.ended) break; s = runMonthWith(s, true, os).state; }
         expect(s.ended?.kind, `${f} 种子 ${r.seed}：${s.ended?.text ?? '未终局'}`).toBe('unified');
         expect(s.turn).toBe(r.unifiedTurn);
       }, 180_000);

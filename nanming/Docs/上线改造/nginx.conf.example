@@ -22,6 +22,8 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/nanming.example.com/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:SSL:10m;
+    # 注意：nginx 的 add_header 不继承——location 内只要写了任何 add_header，本级的两条就会失效，
+    # 故下面每个 location 都各自补齐（2026-12-05 审查）。
     add_header Strict-Transport-Security "max-age=31536000" always;
     add_header X-Content-Type-Options nosniff always;
 
@@ -29,8 +31,11 @@ server {
     index index.html;
     charset utf-8;
 
-    # 补充 MIME：清单与 woff2（老版本 nginx 的 mime.types 里可能没有）
+    # 补充 MIME：清单与 woff2（老版本 nginx 的 mime.types 里可能没有）。
+    # 必须先 include mime.types：nginx 的 types 是块级覆盖、不继承 http 级设置，
+    # 只写这两行会让 .js 变成 application/octet-stream，ES module 被浏览器拒绝 → 白屏（2026-12-05 审查）。
     types {
+        include mime.types;
         application/manifest+json webmanifest;
         font/woff2 woff2;
     }
@@ -51,6 +56,7 @@ server {
     # 带内容哈希的资源：一年，不可变
     location ^~ /assets/ {
         add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Strict-Transport-Security "max-age=31536000" always;
         add_header X-Content-Type-Options nosniff always;
         try_files $uri =404;
     }
@@ -58,19 +64,27 @@ server {
     # Service Worker 与入口页：每次都向服务器确认，新版本发布后立即生效
     location = /sw.js {
         add_header Cache-Control "no-cache";
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options nosniff always;
         try_files $uri =404;
     }
     location = /index.html {
         add_header Cache-Control "no-cache";
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options nosniff always;
     }
     location = / {
         add_header Cache-Control "no-cache";
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options nosniff always;
         try_files /index.html =404;
     }
 
     # 清单、图标、许可证：一天
     location / {
         add_header Cache-Control "public, max-age=86400";
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options nosniff always;
         try_files $uri =404;
     }
 }

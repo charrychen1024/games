@@ -14,8 +14,8 @@ html[data-layout="tablet"] {
   --left-open: 0px;
   --right-open: 0px;
 }
-html[data-layout="tablet"]:has(#report:not(.hidden)) { --left-open: calc(var(--report-w) + var(--gap)); }
-html[data-layout="tablet"]:has(#panel:not(.hidden)) { --right-open: calc(var(--panel-w) + var(--gap)); }
+html[data-layout="tablet"]:has(#report:not(.hidden)) { --left-open: calc(var(--report-w) * var(--panel-scale) + var(--gap)); }
+html[data-layout="tablet"]:has(#panel:not(.hidden)) { --right-open: calc(var(--panel-w) * var(--panel-scale) + var(--gap)); }
 
 /* D2-8 长按地图、文字、图片不出系统菜单；输入框照常 */
 :is(html[data-layout="tablet"], html[data-layout="phone"]) body, html[data-input="touch"] body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }

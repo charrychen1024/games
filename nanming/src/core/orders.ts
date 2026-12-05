@@ -164,6 +164,12 @@ export function validateOrder(s: GameState, f: string, o: Order): string | null 
       if (a.location !== o.node || a.progress > 0 || !own(o.node)) return '军队须在己方城中';
       if (o.troops > 0 && o.troops > a.troops - 500) return '军队至少留 500 人';
       if (o.troops < 0 && -o.troops > s.cities[o.node].garrison - 500) return '城中至少留 500 人';
+      // 拨兵入城：这批人所欠之饷随人入城，须由该城府库结清，否则债务凭空消失
+      // （2026-12-05 审查：先拨兵入城再裁驻军，可绕过全部欠饷，一条命令省四万余两）
+      if (o.troops > 0) {
+        const owed = Math.round((a.arrears ?? 0) * o.troops / Math.max(1, a.troops));
+        if (owed > Math.floor(s.cities[o.node].silver)) return `该部积欠 ${owed} 两，拨入城中须先结清，${nodeName(o.node)}府库不足`;
+      }
       return null;
     }
     case 'disband': {
@@ -315,7 +321,7 @@ export function applyOrder(s: GameState, f: string, o: Order) {
     if (isPlayer) report(s, { cat: '内政', text: `命令未能执行：${describeOrder(s, o)}（${err}）。` });
     return;
   }
-  const src = { kind: 'order' as const, ref: o.id, turn: s.turn };
+  const src = { kind: 'order' as const, ref: o.id, turn: s.turn, faction: f };
   switch (o.kind) {
     case 'seek': seekTalent(s, f, o.node, o.id); break;
     case 'prisoner': handlePrisoner(s, f, o.char, o.act, o.id); break;
@@ -416,8 +422,10 @@ export function applyOrder(s: GameState, f: string, o: Order) {
       const a = s.armies[o.army];
       if (o.pace !== undefined) { if (o.pace) a.pace = o.pace; else delete a.pace; }
       if (o.forage !== undefined) { if (o.forage) a.forage = o.forage; else delete a.forage; }
-      if (o.camp !== undefined) { if (o.camp) a.camp = true; else delete a.camp; }
-      if (o.tactic !== undefined) { if (o.tactic) a.tactic = o.tactic; else delete a.tactic; }
+      // 坚守营垒与强攻不可并用：旧写法两者各自生效，好处叠加而代价互相抵消
+      // （2026-12-05 审查：扎营＋强攻 38/40 胜、均损 6143，优于单扎营的 35/40、7499）
+      if (o.camp !== undefined) { if (o.camp) { a.camp = true; if (a.tactic === 'rush') delete a.tactic; } else delete a.camp; }
+      if (o.tactic !== undefined) { if (o.tactic) { a.tactic = o.tactic; if (o.tactic === 'rush') delete a.camp; } else delete a.tactic; }
       if (o.captives !== undefined) { if (o.captives) a.captives = o.captives; else delete a.captives; }
       if (isPlayer) report(s, { cat: '军报', node: a.location, text: `${describeOrder(s, o)}。`, src });
       break;
@@ -430,6 +438,14 @@ export function applyOrder(s: GameState, f: string, o: Order) {
     }
     case 'reinforce': {
       const a = s.armies[o.army];
+      // 欠饷随人走：拨入城中者，其欠饷由该城结清（校验已保证府库足付）
+      if (o.troops > 0 && a.arrears) {
+        const owed = Math.round(a.arrears * o.troops / Math.max(1, a.troops));
+        const pay = Math.min(owed, Math.floor(s.cities[o.node].silver));
+        if (pay) bump(s, o.node, 'silver', -pay, `${a.name}拨兵入城，结清所欠之饷`, src);
+        a.arrears = Math.max(0, a.arrears - owed);
+        if (!a.arrears) a.unpaid = 0;
+      }
       a.troops -= o.troops;
       bump(s, o.node, 'garrison', o.troops, o.troops > 0 ? `${a.name}拨兵入城` : `抽兵补入${a.name}`, src);
       if (isPlayer) report(s, { cat: '军报', node: o.node, text: `${describeOrder(s, o)}。`, src });
@@ -446,7 +462,10 @@ export function applyOrder(s: GameState, f: string, o: Order) {
       const short = due ? 1 - paid / due : 0;
       if (paid) bump(s, o.node, 'silver', -paid, `裁兵 ${n} 人遣散银${owed ? '（含结清欠饷）' : ''}`, src);
       if (a) {
-        if (a.arrears) a.arrears = Math.max(0, a.arrears - owed);
+        // 只按实付比例核销欠饷：府库不足时未付的那部分仍挂在余部身上，不能凭空销账
+        // （2026-12-05 审查：府库为空时裁兵，欠饷照销，成为通用脱债手法）
+        const settled = due ? Math.round(owed * paid / due) : 0;
+        if (a.arrears) a.arrears = Math.max(0, a.arrears - settled);
         if (n >= a.troops) delete s.armies[a.id];
         else a.troops -= n;
       } else bump(s, o.node, 'garrison', -n, `裁撤驻军 ${n} 人`, src);
@@ -553,7 +572,7 @@ export function obedience(s: GameState, f: string, o: Extract<Order, { kind: 'co
 
 const RESULT_TEXT = { comply: '照办', delay: '拖延', half: '打折扣', refuse: '抗命' };
 
-function commandVassal(s: GameState, f: string, o: Extract<Order, { kind: 'command' }>, src: { kind: 'order'; ref: string; turn: number }) {
+function commandVassal(s: GameState, f: string, o: Extract<Order, { kind: 'command' }>, src: { kind: 'order'; ref: string; turn: number; faction?: string }) {
   const v = s.factions[o.vassal];
   const a = s.armies[o.army];
   if (o.silver > 0) {

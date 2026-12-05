@@ -108,10 +108,13 @@ export const LATE_EVENTS: EventDef[] = [
   }),
   ev({
     id: 'ss_lizicheng_end', kind: 'shishi', title: '李自成殒命九宫山', from: T(1645, 5), to: T(1645, 7), node: 'wuchang',
-    altTitle: '李自成据守关中',
+    altTitle: '李自成尚在人间',
     cond: s => alive(s, 'lizicheng') && !['xian', 'tongguan'].some(n => ctrl(s, n) === 'shun') && s.player !== 'shun',
-    altered: s => alive(s, 'lizicheng') && ctrl(s, 'xian') === 'shun',
-    text: (_s, v) => v === 'history' ? '李自成率少数随从行至湖北通山九宫山，遭当地乡兵袭击身亡。大顺余部由李过、高一功等统领。' : '大顺仍据关中，李自成统率余众，收拾残部。',
+    // 玩家自领大顺时不强杀其主，但须给一条史实提示（2026-12-05 审查 C7：此前整条静默消失）
+    altered: s => alive(s, 'lizicheng') && (ctrl(s, 'xian') === 'shun' || s.player === 'shun'),
+    text: (s, v) => v === 'history' ? '李自成率少数随从行至湖北通山九宫山，遭当地乡兵袭击身亡。大顺余部由李过、高一功等统领。'
+      : s.player === 'shun' ? '史实上乙酉五月李自成殒命九宫山。本局你自领大顺，其主存亡由你作主，此后之事已与史书不同。'
+      : '大顺仍据关中，李自成统率余众，收拾残部。',
     history: '乙酉五月，李自成在通山九宫山遇害（一说出家），大顺军余部数十万散在湖广。',
     source: SRC + '第五章',
     effect: (s, v) => {
@@ -210,17 +213,39 @@ export const LATE_EVENTS: EventDef[] = [
   }),
   ev({
     id: 'ss_xianzhong_end', kind: 'shishi', title: '张献忠死于西充', from: T(1646, 11), to: T(1647, 2), node: 'shunqing',
+    altTitle: '张献忠仍在川中',
+    // 玩家自领大西时不强杀其主，但须给一条史实提示，不能整条静默消失（2026-12-05 审查）
+    altered: s => alive(s, 'zhangxianzhong') && s.player === 'xi',
     cond: s => alive(s, 'zhangxianzhong') && s.player !== 'xi' && (['hanzhong', 'baoning', 'shunqing'].some(n => qingHolds(s, n)) || Object.values(s.armies).some(a => topOf(s, a.faction) === 'qing' && NODE[a.location]?.area === '四川')),
-    text: () => '清肃亲王豪格率军入川，张献忠在西充凤凰山中箭身亡。孙可望、李定国、刘文秀、艾能奇率大西余部南走贵州。',
+    text: (_s, v) => v === 'altered' ? '史实上此时清军已入川，张献忠中箭死于西充凤凰山。本局你仍在川中收拾残部，此后之事已与史书不同。' : '清肃亲王豪格率军入川，张献忠在西充凤凰山中箭身亡。孙可望、李定国、刘文秀、艾能奇率大西余部南走贵州。',
     history: '丙戌十一月二十七日（1647 年 1 月 2 日），张献忠在西充凤凰山被清军射杀。',
     source: SRC + '第十二章',
-    effect: s => {
+    effect: (s, v) => {
+      if (v === 'altered') { adjustAtt(s, 'zhangxianzhong', 'hawk', 3, '清军入川，死战求生'); return; }
       s.chars.zhangxianzhong.status = 'dead';
       for (const a of Object.values(s.armies)) if (a.commander === 'zhangxianzhong') a.commander = alive(s, 'sunkewang') ? 'sunkewang' : a.commander;
       if (alive(s, 'sunkewang')) s.factions.xi.leader = 'sunkewang'; else succession(s, 'xi', '张献忠战死');
       s.factions.xi.name = '大西余部';
       s.flags.xi_south = s.turn;
       for (const a of armiesOf(s, 'xi')) a.morale = Math.max(15, a.morale - 15);
+    },
+  }),
+  ev({
+    id: 'ss_luwang_end', kind: 'shishi', title: '潞王降清遇害', from: T(1645, 6), to: T(1647, 6), node: 'hangzhou',
+    altTitle: '潞王尚在杭州',
+    // 2026-12-05 审查：潞王 claim 最高却无任何结局，只要他活着，正统永远轮不到唐王、桂王，
+    // 隆武、永历两条链与其后六条史事全被卡死。今补其降清遇害。
+    cond: s => alive(s, 'zhuchangfang') && (ctrl(s, 'hangzhou') === 'qing' || ctrl(s, s.chars.zhuchangfang.location) === 'qing' || !!s.factions.hongguang?.defunct),
+    altered: s => alive(s, 'zhuchangfang'),
+    text: (_s, v) => v === 'altered'
+      ? '史实上乙酉六月潞王以杭州降清，次年遇害于北京。本局杭州未失，潞王仍在，明室宗藩犹有可望。'
+      : '清军下杭州，潞王朱常淓出降，北迁京师；次年与弘光帝等俱遇害。潞藩一支遂绝，宗室之望转在唐、桂二王。',
+    history: '乙酉六月，潞王朱常淓以杭州降清；丙戌五月，与弘光帝等俱被杀于北京。',
+    source: SRC + '第三章',
+    effect: (s, v) => {
+      if (v === 'altered') return;
+      s.chars.zhuchangfang.status = 'dead';
+      for (const f of Object.values(s.factions)) if (!f.defunct && f.leader === 'zhuchangfang') succession(s, f.id, '潞王遇害');
     },
   }),
   /* ---------------- 丁亥—己丑（1647—1649） ---------------- */
@@ -481,11 +506,14 @@ export const LATE_EVENTS: EventDef[] = [
   }),
   ev({
     id: 'ss_koxinga_end', kind: 'shishi', title: '郑成功卒于台湾', from: T(1662, 5), to: T(1662, 6), node: 'dayuan',
+    altTitle: '郑成功仍在东宁',
+    altered: s => alive(s, 'zhengsen') && s.player === s.chars.zhengsen.faction,
     cond: s => alive(s, 'zhengsen') && s.player !== s.chars.zhengsen.faction,
-    text: () => '郑成功在台湾病逝，年三十九。郑经嗣位，据台湾、金厦，奉永历正朔。',
+    text: (_s, v) => v === 'altered' ? '史实上壬寅五月郑成功病逝于台湾，年三十九。本局你尚在人间，东宁之局未终。' : '郑成功在台湾病逝，年三十九。郑经嗣位，据台湾、金厦，奉永历正朔。',
     history: '壬寅五月初八，郑成功卒于台湾。',
     source: '《台湾外记》',
-    effect: s => {
+    effect: (s, v) => {
+      if (v === 'altered') return;
       const f = s.chars.zhengsen.faction;
       s.chars.zhengsen.status = 'dead';
       for (const a of Object.values(s.armies)) if (a.commander === 'zhengsen') a.commander = alive(s, 'zhengjing') ? 'zhengjing' : a.commander;
@@ -494,11 +522,15 @@ export const LATE_EVENTS: EventDef[] = [
   }),
   ev({
     id: 'ss_dingguo_end', kind: 'shishi', title: '李定国卒于勐腊', from: T(1662, 6), to: T(1662, 8), node: 'yongchang',
+    altTitle: '李定国尚在人间',
     cond: s => alive(s, 'lidingguo') && s.chars.zhuyoulang?.status === 'dead' && s.player !== s.chars.lidingguo.faction,
-    text: () => '李定国闻永历帝遇害，悲愤成疾，卒于勐腊，遗命子孙“宁死荒外，勿降也”。',
+    // 玩家自领其部时同例：给史实提示，不代玩家杀主（2026-12-05 审查 C7）
+    altered: s => alive(s, 'lidingguo') && s.player === s.chars.lidingguo.faction,
+    text: (_s, v) => v === 'altered' ? '史实上壬寅六月李定国闻永历遇害，悲愤成疾，卒于勐腊。本局你尚统其众，此后之事由你作主。'
+      : '李定国闻永历帝遇害，悲愤成疾，卒于勐腊，遗命子孙“宁死荒外，勿降也”。',
     history: '壬寅六月，李定国卒于景线（勐腊）。',
     source: SRC + '第二十五章',
-    effect: s => { s.chars.lidingguo.status = 'dead'; for (const a of Object.values(s.armies)) if (a.commander === 'lidingguo') handover(s, a); },
+    effect: (s, v) => { if (v === 'altered') return; s.chars.lidingguo.status = 'dead'; for (const a of Object.values(s.armies)) if (a.commander === 'lidingguo') handover(s, a); },
   }),
 
   /* ---------------- 线索 ---------------- */

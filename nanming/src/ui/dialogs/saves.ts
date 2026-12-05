@@ -3,9 +3,9 @@ import type { GameState } from '../../core/types';
 import { h, $ } from '../dom';
 import gsap from 'gsap';
 import { dateLabel, shortDate } from '../../core/calendar';
-import { POLITIES } from '../../data/factions';
+import { polityOf } from '../../core/regime';
 import { saveTo, loadFrom, serialize, SLOTS, removeManualSettled, type Slot } from '../../core/save';
-import { bundleSaves, importSaveText } from '../storage';
+import { bundleSaves, importSaveText, bundleSlots } from '../storage';
 import { versionLabel } from '../version';
 import type { App } from '../app';
 import { ic } from '../common';
@@ -23,10 +23,23 @@ export const savesDialog = {
     const rows: HTMLElement[] = [];
     for (const slot of SLOTS.filter(x => x !== 'sample' || loadFrom(this.kv, 'sample'))) {
       const f = loadFrom(this.kv, slot);
-      rows.push(h('div', { class: 'slot' }, ic(slot === 'auto' ? 'auto' : 'save'), h('div', { class: 'nm' }, h('b', null, slot === 'auto' ? '自动存档' : slot === 'sample' ? '样稿续档' : `存档 ${slot}`), h('small', null, f ? `${f.label} · ${new Date(f.savedAt).toLocaleString('zh-CN')}` : '空')),
+      // 有原文却读不出：显示「损坏」并给删除入口，否则三栏皆损坏时「保留旧局」永远腾不出栏（2026-12-05 审查）
+      const broken = !f && !!this.kv.get('slot:' + slot);
+      rows.push(h('div', { class: 'slot' }, ic(slot === 'auto' ? 'auto' : 'save'), h('div', { class: 'nm' }, h('b', null, slot === 'auto' ? '自动存档' : slot === 'sample' ? '样稿续档' : `存档 ${slot}`), h('small', null, f ? `${f.label} · ${new Date(f.savedAt).toLocaleString('zh-CN')}` : broken ? '存档损坏，读不出（可删除，或导出留底另机抢救）' : '空')),
         !fromTitle && slot !== 'auto' && slot !== 'sample' && this.s ? h('button', { class: 'mini', 'data-save': slot, onclick: () => this.saveSlot(slot as Slot) }, ic('save'), '存入') : null,
         f ? h('button', { class: 'mini', 'data-load': slot, onclick: () => { this.closeModal(); this.start(f.state, false); this.toast('已读取：' + f.label, 'load'); } }, ic('load'), '读取') : null,
-        f && slot !== 'auto' && slot !== 'sample' ? h('button', { class: 'mini', 'data-delete': slot, onclick: () => this.confirmDeleteSlot(slot as Slot, fromTitle) }, ic('close'), '删除') : null));
+        (f || broken) && slot !== 'auto' && slot !== 'sample' ? h('button', { class: 'mini', 'data-delete': slot, onclick: () => this.confirmDeleteSlot(slot as Slot, fromTitle) }, ic('close'), '删除') : null));
+    }
+    // 被进度倒退的写入顶掉的旧局副本：给一条真能找回进度的路（并发标签页、误覆盖）
+    for (const slot of SLOTS) {
+      const key = `slot:${slot}:prev`;
+      const raw = this.kv.get(key);
+      if (!raw) continue;
+      let f: ReturnType<typeof loadFrom> = null;
+      try { f = loadFrom({ ...this.kv, get: k => (k === 'slot:' + slot ? raw : this.kv.get(k)) }, slot); } catch { /* 副本也损坏 */ }
+      if (!f) continue;
+      rows.push(h('div', { class: 'slot' }, ic('auto'), h('div', { class: 'nm' }, h('b', null, `${slot === 'auto' ? '自动存档' : `存档 ${slot}`} · 上一份`), h('small', null, `${f.label} · 被后来的进度顶掉时自动留底`)),
+        h('button', { class: 'mini', 'data-load-prev': slot, onclick: () => { this.closeModal(); this.start(f!.state, false); this.toast('已找回：' + f!.label, 'load'); } }, ic('load'), '找回')));
     }
     const file = h('input', { type: 'file', accept: '.json,application/json', style: { display: 'none' }, onchange: async (e: Event) => {
       const fl = (e.target as HTMLInputElement).files?.[0]; if (!fl) return;
@@ -44,9 +57,10 @@ export const savesDialog = {
   /* ================= 存读档 ================= */
   confirmDeleteSlot(this: App, slot: Slot, fromTitle: boolean) {
     const f = loadFrom(this.kv, slot);
-    if (!f || slot === 'auto' || slot === 'sample') return;
+    const raw = this.kv.get('slot:' + slot);
+    if ((!f && !raw) || slot === 'auto' || slot === 'sample') return;
     this.modal('close', `删除存档 ${slot}？`, `只清空存档 ${slot}，自动存档与其他存档不动`, [
-      h('div', { class: 'save-note warn' }, ic('info'), f.label),
+      h('div', { class: 'save-note warn' }, ic('info'), f ? f.label : '此栏存档已损坏，读不出内容'),
     ], [
       { label: '取消', icon: 'exit', id: 'delete-slot-cancel', onclick: () => { this.openSaves(fromTitle); return false; } },
       { label: '确认删除', icon: 'close', primary: true, id: 'delete-slot-ok', onclick: () => {
@@ -63,7 +77,8 @@ export const savesDialog = {
     ]);
   },
 
-  saveLabel(this: App, s: GameState) { return `${s.factions[s.player].short} · ${dateLabel(POLITIES[s.factions[s.player].polity], s.turn)}`; },
+  // 用本局实际所奉政权（改元、继统后与顶栏一致），不用静态表（2026-12-05 审查）
+  saveLabel(this: App, s: GameState) { return `${s.factions[s.player].short} · ${dateLabel(polityOf(s, s.factions[s.player].polity), s.turn)}`; },
 
   saveSlot(this: App, slot: Slot) {
     if (this.resolving) return;
@@ -81,6 +96,10 @@ export const savesDialog = {
     void kv.settle('slot:' + slot).then(good => {
       if (!good) { this.saveFailed(what); if ($('#modal .slot')) { this.closeModal(); this.openSaves(false); } return; }
       ok();
+      // 这一栏原有进度被更早的局面顶掉（并发标签页等）：已留副本，告知玩家去哪找回
+      if (kv.regressed?.includes('slot:' + slot)) this.toast(`${what}覆盖了另一份更靠后的进度，旧局已留底，可在存档窗「上一份」找回`, 'info');
+      // 数据库长期写不进（配额、隐私设置）：只写成了浏览器存储一份，须告知并劝导出（2026-12-05 审查 A9）
+      if (kv.lastError && !this.warnedIdb) { this.warnedIdb = true; this.toast('本机数据库这几次没写成，存档只留在浏览器存储里；清理浏览数据会丢，建议导出为文件留底', 'info', 'alert'); }
       if (!persistAsked && !kv.volatile) { persistAsked = true; void import('../persist').then(m => m.requestPersist(kv)).catch(() => {}); }
     });
   },
@@ -109,7 +128,7 @@ export const savesDialog = {
   saveFailed(this: App, what: string) {
     const el = h('div', { class: 'hud warn', id: 'save-fail', style: { pointerEvents: 'auto' } }, ic('close'),
       `${what}未能保存（浏览器存储已满或被禁用），原有存档未改动。`,
-      h('button', { class: 'mini', id: 'save-fail-export', onclick: () => { this.exportSave(); el.remove(); } }, ic('transfer'), '导出为文件'),
+      h('button', { class: 'mini', id: 'save-fail-export', onclick: () => { this.exportAny(); el.remove(); } }, ic('transfer'), '导出为文件'),
       h('button', { class: 'mini', onclick: () => el.remove() }, '知道了'));
     $('#save-fail')?.remove();
     $('#toast').append(el);
@@ -131,13 +150,42 @@ export const savesDialog = {
   /** 出错提示卡的“导出存档”：对局中导出当前局势，标题页导出全部存档 */
   exportAny(this: App) { if (this.s && !this.resolving) this.exportSave(); else this.exportAllSaves(); },
 
-  /** 导入文件：全部存档的打包文件写回各槽；单个存档直接读入 */
+  /** 导入文件：全部存档的打包文件写回各槽；单个存档直接读入。
+   *  会盖掉已有进度时先问一声，并给「先导出」的退路（2026-12-05 审查：导入零确认、失败仍报成功） */
   async importFile(this: App, fl: File) {
+    let text: string;
+    try { text = await fl.text(); } catch (err) { this.toast('导入失败：' + (err as Error).message, 'close'); return; }
+    const list = bundleSlots(text);
+    const clash = (list ?? []).filter(s => this.kv.get('slot:' + s));
+    const single = !list && !!this.s;
+    if (clash.length || single) {
+      const what = clash.length ? `存档 ${clash.join('、')}` : '当前这一局';
+      this.modal('close', '导入会覆盖已有进度', `${what}将被文件里的内容取代`, [
+        h('div', { class: 'save-note warn' }, ic('info'), '建议先把现有存档导出留底，再导入。'),
+      ], [
+        { label: '先导出留底', icon: 'transfer', onclick: () => { this.exportAny(); return false; } },
+        { label: '取消', icon: 'exit', onclick: () => { this.closeModal(); if (!this.s) this.showTitle(); return false; } },
+        { label: '确认导入', icon: 'load', primary: true, id: 'import-ok', onclick: () => {
+          const b = $('#import-ok') as HTMLButtonElement | null;
+          if (b?.disabled) return false;
+          if (b) b.disabled = true;
+          void this.doImport(text);
+          return false;
+        } },
+      ]);
+      return;
+    }
+    await this.doImport(text);
+  },
+
+  /** 真正写回：逐槽等两处落定，失败如实报，不谎称已导入 */
+  async doImport(this: App, text: string) {
     try {
-      const r = importSaveText(this.kv, await fl.text());
+      const r = await importSaveText(this.kv, text);
       this.closeModal();
       if (r.kind === 'single') { this.start(r.file.state, false); this.toast('已导入：' + r.file.label, 'load'); return; }
-      this.toast(`已导入 ${r.slots.length} 份存档${r.failed.length ? `，${r.failed.length} 份损坏未导入` : ''}`, 'load');
+      if (r.slots.length) this.toast(`已导入 ${r.slots.length} 份存档${r.failed.length ? `，${r.failed.length} 份未能写入或已损坏` : ''}`, 'load');
+      else this.saveFailed(`导入的 ${r.failed.length} 份存档`);
       if (!this.s) this.showTitle();
     } catch (err) { this.toast('导入失败：' + (err as Error).message, 'close'); }
   },

@@ -73,6 +73,21 @@ const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, devi
 // 外网字体会拖住 load 事件，且与本项目代码无关：一律拦掉
 await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
 const page = await ctx.newPage();
+// 启动期主线程阻塞（2026-12-05 审查 D1）：地形着色曾整幅一次画完，占住主线程近半秒。
+// 本机 Chrome 的 Long Tasks API 不出数据（300ms 忙循环也记不到），改用心跳：宏任务链量相邻两次心跳的间隔，
+// 间隔就是主线程被占住的时间，与内核支不支持 longtask 无关。
+await page.addInitScript(() => {
+  window.__hb = { max: 0, gaps: [], until: 0 };
+  const ch = new MessageChannel();
+  let last = performance.now();
+  ch.port1.onmessage = () => {
+    const now = performance.now(), gap = now - last; last = now;
+    if (gap > window.__hb.max) window.__hb.max = gap;
+    if (gap >= 50) window.__hb.gaps.push(Math.round(gap));
+    if (!window.__hb.until) ch.port2.postMessage(0);
+  };
+  ch.port2.postMessage(0);
+});
 if (CPU > 1) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
@@ -87,6 +102,12 @@ await page.goto(base, { waitUntil: 'domcontentloaded' });
 await page.waitForSelector('#btn-new', { state: 'visible' });
 await page.waitForFunction(() => !!window.NM);
 const titleMs = Date.now() - t0;
+// 地形着色画完为止的长任务（含标题页之后的底图重画）
+await page.waitForFunction(() => !!window.NM?.map?.reliefReady, null, { timeout: 20000 }).catch(() => {});
+if (process.env.PERF_LT_PROBE) { await page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 300) { /* 探针：确认心跳量得到阻塞 */ } }); await wait(100); }
+const bootHb = await page.evaluate(() => { window.__hb.until = 1; return { max: Math.round(window.__hb.max), gaps: window.__hb.gaps }; });
+const bootTasks = bootHb.gaps;
+const bootLongMax = bootHb.max;
 const firstLoad = [...new Set(loaded)];
 const sizeOf = f => { try { const b = fs.readFileSync(path.join(DIST, f)); return { raw: b.length, gz: zlib.gzipSync(b, { level: 9 }).length }; } catch { return { raw: 0, gz: 0 }; } };
 // 首屏必需：index.html 引用的入口脚本、modulepreload 与样式（空闲时预取的分包不算）
@@ -163,6 +184,8 @@ const result = {
   idleRedrawsPerSec: { standard: idleStd, eco: idleEco },
   panFrameMs: { median: q(pan, 0.5), p95: q(pan, 0.95), n: pan.length },
   battle: battleFps,
+  bootLongTaskMs: bootLongMax,
+  bootLongTasks: bootTasks.filter(n => n >= 50),
   errors,
 };
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
@@ -173,7 +196,7 @@ fs.writeFileSync(OUT, JSON.stringify(prev, null, 2));
 const kb = n => (n / 1024).toFixed(1) + 'KB';
 console.log(`南明性能 · ${LABEL}
   首屏 JS  ${kb(js.raw)}（gzip ${kb(js.gz)}）  CSS gzip ${kb(css.gz)}  （标题可交互前实际取到 JS gzip ${kb(early.gz)}，含空闲预取）
-  标题可交互  ${titleMs}ms
+  标题可交互  ${titleMs}ms  启动最长任务 ${bootLongMax}ms（≥50ms 的 ${bootTasks.filter(n => n >= 50).length} 个）
   静止重画  标准 ${idleStd}/s  节能 ${idleEco}/s
   平移单帧  中位 ${result.panFrameMs.median}ms  95分位 ${result.panFrameMs.p95}ms
   战斗帧率  ${battleFps ? battleFps.fps + 'fps（长帧 ' + battleFps.longFrames + '）' : '—'}
@@ -200,5 +223,6 @@ if (process.env.PERF_GATE === 'd5') {
   if (idleEco > 2) bad.push(`静止重画 ${idleEco}/s > 2`);
   if (result.panFrameMs.p95 > 12) bad.push(`平移 95 分位 ${result.panFrameMs.p95}ms > 12`);
   if (js.gz > 250 * 1024) bad.push(`首屏 JS gzip ${kb(js.gz)} > 250KB`);
+  if (bootLongMax > 200) bad.push(`启动最长任务 ${bootLongMax}ms > 200（地形着色应分片）`);
   if (bad.length) { console.log('  未达标：' + bad.join('；')); process.exit(1); }
 }

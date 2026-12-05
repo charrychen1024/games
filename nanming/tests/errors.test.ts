@@ -42,30 +42,30 @@ describe('C6-3 错误记录', () => {
 
 describe('C2-6 存档打包导出、导入', () => {
   const s = createState1644();
-  it('C2-6 全部存档打成一个文件，导入到新站后各槽可读', () => {
+  it('C2-6 全部存档打成一个文件，导入到新站后各槽可读', async () => {
     const old = memoryKV();
     saveTo(old, 'auto', { ...s, turn: 9 }, '自动');
     saveTo(old, '2', { ...s, turn: 4 }, '二');
     const text = bundleSaves(old, '0.1.0+abc')!;
     expect(JSON.parse(text).format).toBe(BUNDLE_FORMAT);
     const neu = memoryKV();
-    const r = importSaveText(neu, text);
+    const r = await importSaveText(neu, text);
     expect(r).toMatchObject({ kind: 'bundle', slots: ['auto', '2'], failed: [] });
     expect(loadFrom(neu, 'auto')?.state.turn).toBe(9);
     expect(loadFrom(neu, '2')?.state.turn).toBe(4);
   });
-  it('C2-6 没有存档时不出文件；坏槽跳过，其余照常导入', () => {
+  it('C2-6 没有存档时不出文件；坏槽跳过，其余照常导入', async () => {
     expect(bundleSaves(memoryKV())).toBeNull();
     const old = memoryKV(); saveTo(old, '1', s, '一');
     const b = JSON.parse(bundleSaves(old)!); b.slots['3'] = 'LZ1:坏';
     const neu = memoryKV();
-    expect(importSaveText(neu, JSON.stringify(b))).toMatchObject({ kind: 'bundle', slots: ['1'], failed: ['3'] });
+    expect(await importSaveText(neu, JSON.stringify(b))).toMatchObject({ kind: 'bundle', slots: ['1'], failed: ['3'] });
     expect(neu.get('slot:3')).toBeNull();
   });
-  it('C2-6 单个存档文件照旧当作一份存档读入', () => {
-    const r = importSaveText(memoryKV(), serialize({ ...s, turn: 6 }, '单'));
+  it('C2-6 单个存档文件照旧当作一份存档读入', async () => {
+    const r = await importSaveText(memoryKV(), serialize({ ...s, turn: 6 }, '单'));
     expect(r.kind).toBe('single');
     if (r.kind === 'single') expect(r.file.state.turn).toBe(6);
-    expect(() => importSaveText(memoryKV(), '{"x":1}')).toThrow();
+    await expect(importSaveText(memoryKV(), '{"x":1}')).rejects.toThrow();
   });
 });

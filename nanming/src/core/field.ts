@@ -36,6 +36,8 @@ export interface FUnit {
   lastRiverAdvance?: number;
   /** 伏兵：藏于林中（或用“伏兵”计）不为敌所见，初次接敌加倍杀伤；lurk 为在林中静候的时长 */
   hidden?: boolean; lurk?: number;
+  /** 因“伏兵”计而隐者：不受出林现形之限，接敌即现（2026-12-05 审查：林中所得之隐出林后永不解除） */
+  hiddenByPlot?: boolean;
   /** 排队的后续命令（按住 Shift 下令）：当前之令完成即接着做 */
   queue?: FOrder[];
 }
@@ -492,7 +494,7 @@ function fightAll(sim: FieldSim, dt: number, rng: Rng) {
       if (inFeature(sim, d, 'village')) m *= 0.85;
       if (a.hidden) {
         const pw = wit(mouOf(sim, a.side));
-        m *= 1.5 * pw; shock *= 1.6 * pw; a.hidden = false; a.lurk = 0;
+        m *= 1.5 * pw; shock *= 1.6 * pw; a.hidden = false; a.hiddenByPlot = false; a.lurk = 0;
         ev(sim, 'ambush', `${sim[a.side].name}${a.name}伏兵杀出，${sim[d.side].name}${d.name}大乱！`, { side: a.side, unit: a.id });
         d.morale -= 12;
       }
@@ -871,7 +873,7 @@ export function useSkill(sim: FieldSim, side: 'att' | 'def', id: SkillId): boole
       break;
     case 'ambush': {
       const c = mine.filter(u => u.kind === 'cav' && !u.engaged).sort((a, b) => b.troops - a.troops)[0];
-      c.hidden = true;
+      c.hidden = true; c.hiddenByPlot = true;
       ev(sim, 'skill', `${nm}令${c.name}偃旗息鼓，潜伏侧翼待机。`, { side, unit: c.id });
       break;
     }
@@ -957,7 +959,7 @@ function stratagemOpening(sim: FieldSim, b: BattleState, rng: Rng) {
     // 伏在敌阵侧后：横向贴边，纵向在敌阵稍后
     pick.x = pick.x < 500 ? 70 : 930;
     pick.y = clamp(fy + (foe === 'att' ? 90 : -90), 40, 960);
-    pick.hidden = true;
+    pick.hidden = true; pick.hiddenByPlot = true;
     // 敌方强攻冒进：中伏更深
     const rash = b[foe].tactic === 'rush' ? 2.5 : 1;
     for (const u of foes) u.morale = Math.max(0, u.morale - 8 * rash);
@@ -986,9 +988,13 @@ function advanceQueues(sim: FieldSim) {
 function lurkAll(sim: FieldSim, dt: number) {
   for (const u of sim.units) {
     if (!active(u) || sim.mode !== 'field') continue;
-    const still = u.state === 'idle' && !u.engaged && inFeature(sim, u, 'woods');
-    if (still) { u.lurk = (u.lurk ?? 0) + dt; if (u.lurk >= 6 && !u.hidden) u.hidden = true; }
-    else if (u.lurk) { u.lurk = 0; if (u.state !== 'move' || !u.hidden) u.hidden = u.hidden && u.state === 'move' ? true : false; }
+    const woods = inFeature(sim, u, 'woods');
+    const still = u.state === 'idle' && !u.engaged && woods;
+    if (still) { u.lurk = (u.lurk ?? 0) + dt; if (u.lurk >= 6) u.hidden = true; continue; }
+    u.lurk = 0;
+    // 出林之后只在行进接敌途中保持隐蔽；停下、驻扎、射击即现形。用“伏兵”计所隐者不在此限。
+    // 2026-12-05 审查：旧写法以 lurk 为门闩，离林那一拍清零后再不进此支，hidden 永不解除，敌营射之零伤。
+    if (u.hidden && !u.hiddenByPlot && !woods && u.state !== 'move') u.hidden = false;
   }
 }
 

@@ -9,6 +9,14 @@ import { loadFrom } from '../../core/save';
 import { yangzhouSiegeState } from '../../data/presets';
 import { createGame } from '../../data/scenario1644';
 import { polityOf } from '../../core/regime';
+import { portrait, loadArt } from '../lazy';
+
+/** 头像用懒加载的画师模块：标题页不把它压进首屏包。模块就绪后回填 src。 */
+function faceImg(c: Parameters<typeof portrait>[0], color: string, polity: string, cls: string): HTMLElement {
+  const img = h('img', { class: cls, src: portrait(c, color, polity), alt: c.name }) as HTMLImageElement;
+  if (!img.src || img.src.startsWith('data:image/gif')) void loadArt().then(() => { img.src = portrait(c, color, polity); });
+  return img;
+}
 import type { App } from '../app';
 import { PICK, ic } from '../common';
 import { onUpdateReady, applyUpdate } from '../pwa';
@@ -143,8 +151,9 @@ export const titleScreen = {
         ondblclick: () => { if (document.documentElement.dataset.input !== 'touch') begin(info.id); },
         onmouseenter: () => { hoverPluck(PICK.indexOf(info)); this.map.view.highlight = info.id; this.map.flyTo(f.capital, info.z); } },
       h('div', { class: 'pseal' }, h('i', null, pol.mark || f.short)),
+      // 主创底线：出现人物处必须有头像卡，不能只有名字（2026-12-05 审查）
       h('div', { class: 'pname' }, info.name),
-      h('div', { class: 'plead' }, `${leader?.name ?? ''} · ${nodeName(f.capital)}`),
+      h('div', { class: 'plead' }, leader ? faceImg(leader, f.color, f.polity, 'pface') : null, `${leader?.name ?? ''} · ${nodeName(f.capital)}`),
       h('div', { class: 'pstars', 'aria-label': `难度 ${info.stars}` }, ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < info.stars ? 'on' : '' }))),
       h('div', { class: 'pline' }, info.line),
       h('div', { class: 'pstat' }, h('span', null, ic('city'), `${n} 城`), h('span', null, ic('troops'), wan(troops))));
@@ -190,7 +199,7 @@ export const titleScreen = {
         h('div', { class: 'intro-in' },
           h('div', { class: 'i-date' }, `${eraYear(pol, s.turn)}${monthName(lunarOf(s.turn))}`),
           h('div', { class: 'i-seal', style: { background: me.color } }, pol.mark || me.short),
-          h('div', { class: 'i-name' }, me.name),
+          h('div', { class: 'i-name' }, s.chars[me.leader] ? faceImg(s.chars[me.leader], me.color, me.polity, 'i-face') : null, me.name),
           h('div', { class: 'i-line' }, info?.situation ?? ''),
           h('div', { class: 'i-goal' }, ic('goal'), info?.goal ?? '统一天下'),
           me.overlord && s.factions[me.overlord] ? h('div', { class: 'i-line', id: 'intro-vassal' }, `开局奉${s.factions[me.overlord].name}号令：天下只归一家，须先自立，方能一统`) : null,
