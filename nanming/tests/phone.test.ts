@@ -16,6 +16,24 @@ describe('E5-2 画质自动降级', () => {
     expect(lowMemory(8)).toBe(false);
     expect(lowMemory(undefined)).toBe(false);
   });
+  it('第二轮审查问题 4：持续 5fps、10fps 也降画质，不受每窗 20 帧下限挡住', () => {
+    const feed = (w: ReturnType<typeof frameWatch>, dt: number, ms: number) => { let hit = false; for (let t = 0; t < ms; t += dt) hit = w(dt) || hit; return hit; };
+    for (const fps of [5, 10]) {
+      const w = frameWatch();
+      expect(feed(w, 1000 / fps, WINDOW_MS * (SLOW_WINDOWS - 0.5)), `${fps}fps 不到两窗`).toBe(false);
+      expect(feed(w, 1000 / fps, WINDOW_MS), `${fps}fps 持续两窗`).toBe(true);
+    }
+  });
+  it('第二轮审查问题 4：60fps 中一次长停顿、切后台的大间隔都不误判', () => {
+    const w = frameWatch();
+    for (let i = 0; i < 90; i++) expect(w(1000 / 60)).toBe(false);
+    expect(w(5000)).toBe(false);
+    for (let i = 0; i < 360; i++) expect(w(1000 / 60)).toBe(false);
+    const pause = frameWatch();
+    for (let i = 0; i < 180; i++) expect(pause(1000 / 60)).toBe(false);
+    expect(pause(900)).toBe(false);
+    for (let i = 0; i < 360; i++) expect(pause(1000 / 60)).toBe(false);
+  });
   it('E5-2 连续两窗多数帧慢于 40ms 才算持续掉帧；偶尔一卡、切后台回来不算', () => {
     const feed = (w: ReturnType<typeof frameWatch>, dt: number, ms: number) => { let hit = false; for (let t = 0; t < ms; t += dt) hit = w(dt) || hit; return hit; };
     const w1 = frameWatch();

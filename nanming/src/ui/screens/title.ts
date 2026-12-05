@@ -149,13 +149,20 @@ export const titleScreen = {
     app.append(el);
     // 背景标题页不可交互，焦点落在第一张卡；Tab 在本页内轮转（2026-12-04 独立审查问题 3）
     unPick?.();
-    unPick = isolate([...app.children], [el, ...KEEP_LIVE.map(q => $(q)).filter(Boolean)] as Element[]);
-    el.addEventListener('keydown', e => {
-      if (e.key !== 'Tab') return;
+    const undo = isolate([...app.children], [el, ...KEEP_LIVE.map(q => $(q)).filter(Boolean)] as Element[]);
+    // WebKit 默认不把 Tab 当作按钮导航，首卡之后会把焦点丢到 body；在捕获阶段逐键显式循环，
+    // 不能只靠容器里的边界监听。旧局弹窗、旋转遮罩打开时交给各层自己的焦点处理。
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || document.documentElement.dataset.rotate || !$('#modal').classList.contains('hidden')) return;
       const f = [...el.querySelectorAll<HTMLElement>('button:not([disabled])')];
+      if (!f.length) return;
+      e.preventDefault();
       const i = f.indexOf(document.activeElement as HTMLElement);
-      if (i < 0 || (e.shiftKey && i === 0) || (!e.shiftKey && i === f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0]?.focus(); }
-    });
+      const next = i < 0 ? (e.shiftKey ? f.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + f.length) % f.length;
+      f[next]?.focus();
+    };
+    window.addEventListener('keydown', onKey, true);
+    unPick = () => { window.removeEventListener('keydown', onKey, true); undo(); };
     requestAnimationFrame(() => (cards.firstElementChild as HTMLElement | null)?.focus({ preventScroll: true }));
     gsap.from('#pick .pick-h', { opacity: 0, y: -20, duration: 0.4 });
     gsap.from('#pick .pcard', { opacity: 0, y: 60, rotateX: -35, duration: 0.55, stagger: 0.08, ease: 'back.out(1.5)', delay: 0.1, clearProps: 'transform,opacity' });

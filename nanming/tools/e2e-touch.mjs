@@ -223,6 +223,17 @@ async function basics() {
       check(`A3-1 ${tag} ${w}×${h} 档位为 ${want}`, got === want, got);
     }
   }
+  // 第二轮独立审查问题 3：电脑网页的窄竖窗不是触屏手机，不能锁死；R 与横竖切换照常
+  await mp.evaluate(() => NM.start(NM_presets.createGame('hongguang'), false)); await mp.waitForTimeout(800);
+  await mp.setViewportSize({ width: 520, height: 900 }); await mp.waitForTimeout(250);
+  const narrowDate = await mp.locator('#date-label').innerText();
+  check('R1204-3 520×900、pointer:fine：无旋转遮罩，背景不 inert', await mp.evaluate(() => !document.documentElement.dataset.rotate && !document.querySelector('#topbar').hasAttribute('inert') && getComputedStyle(document.querySelector('#rotate')).display === 'none'));
+  const reportBefore = await mp.evaluate(() => document.querySelector('#report').classList.contains('hidden'));
+  await mp.keyboard.press('r'); await mp.waitForTimeout(200);
+  check('R1204-3 电脑窄窗口 R 仍可切换军情', await mp.evaluate(wasHidden => document.querySelector('#report').classList.contains('hidden') !== wasHidden, reportBefore));
+  await mp.keyboard.press('r'); await mp.waitForTimeout(200);
+  await mp.setViewportSize({ width: 900, height: 520 }); await mp.waitForTimeout(250);
+  check('R1204-3 电脑窄窗口横竖恢复不丢对局', (await mp.locator('#date-label').innerText()) === narrowDate && await mp.evaluate(() => !document.documentElement.dataset.rotate));
   await mctx.close();
   check('A-V8 缩放与旋转中四档都切换到过', seen.size === 4, [...seen].join(','));
   // 平板竖屏：触屏设备竖着拿时提示横过来，可以关掉，关掉后按手机布局
@@ -579,7 +590,9 @@ async function phoneFlow(w, hgt) {
   if (await T.visible('#report')) { await T.tap('#report .nav button:last-child'); await T.wait(300); }
 
   // E-V3 竖过来：全屏提示横过来（不能关）；横回来恢复，对局不变
+  await tapCity(T, 'nanjing');
   const date = await T.text('#date-label');
+  const mapBeforeRotate = await page.evaluate(() => ({ selected: NM.map.view.selected, z: NM.map.cam.z }));
   await page.focus('#btn-menu');
   await page.setViewportSize({ width: hgt, height: w }); await T.wait(300);
   // 2026-12-04 独立审查问题 3：遮罩打开时背景 inert，Tab 落不到背后的按钮；横回来焦点回到原处
@@ -587,9 +600,32 @@ async function phoneFlow(w, hgt) {
   for (let k = 0; k < 4; k++) { await page.keyboard.press('Tab'); rk.push(await page.evaluate(() => { const a = document.activeElement; return !a || a === document.body || !!a.closest('#rotate') ? 'ok' : (a.id || a.className || a.tagName); })); }
   check(`${V} R1204-3 竖屏遮罩时背景不可交互，Tab 落不到背后`, rk.every(x => x === 'ok') && await page.evaluate(() => document.querySelector('#topbar').hasAttribute('inert')), rk.join(','));
   check(`${V} E-V3 竖屏时全屏提示“请横过来玩”，没有关闭按钮`, await T.visible('#rotate') && /横过来/.test(await T.text('#rotate')) && !(await T.visible('#rotate-ok')) && await page.evaluate(() => { const r = document.querySelector('#rotate').getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight; }));
+  await page.keyboard.press('r'); await page.keyboard.press('Equal'); await T.wait(150);
+  const repXY = await T.center('#btn-report'); await T.tapXY(repXY[0], repXY[1]); await T.wait(150);
+  check(`${V} R1204-3 遮罩下 R、缩放与底层军情点按均不执行`, await page.evaluate(before => document.querySelector('#report').classList.contains('hidden') && NM.map.view.selected === before.selected && NM.map.cam.z === before.z, mapBeforeRotate));
   await page.setViewportSize({ width: w, height: hgt }); await T.wait(300);
-  check(`${V} E-V3 横回来提示消失，对局不变`, !(await T.visible('#rotate')) && (await T.text('#date-label')) === date && await page.evaluate(() => document.documentElement.dataset.layout === 'phone'));
+  check(`${V} E-V3 横回来提示消失，对局与城池选择不变`, !(await T.visible('#rotate')) && (await T.text('#date-label')) === date && await page.evaluate(before => document.documentElement.dataset.layout === 'phone' && NM.map.view.selected === before.selected, mapBeforeRotate));
   check(`${V} R1204-3 横回来背景恢复可交互，焦点回到原来的“菜单”`, await page.evaluate(() => !document.querySelector('#topbar').hasAttribute('inert') && document.activeElement?.id === 'btn-menu'), await page.evaluate(() => document.activeElement?.id));
+
+  // 战报卡自己的捕获阶段快捷键也不能绕过旋转遮罩（只在一个手机视口跑）
+  if (w === 844 && hgt === 390) {
+    await page.evaluate(() => {
+      const t = NM.s.turn;
+      NM.s.reports.push({ turn: t, cat: '军报', text: '旋转回归军报一' }, { turn: t, cat: '军报', text: '旋转回归军报二' });
+      NM.reportTurn = t;
+      window.NM_rotateNews = NM.showSplash().then(all => { document.querySelector('#report').classList.add('hidden'); if (all) NM.toggleReport(); });
+    });
+    await page.waitForSelector('#news'); await T.wait(200);
+    await page.evaluate(() => document.querySelector('#news .nw-card').dispatchEvent(new MouseEvent('mouseenter')));
+    const newsBefore = await T.text('#news .nw-count');
+    await page.setViewportSize({ width: hgt, height: w }); await T.wait(250);
+    await page.keyboard.press('Enter'); await page.keyboard.press('Escape'); await T.wait(150);
+    check(`${V} R1204-3 遮罩下战报 Enter/Esc 不翻卡、不关闭`, await T.visible('#news') && (await T.text('#news .nw-count')) === newsBefore, `${newsBefore} → ${await T.text('#news .nw-count')}`);
+    await page.setViewportSize({ width: w, height: hgt }); await T.wait(250);
+    await page.focus('#news-skip'); await page.keyboard.press('Enter'); await T.wait(500);
+    check(`${V} R1204-3 横回来后聚焦“看全部军情”按 Enter 打开军情，不被地图命令截走`, !(await T.visible('#news')) && await T.visible('#report-entries'));
+    if (await T.visible('#report')) { await T.tap('#report .nav button:last-child'); await T.wait(250); }
+  }
 
   // 手动攻城战：由测试布置一场攻城（攻方），其余全用点按（E4）
   const battle = page.evaluate(() => NM_testBattle('siege', 'att'));
@@ -609,6 +645,12 @@ async function phoneFlow(w, hgt) {
   await T.tapXY(me.x, me.y); await T.wait(200);
   check(`${V} D4-1 点按我军一营即选中`, await page.evaluate(id => NM_siege.view.selected === id, me.id), await page.evaluate(() => NM_siege.view.selected));
   check(`${V} E4-2 每营点按半径 ≥ 24px`, await page.evaluate(() => (NM_siege.view.hitR?.() ?? 0) >= 24), await page.evaluate(() => NM_siege.view.hitR?.()));
+  const battleBeforeRotate = await page.evaluate(() => ({ selected: NM_siege.view.selected, group: [...NM_siege.view.group], paused: NM_siege.paused }));
+  await page.setViewportSize({ width: hgt, height: w }); await T.wait(250);
+  await page.keyboard.press('Space'); await page.keyboard.press('a'); await T.wait(150);
+  check(`${V} R1204-3 遮罩下战场空格/全选不执行，暂停与选择不变`, await page.evaluate(before => NM_siege.paused === before.paused && NM_siege.view.selected === before.selected && JSON.stringify(NM_siege.view.group) === JSON.stringify(before.group), battleBeforeRotate));
+  await page.setViewportSize({ width: w, height: hgt }); await T.wait(250);
+  check(`${V} R1204-3 战场横回来恢复原选择及暂停`, await page.evaluate(before => NM_siege.paused === before.paused && NM_siege.view.selected === before.selected && JSON.stringify(NM_siege.view.group) === JSON.stringify(before.group), battleBeforeRotate));
   const seg = await page.evaluate(() => { const v = NM_siege.view; const q = v.segScreen(2); const r = v.cv.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; });
   const ord0 = await page.evaluate(id => JSON.stringify(NM_siege.sim.units.find(u => u.id === id).order), me.id);
   await T.tapXY(seg[0], seg[1]); await T.wait(200);

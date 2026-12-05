@@ -4,7 +4,7 @@ import { quality } from '../../render/quality';
 
 export const ECO_KEY = 'nanming:eco-auto';
 /** 一个观察窗（毫秒）里，慢帧（> SLOW_MS）占到 SLOW_SHARE 以上算这一窗掉帧；连续 SLOW_WINDOWS 窗掉帧即切换 */
-export const WINDOW_MS = 3000, SLOW_MS = 40, SLOW_SHARE = 0.6, SLOW_WINDOWS = 2, MIN_FRAMES = 20;
+export const WINDOW_MS = 3000, SLOW_MS = 40, SLOW_SHARE = 0.6, SLOW_WINDOWS = 2;
 
 /** 内存是否不足（纯函数）：deviceMemory 不可用时不判 */
 export const lowMemory = (mem: number | undefined) => typeof mem === 'number' && mem > 0 && mem < 4;
@@ -16,7 +16,8 @@ export function frameWatch() {
     if (dt > 1000) return false;   // 切后台回来、断点调试：不算
     t += dt; n++; if (dt > SLOW_MS) slow++;
     if (t < WINDOW_MS) return false;
-    bad = n >= MIN_FRAMES && slow / n >= SLOW_SHARE ? bad + 1 : 0;
+    // 低帧率设备本来就帧少，不能设每窗最低帧数：5fps 的持续卡顿也必须算坏窗
+    bad = slow / n >= SLOW_SHARE ? bad + 1 : 0;
     t = 0; n = 0; slow = 0;
     return bad >= SLOW_WINDOWS;
   };

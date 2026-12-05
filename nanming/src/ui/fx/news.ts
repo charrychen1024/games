@@ -15,6 +15,7 @@ import { nodeName, topOf } from '../../core/state';
 import { polityOf } from '../../core/regime';
 import type { App } from '../app';
 import { verdictLine, CAT_ICON, ic, splitReport } from '../common';
+import { commandsBlocked } from '../input/commands';
 
 export const newsFx = {
   /** 返回 true 表示玩家要看全部军情 */
@@ -56,6 +57,8 @@ export const newsFx = {
           } }, ic('urgent'), '只播要紧'),
           h('button', { class: 'nw-skip', id: 'news-skip', onclick: (e: Event) => { e.stopPropagation(); done(true); } }, ic('report'), '看全部军情')));
       const onKey = (e: KeyboardEvent) => {
+        // 与地图、战场同一旋转遮罩阻断；不 preventDefault，遮罩自身按钮仍可用键盘
+        if (commandsBlocked()) return;
         // 焦点在战报里的按钮上：回车、空格交给按钮自己
         const tgt = e.target as HTMLElement | null;
         if ((e.key === ' ' || e.key === 'Enter') && tgt?.tagName === 'BUTTON' && el.contains(tgt)) return;
