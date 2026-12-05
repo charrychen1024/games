@@ -1,6 +1,7 @@
 /* 开新局之前查旧局（2026-12-04 独立审查问题 2）：正篇只有一个自动档，开新局会顶掉它。
  * 已有正篇自动档时先弹卡：保留（旧档原文挪进第一个空的手动栏）、覆盖、取消。没有旧档时一步直达。 */
 import { loadFrom, type KV, type Slot } from '../../core/save';
+import type { AppKV } from '../storage';
 import { eraYear, monthName, lunarOf } from '../../core/calendar';
 import { polityOf } from '../../core/regime';
 
@@ -22,4 +23,10 @@ export function oldRun(kv: KV): OldRun | null {
 export function keepOldRun(kv: KV, slot: Slot): boolean {
   const raw = kv.get('slot:auto');
   return !!raw && kv.set('slot:' + slot, raw);
+}
+
+/** 保留旧局并等手动槽真正落定；任一处留住才可开新局，两处都失败则不得覆盖自动档 */
+export async function keepOldRunSettled(kv: AppKV, slot: Slot): Promise<boolean> {
+  if (!keepOldRun(kv, slot)) return false;
+  return kv.settle ? kv.settle('slot:' + slot) : true;
 }

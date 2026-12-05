@@ -3,6 +3,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { memoryKV, saveTo, loadFrom, serialize, type KV } from '../src/core/save';
 import { createState1644 } from '../src/data/scenario1644';
 import { openDualKV, memoryAsyncKV, idbKV, openPersistentKV, stamp, requestPersist, persistState } from '../src/ui/persist';
+import { bundleSaves } from '../src/ui/storage';
 
 const base = createState1644();
 /** 指定写入时刻与回合的存档文本 */
@@ -21,6 +22,54 @@ describe('C2-1 存档双写', () => {
     expect(idb.map.has('slot:1')).toBe(false);
   });
 
+  it('C2-1 删除时 local 已清空但 IndexedDB 失败：settle 为假，当前会话回退可读旧档', async () => {
+    const local = memoryKV(), mem = memoryAsyncKV();
+    let idbBad = false;
+    const idb = { ...mem, remove: async (k: string) => { if (idbBad) throw new Error('删除失败'); await mem.remove(k); } };
+    const kv = await openDualKV(local, idb);
+    saveTo(kv, '2', { ...base, turn: 3 }, '旧');
+    await kv.flush();
+    const raw = kv.get('slot:2');
+    idbBad = true;
+    kv.remove('slot:2');
+    expect(await kv.settle('slot:2')).toBe(false);
+    expect(local.get('slot:2')).toBeNull();
+    expect(idb.map.get('slot:2')).toBe(raw);
+    expect(kv.get('slot:2')).toBe(raw);
+    expect(loadFrom(kv, '2')?.state.turn).toBe(3);
+    expect(JSON.parse(bundleSaves(kv)!).slots['2']).toBe(raw);
+  });
+
+  it('C2-1 local 删除被静默拒绝时，即使 IndexedDB 删除成功也 settle 为假并保留可读旧档', async () => {
+    const m = memoryKV();
+    saveTo(m, '2', { ...base, turn: 3 }, '旧');
+    const local = { ...m, remove: () => {} };
+    const kv = await openDualKV(local, memoryAsyncKV());
+    await kv.flush();
+    const raw = local.get('slot:2');
+    kv.remove('slot:2');
+    expect(await kv.settle('slot:2')).toBe(false);
+    expect(kv.get('slot:2')).toBe(raw);
+    expect(loadFrom(kv, '2')?.state.turn).toBe(3);
+  });
+
+  it('C2-1 删除排队后立刻写入新档：较早的删除失败不得回滚掉较新的成功写入', async () => {
+    const local = memoryKV(), mem = memoryAsyncKV();
+    let rejectRemove: ((e: Error) => void) | undefined;
+    const idb = { ...mem, remove: async () => new Promise<void>((_, no) => { rejectRemove = no; }) };
+    const kv = await openDualKV(local, idb);
+    saveTo(kv, '2', { ...base, turn: 3 }, '旧');
+    await kv.flush();
+    kv.remove('slot:2');
+    saveTo(kv, '2', { ...base, turn: 4 }, '新');
+    const settled = kv.settle('slot:2');
+    await vi.waitFor(() => { expect(rejectRemove).toBeTypeOf('function'); });
+    rejectRemove!(new Error('删除失败'));
+    expect(await settled).toBe(true);
+    expect(loadFrom(kv, '2')?.state.turn).toBe(4);
+    expect(loadFrom({ ...memoryKV(), get: k => idb.map.get(k) ?? null }, '2')?.state.turn).toBe(4);
+  });
+
   it('C2-1 清空 localStorage 后从 IndexedDB 恢复', async () => {
     const idb = memoryAsyncKV({ 'slot:auto': save('2026-01-01T00:00:00Z', 7) });
     const local = memoryKV();
@@ -28,6 +77,23 @@ describe('C2-1 存档双写', () => {
     expect(kv.restored).toEqual(['slot:auto']);
     expect(loadFrom(kv, 'auto')?.state.turn).toBe(7);
     expect(local.get('slot:auto')).toBe(idb.map.get('slot:auto'));
+  });
+
+  it('C2-1 启动时已确认的 IndexedDB 旧档，在 local 恢复失败且随后连写失败时仍可读、可导出', async () => {
+    const old = save('2026-01-01T00:00:00Z', 7);
+    const local: KV = { ...memoryKV(), set: () => false };
+    const mem = memoryAsyncKV({ 'slot:auto': old });
+    let idbBad = false;
+    const idb = { ...mem, set: async (k: string, v: string) => { if (idbBad) throw new Error('配额已满'); await mem.set(k, v); } };
+    const kv = await openDualKV(local, idb);
+    expect(loadFrom(kv, 'auto')?.state.turn).toBe(7);
+    idbBad = true;
+    saveTo(kv, 'auto', { ...base, turn: 8 }, '未存住 B');
+    saveTo(kv, 'auto', { ...base, turn: 9 }, '未存住 C');
+    expect(await kv.settle('slot:auto')).toBe(false);
+    expect(loadFrom(kv, 'auto')?.state.turn).toBe(7);
+    expect(JSON.parse(bundleSaves(kv)!).slots.auto).toBe(old);
+    expect(idb.map.get('slot:auto')).toBe(old);
   });
 
   it('C2-1 清空 IndexedDB 后由 localStorage 补回', async () => {

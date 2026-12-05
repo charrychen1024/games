@@ -14,7 +14,7 @@ import { PICK, ic } from '../common';
 import { onUpdateReady, applyUpdate } from '../pwa';
 import { movedTo } from '../version';
 import { loadBar } from './loading';
-import { oldRun, keepOldRun } from '../flow/newGame';
+import { oldRun, keepOldRunSettled } from '../flow/newGame';
 import { isolate } from '../layout/isolate';
 
 let offUpdate: (() => void) | null = null;
@@ -113,10 +113,19 @@ export const titleScreen = {
         h('div', { class: 'save-note' + (keep ? ' ok' : ' warn') }, ic(keep ? 'save' : 'info'), keep ? `保留：旧局移入存档 ${keep}，新局用自动存档` : '三个存档栏已满：先在读档里腾出一栏，才能保留')],
       [{ label: keep ? `保留旧局，新局另存` : '存档栏已满', icon: 'save', primary: !!keep, id: 'newgame-keep', disabled: !keep, onclick: () => {
           if (!keep) return false;
-          if (!keepOldRun(this.kv, keep)) { this.saveFailed(`存档 ${keep}`); return false; }
-          this.afterSave(keep, `存档 ${keep}`, () => this.toast(`旧局已存入存档 ${keep}`, 'save'));
-          setTimeout(() => launch(id), 0);
+          const button = $('#newgame-keep') as HTMLButtonElement | null;
+          if (button?.disabled) return false;
+          if (button) button.disabled = true;
+          void keepOldRunSettled(this.kv, keep).then(good => {
+            if (!good) { if (button) button.disabled = false; this.saveFailed(`存档 ${keep}`); return; }
+            this.closeModal();
+            this.toast(`旧局已存入存档 ${keep}`, 'save');
+            launch(id);
+            if (!this.kv.volatile) void import('../persist').then(m => m.requestPersist(this.kv)).catch(() => {});
+          });
+          return false;
         } },
+        ...(!keep ? [{ label: '整理存档', icon: 'load', id: 'newgame-manage', onclick: () => { this.openSaves(true); return false; } }] : []),
         { label: '覆盖', icon: 'close', id: 'newgame-over', onclick: () => { setTimeout(() => launch(id), 0); } },
         { label: '取消', icon: 'exit', id: 'newgame-cancel', onclick: () => {} }]);
     };

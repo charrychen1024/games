@@ -142,6 +142,7 @@ async function newGameCheck() {
   let moved = 0;
   for (let k = 0; k < 3; k++) moved += await skipMonth(p) ? 1 : 0;
   const zdate = await t('#date-label');
+  const zhengRaw = await p.evaluate(() => localStorage.getItem('nanming:slot:auto'));
   check('R1204-2 郑氏已玩三个月', moved === 3, zdate);
   await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
   await p.click('#btn-new'); await p.waitForTimeout(600);
@@ -174,6 +175,150 @@ async function newGameCheck() {
   await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
   check('R1204-2 覆盖：自动档换成新局，手动栏不动', (await t('#btn-continue')).includes('顺 · ') && await p.evaluate(() => !localStorage.getItem('nanming:slot:2') && !!localStorage.getItem('nanming:slot:1')), await t('#btn-continue'));
   await ctx.close();
+  await storageFaultCheck(zhengRaw);
+}
+
+/** 第二轮独立审查问题 1、2：故障只注入测试上下文；每种路径都刷新后按实际存档读回 */
+async function storageFaultCheck(zhengRaw) {
+  console.log('第二轮审查：旧远端档、保留旧局写入故障与槽满腾槽');
+  const url = `http://127.0.0.1:${PORT}/`;
+  const seeded = async (slots = ['auto']) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+    const p = await ctx.newPage();
+    p.on('pageerror', e => errors.push('[存档故障页] ' + e.message));
+    await p.goto(url);
+    await p.evaluate(({ raw, slots }) => {
+      localStorage.clear();
+      localStorage.setItem('nanming:hint', '9');
+      localStorage.setItem('nanming:motion', 'reduced');
+      for (const slot of slots) localStorage.setItem('nanming:slot:' + slot, raw);
+    }, { raw: zhengRaw, slots });
+    await p.reload();
+    await p.waitForSelector('#btn-new', { state: 'visible' });
+    await p.evaluate(() => NM.kv.flush?.());
+    return { ctx, p };
+  };
+  const chooseQing = async p => {
+    await p.click('#btn-new'); await p.waitForTimeout(350);
+    await p.click('#pick-qing'); await p.click('#pick-go');
+    await p.waitForSelector('#oldrun', { state: 'visible' });
+  };
+  const failManual = async (p, local, idb) => p.evaluate(({ local, idb }) => {
+    window.__setItem = Storage.prototype.setItem;
+    window.__put = IDBObjectStore.prototype.put;
+    if (local) Storage.prototype.setItem = function (k, v) { if (k === 'nanming:slot:1') throw new DOMException('quota', 'QuotaExceededError'); return window.__setItem.call(this, k, v); };
+    if (idb) IDBObjectStore.prototype.put = function (v, k) { if (k === 'slot:1') throw new DOMException('quota', 'QuotaExceededError'); return window.__put.call(this, v, k); };
+  }, { local, idb });
+  const restoreManual = p => p.evaluate(() => { Storage.prototype.setItem = window.__setItem; IDBObjectStore.prototype.put = window.__put; });
+
+  // 启动时只有 IndexedDB 有旧自动档，local 无法补回；新自动档又双写失败，当前会话仍须读、导出旧档。
+  {
+    const { ctx, p } = await seeded();
+    await p.addInitScript(() => {
+      const set = Storage.prototype.setItem, put = IDBObjectStore.prototype.put;
+      window.__restoreStorage = () => { Storage.prototype.setItem = set; IDBObjectStore.prototype.put = put; };
+      if (localStorage.getItem('nanming:e2e-local-fail') === '1') Storage.prototype.setItem = function (k, v) { if (k !== 'nanming:__probe') throw new DOMException('quota', 'QuotaExceededError'); return set.call(this, k, v); };
+      if (localStorage.getItem('nanming:e2e-idb-auto-fail') === '1') IDBObjectStore.prototype.put = function (v, k) { if (k === 'slot:auto') throw new DOMException('quota', 'QuotaExceededError'); return put.call(this, v, k); };
+    });
+    await p.evaluate(() => {
+      localStorage.removeItem('nanming:slot:auto');
+      localStorage.setItem('nanming:e2e-local-fail', '1');
+      localStorage.setItem('nanming:e2e-idb-auto-fail', '1');
+    });
+    await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+    check('R2-2 启动时 local 无档且写失败，仍从 IndexedDB 读到旧郑氏', (await p.locator('#btn-continue').innerText()).includes('郑'));
+    const settled = await p.evaluate(async () => { NM.start(NM_presets.createGame('qing', 3), false); NM.autoSave(); return NM.kv.settle('slot:auto'); });
+    check('R2-2 随后自动档两处都写失败，settle 为 false 且明确提示未保存', settled === false && (await p.locator('#save-fail').innerText()).includes('未能保存'));
+    await p.evaluate(() => NM.showTitle()); await p.waitForTimeout(250);
+    check('R2-2 失败后当前会话仍读到启动时的郑氏旧档，不变 null', (await p.locator('#btn-continue').innerText()).includes('郑'));
+    const dl = p.waitForEvent('download', { timeout: 5000 });
+    await p.evaluate(() => NM.exportAllSaves());
+    const file = await dl, out = `${OUT}/r2-startup-old.json`;
+    await file.saveAs(out);
+    const bundle = JSON.parse(fs.readFileSync(out, 'utf8'));
+    check('R2-2 失败后整包导出仍是启动时的旧远端原文', bundle.slots.auto === zhengRaw);
+    await p.evaluate(() => { window.__restoreStorage(); localStorage.removeItem('nanming:e2e-local-fail'); localStorage.removeItem('nanming:e2e-idb-auto-fail'); });
+    await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+    check('R2-2 恢复存储后刷新仍读回旧郑氏', (await p.locator('#btn-continue').innerText()).includes('郑'));
+    await ctx.close();
+  }
+
+  // local 失败、IndexedDB 成功：允许开新局；刷新后新自动档与旧手动档都在。
+  {
+    const { ctx, p } = await seeded();
+    await chooseQing(p);
+    await failManual(p, true, false);
+    await p.click('#newgame-keep');
+    await p.waitForSelector('#intro', { state: 'visible', timeout: 5000 });
+    check('R2-1 local 失败、IndexedDB 成功：手动槽 settle 成功后才开新局', await p.evaluate(() => NM.s?.player === 'qing'));
+    await restoreManual(p);
+    await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+    check('R2-1 仅远端留住旧局时，刷新后“继续”为清新局', (await p.locator('#btn-continue').innerText()).includes('清'));
+    await p.click('#btn-load'); await p.waitForSelector('[data-load="1"]', { state: 'visible' });
+    check('R2-1 刷新后从 IndexedDB 恢复的手动槽 1 仍是郑氏旧局', (await p.locator('[data-load="1"]').locator('..').innerText()).includes('郑'));
+    await p.click('[data-load="1"]'); await p.waitForTimeout(400);
+    check('R2-1 实际读取恢复槽，势力为郑氏', await p.evaluate(() => NM.s?.player === 'zheng'));
+    await ctx.close();
+  }
+
+  // 两处失败：不得开局、不得覆盖 auto；刷新后仍旧只有郑氏自动档。
+  {
+    const { ctx, p } = await seeded();
+    const auto = await p.evaluate(() => localStorage.getItem('nanming:slot:auto'));
+    await chooseQing(p);
+    await failManual(p, true, true);
+    await p.click('#newgame-keep');
+    await p.waitForSelector('#save-fail', { state: 'visible', timeout: 5000 });
+    check('R2-1 两处失败：明确报错，仍在选势力且没有开新局', (await p.locator('#save-fail').innerText()).includes('存档 1未能保存') && await p.locator('#pick').isVisible() && !(await p.locator('#intro').isVisible().catch(() => false)));
+    check('R2-1 两处失败：自动档原文未被新局覆盖', await p.evaluate(() => localStorage.getItem('nanming:slot:auto')) === auto);
+    await restoreManual(p);
+    await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+    check('R2-1 两处失败后刷新仍只能继续郑氏旧局', (await p.locator('#btn-continue').innerText()).includes('郑'));
+    await p.click('#btn-load'); await p.waitForTimeout(250);
+    check('R2-1 两处失败后手动槽 1 仍为空，没有幻影档', await p.locator('[data-load="1"]').count() === 0);
+    await ctx.close();
+  }
+
+  // 三个手动槽已满：从同一张卡进读档窗，取消与确认各走一次；只删槽 2，再保留旧局。
+  {
+    const { ctx, p } = await seeded(['auto', '1', '2', '3']);
+    const before = await p.evaluate(() => Object.fromEntries(['auto', '1', '3'].map(k => [k, localStorage.getItem('nanming:slot:' + k)])));
+    await chooseQing(p);
+    check('R2-1 槽满：保留禁用，但有真实可用的整理存档入口', await p.locator('#newgame-keep').isDisabled() && await p.locator('#newgame-manage').isVisible());
+    await p.click('#newgame-manage'); await p.waitForSelector('[data-delete="2"]', { state: 'visible' });
+    check('R2-1 读档窗只给手动槽删除入口，不给自动档', await p.locator('[data-delete]').count() === 3 && await p.locator('[data-delete="auto"]').count() === 0);
+    await p.click('[data-delete="2"]'); await p.waitForSelector('#delete-slot-ok', { state: 'visible' });
+    await p.click('#delete-slot-cancel'); await p.waitForSelector('[data-delete="2"]', { state: 'visible' });
+    check('R2-1 删除可取消，槽 2 仍在', await p.locator('[data-load="2"]').count() === 1);
+    const raw2 = await p.evaluate(() => NM.kv.get('slot:2'));
+    await p.evaluate(() => {
+      window.__delete = IDBObjectStore.prototype.delete;
+      IDBObjectStore.prototype.delete = function (k) { if (k === 'slot:2') throw new DOMException('quota', 'QuotaExceededError'); return window.__delete.call(this, k); };
+    });
+    await p.click('[data-delete="2"]'); await p.click('#delete-slot-ok');
+    await p.waitForFunction(() => document.querySelector('#toast')?.textContent?.includes('删除存档 2 失败'));
+    check('R2-1 IndexedDB 删除失败：当前会话回退旧档，不宣称已清空', await p.evaluate(raw => NM.kv.get('slot:2') === raw, raw2) && !(await p.locator('#toast').innerText()).includes('已清空'));
+    check('R2-1 IndexedDB 删除失败：local 虽空，可读旧档仍在', await p.evaluate(() => !localStorage.getItem('nanming:slot:2')) && await p.locator('[data-load="2"]').count() === 1);
+    await p.evaluate(() => { IDBObjectStore.prototype.delete = window.__delete; });
+    await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+    await p.click('#btn-load'); await p.waitForSelector('[data-load="2"]', { state: 'visible' });
+    check('R2-1 删除失败后刷新，IndexedDB 旧档正常恢复且未误报成功', (await p.locator('[data-load="2"]').locator('..').innerText()).includes('郑'));
+    await p.locator('#modal .df button', { hasText: '关闭' }).click();
+    await chooseQing(p); await p.click('#newgame-manage'); await p.waitForSelector('[data-delete="2"]', { state: 'visible' });
+    await p.click('[data-delete="2"]'); await p.click('#delete-slot-ok');
+    await p.waitForTimeout(200); await p.evaluate(() => NM.kv.flush?.());
+    const after = await p.evaluate(() => ({ gone: !NM.kv.get('slot:2'), others: Object.fromEntries(['auto', '1', '3'].map(k => [k, localStorage.getItem('nanming:slot:' + k)])) }));
+    check('R2-1 确认后只删除槽 2，自动档与其他槽原文不动', after.gone && ['auto', '1', '3'].every(k => after.others[k] === before[k]));
+    await p.locator('#modal .df button', { hasText: '关闭' }).click();
+    await p.click('#pick-go'); await p.waitForSelector('#newgame-keep', { state: 'visible' });
+    check('R2-1 腾槽后旧局卡改用空出的存档 2', (await p.locator('#modal').innerText()).includes('存档 2'));
+    await p.click('#newgame-keep'); await p.waitForSelector('#intro', { state: 'visible', timeout: 5000 });
+    await p.reload(); await p.waitForSelector('#btn-continue', { state: 'visible' });
+    check('R2-1 槽满路径完成后刷新，新局为清', (await p.locator('#btn-continue').innerText()).includes('清'));
+    await p.click('#btn-load'); await p.waitForSelector('[data-load="2"]', { state: 'visible' });
+    check('R2-1 槽满路径完成后刷新，槽 2 保住郑氏，槽 1、3 仍可读', (await p.locator('[data-load="2"]').locator('..').innerText()).includes('郑') && await p.locator('[data-load="1"]').count() === 1 && await p.locator('[data-load="3"]').count() === 1);
+    await ctx.close();
+  }
 }
 
 async function offlineCheck() {
@@ -205,7 +350,7 @@ async function offlineCheck() {
   await ctx.close();
 }
 
-try {
+if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.goto(`http://127.0.0.1:${PORT}/`);
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* */ } });
   await page.reload();
@@ -1023,7 +1168,7 @@ try {
   console.log('  ✗ 测试异常：' + e.message);
   await page.screenshot({ path: `${OUT}/e2e-fail.png` }).catch(() => {});
 }
-try { await offlineCheck(); } catch (e) { fail++; console.log('  ✗ 离线检查异常：' + e.message); }
+if (!process.env.NM_E2E_SAVE_ONLY) try { await offlineCheck(); } catch (e) { fail++; console.log('  ✗ 离线检查异常：' + e.message); }
 try { await newGameCheck(); } catch (e) { fail++; console.log('  ✗ 开新局保留旧局检查异常：' + e.message); }
 check('C-V1 全程没有请求 Google 域名', googleReqs.length === 0, googleReqs.slice(0, 3).join(' | '));
 check('C-V1 构建产物里没有 Google 域名', !fs.readdirSync('dist', { recursive: true }).some(f => /\.(html|js|css|webmanifest)$/.test(f) && /fonts\.(googleapis|gstatic)\.com/.test(fs.readFileSync('dist/' + f, 'utf8'))));
