@@ -1268,6 +1268,7 @@ async function loadNoteCheck(reduced) {
   const first = await p.getAttribute('#load-note', 'data-note');
   const tag = reduced ? '简化演出' : '慢网';
   check(`方案 5.3 ${tag}：首条与内联启动画面同一条`, first === 'n-jiashen', first);
+  check(`方案 5.1 ${tag}：进度在短内容之上（先看见在走，再给东西读）`, await p.evaluate(() => document.querySelector('#load-track').getBoundingClientRect().top < document.querySelector('#load-note').getBoundingClientRect().top));
   check(`方案 5.4 ${tag}：步骤用作品说法，无障碍里留技术含义`, await p.evaluate(() => {
     const t = document.querySelector('#load-track');
     return /展开舆图|翻检旧档|备妥笔墨|描定江海|晕染山川/.test(t.querySelector('small').textContent) && /（(程序|存档|字体|海岸数据|地形图)）/.test(t.getAttribute('aria-label'));
@@ -1289,6 +1290,37 @@ async function loadNoteCheck(reduced) {
 }
 try { await loadNoteCheck(false); } catch (e) { fail++; console.log('  ✗ 加载短内容检查异常：' + e.message); }
 try { await loadNoteCheck(true); } catch (e) { fail++; console.log('  ✗ 加载短内容（简化演出）检查异常：' + e.message); }
+/* 首屏内联画面（2026-12-06 真机反馈）：竖屏手机带地址栏时也要整块看得见，进度在内容之上并且真的往前走 */
+try {
+  const c = await browser.newContext({ viewport: { width: 390, height: 660 }, hasTouch: true, isMobile: true });
+  const p = await c.newPage();
+  p.on('pageerror', e => errors.push('[首屏页] ' + e.message));
+  // 用 MutationObserver 记下步骤名的每一次变化：1/5 那一瞬可能被标题页接管，轮询会漏
+  await p.addInitScript(() => {
+    // 从文档解析起就盯住整棵树：DOMContentLoaded 在模块脚本之后才触发，挂那时已经错过 0/5
+    window.__bootLabels = [];
+    const push = () => { const el = document.querySelector('#boot small'); const t = el?.textContent;
+      if (t && window.__bootLabels[window.__bootLabels.length - 1] !== t) window.__bootLabels.push(t); };
+    new MutationObserver(push).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await p.route('**/assets/index-*.js', async r => { await new Promise(x => setTimeout(x, 2200)); await r.continue().catch(() => {}); });
+  await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'commit' });
+  await p.waitForTimeout(600);
+  const m = await p.evaluate(() => {
+    const r = s => document.querySelector(s).getBoundingClientRect();
+    const kids = [...document.querySelectorAll('#boot > *')];
+    return { barTop: r('#boot > i').top, noteTop: r('#boot-note').top, label: document.querySelector('#boot > small').textContent,
+      fill: parseFloat(getComputedStyle(document.querySelector('#boot em')).width), sheen: getComputedStyle(document.querySelector('#boot > i'), '::after').animationName,
+      off: kids.filter(e => { const q = e.getBoundingClientRect(); return q.bottom > innerHeight + 0.5 || q.top < -0.5; }).map(e => e.id || e.tagName) };
+  });
+  check('首屏内联：进度条与步骤名在短内容之上，整块在屏内', m.barTop < m.noteTop && m.off.length === 0, JSON.stringify(m));
+  check('首屏内联：有扫光看得出在动，起点不是假百分比', m.sheen === 'nm-boot' && m.fill > 0 && /0\/5/.test(m.label), JSON.stringify(m));
+  await p.waitForSelector('#title .title-in', { timeout: 20000 });
+  const labels = await p.evaluate(() => window.__bootLabels ?? []);
+  const nums = labels.map(x => Number((x.match(/(\d)\/5/) ?? [])[1] ?? -1)).filter(n => n >= 0);
+  check('首屏内联：程序到位后进度真的往前走（0/5 → 1/5，不倒退）', nums.includes(0) && nums.includes(1) && nums.every((n, i) => i === 0 || n >= nums[i - 1]), labels.join(' → '));
+  await c.close();
+} catch (e) { fail++; console.log('  ✗ 首屏内联画面检查异常：' + e.message); }
 /* 方案 8.1：空过首月改看都城钱粮来由，可继续但不算闭环；玩法里可重开本局教学 */
 try {
   const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });

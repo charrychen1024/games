@@ -16,20 +16,27 @@
 <style>
   /* 首屏（规格 C3-3）：样式与脚本到之前就是深色底和标题，不出现白屏；标题页画出来时整块换掉 */
   html, body { margin: 0; height: 100%; background: #0f0c09; }
-  #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #f3e6c8; font-family: "Songti SC", "STSong", serif; }
+  /* 高度用动态视口：手机浏览器带地址栏／底栏时，100% 会比看得见的那块高，内容会被切（2026-12-06 真机反馈） */
+  #boot { position: fixed; inset: 0; height: 100dvh; box-sizing: border-box; padding: 16px calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #f3e6c8; font-family: "Songti SC", "STSong", serif; }
   #boot b { font-size: 84px; letter-spacing: 0.2em; font-weight: 900; } #boot b span { color: #c8352a; }
-  #boot i { position: relative; width: 200px; height: 4px; border-radius: 2px; background: rgba(217, 173, 91, 0.18); overflow: hidden; }
-  #boot em { position: absolute; inset: 0 auto 0 0; width: 40%; background: #d9ad5b; animation: nm-boot 1.2s ease-in-out infinite; }
-  #boot small { color: #9a8768; font-size: 12px; }
+  /* 进度条紧跟作品名，短内容排在它下面：先让人看见“在走”，再给东西读 */
+  #boot i { position: relative; width: min(240px, 68vw); height: 5px; border-radius: 3px; background: rgba(217, 173, 91, 0.18); overflow: hidden; }
+  #boot em { position: absolute; inset: 0 auto 0 0; width: 4%; background: linear-gradient(90deg, #b8873c, #f0cf86); transition: width 0.5s ease; }
+  /* 真实进度之外再扫一道光：等待时始终看得出在动（不伪造百分比） */
+  #boot i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 240, 200, 0.5), transparent); animation: nm-boot 1.15s ease-in-out infinite; }
+  #boot small { color: #b9a684; font-size: 12.5px; letter-spacing: 0.08em; }
   /* 等待时的一则短内容（启动加载方案 5.3）：首条随 HTML 一起来，主脚本接管后接着显示同一条（data-note 相同） */
   #boot .boot-note { max-width: min(86vw, 460px); text-align: center; margin: 0; opacity: 0; animation: nm-note-in 0.35s ease 0.3s forwards; }
   /* 只淡入、不位移：快开时（0.3 秒内就进标题页）根本不露脸，免得一闪而过；减少动态效果下同样只是显隐 */
   @keyframes nm-note-in { to { opacity: 1; } }
   #boot .boot-note b { display: block; font-size: 16px; letter-spacing: 0.12em; color: #f0d79a; font-weight: 700; }
   #boot .boot-note p { margin: 6px 0 0; font-size: 14px; line-height: 1.7; color: #b9a684; }
-  @keyframes nm-boot { from { left: -40%; } to { left: 100%; } }
-  /* 减少动态效果：内联阶段就停掉进度条往返，不等外部样式 */
-  @media (prefers-reduced-motion: reduce) { #boot em { animation: none; left: 0; width: 100%; opacity: 0.5; } }
+  @keyframes nm-boot { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  /* 减少动态效果：内联阶段就停掉扫光与宽度过渡，不等外部样式 */
+  @media (prefers-reduced-motion: reduce) { #boot i::after { animation: none; opacity: 0.25; } #boot em { transition: none; } }
+  /* 竖屏手机：作品名收小，保证进度条与短内容都在看得见的那块里 */
+  @media (max-width: 600px) and (orientation: portrait) { #boot > b { font-size: 62px; } #boot { gap: 12px; } #boot .boot-note p { font-size: 13px; line-height: 1.65; } }
   @media (max-height: 420px) { #boot { gap: 10px; } #boot > b { font-size: 56px; } #boot .boot-note p { font-size: 12.5px; line-height: 1.55; } }
   /* 手机横屏：左栏作品名与进度，右栏短内容，不靠纵向滚动（方案 5.1） */
   @media (max-height: 420px) and (orientation: landscape) {
@@ -92,7 +99,7 @@
   <div id="toast"></div>
   <div id="modal" class="hidden"></div>
   <div id="battle" class="hidden"><div id="battle-stage"></div><div id="battle-ui"></div></div>
-  <div id="title"><div id="boot"><b>南<span>明</span></b><div class="boot-note" id="boot-note" data-note="n-jiashen"><b>甲申之变</b><p>崇祯十七年三月，北京城破。消息传到南京时，留都百官必须决定由谁继统，又该如何组织江北防务。</p></div><i role="progressbar" aria-label="载入中"><em></em></i><small>载入中</small></div></div>
+  <div id="title"><div id="boot"><b>南<span>明</span></b><i role="progressbar" aria-label="载入中" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"><em></em></i><small>展开舆图 · 0/5</small><div class="boot-note" id="boot-note" data-note="n-jiashen"><b>甲申之变</b><p>崇祯十七年三月，北京城破。消息传到南京时，留都百官必须决定由谁继统，又该如何组织江北防务。</p></div></div></div>
 </div>
 <script type="module" src="./src/main.ts"></script>
 </body>

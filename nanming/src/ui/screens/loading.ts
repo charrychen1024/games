@@ -73,7 +73,7 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
     note = h('div', { class: 't-note', id: 'load-note', 'data-note': first.id },
       h('span', { class: 't-note-kind' }, first.kind), h('b', null, first.title), h('p', null, first.text),
       h('button', { class: 't-note-next', id: 'load-note-next', type: 'button', onclick: () => advance(true) }, '换一条'));
-    el.prepend(note);
+    el.append(note);   // 进度在上、短内容在下：先看见“在走”，再给东西读（2026-12-06 真机反馈）
     arm();
   }
   const stop = () => { clearTimeout(noteTimer); noteTimer = 0; };

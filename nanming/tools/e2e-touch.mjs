@@ -580,6 +580,9 @@ async function phoneFlow(w, hgt) {
   check(`${V} 缩放钮在右侧竖直居中，看得见的圆牌只有 26px`, await page.evaluate(() => { const c = document.querySelector('#mapctl').getBoundingClientRect(), e = document.querySelector('#zoom-in');
     const mid = (c.top + c.bottom) / 2, disc = parseFloat(getComputedStyle(e, '::before').width);
     return Math.abs(mid - innerHeight / 2) <= 2 && c.right <= innerWidth && disc <= 28 && getComputedStyle(e).width === '44px'; }));
+  check(`${V} 缩放／全屏钮的标志在圆牌正中间（偏差 ≤0.6px）`, await page.evaluate(() => [...document.querySelectorAll('#mapctl .ibtn')].every(e => {
+    const r = e.getBoundingClientRect(), g = (e.querySelector('b') || e.querySelector('.ic')).getBoundingClientRect();
+    return Math.abs((g.left + g.width / 2) - (r.left + r.width / 2)) <= 0.6 && Math.abs((g.top + g.height / 2) - (r.top + r.height / 2)) <= 0.6; })));
   check(`${V} 缩放钮与视角三钮不重叠`, await page.evaluate(() => { const a = document.querySelector('#mapctl').getBoundingClientRect(), b = document.querySelector('#lens').getBoundingClientRect();
     return !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); }));
   check(`${V} 手机有全屏小钮（此浏览器支持时）`, await page.evaluate(() => !!document.querySelector('#map-full') === (document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function')));

@@ -7,6 +7,17 @@ import { versionLabel } from './ui/version';
 import { loadPrefs, applyPrefs } from './ui/prefs';
 import { installErrorHandler, recordError } from './ui/errors';
 
+// 程序已跑到这里：把内联启动画面的进度条推到第一步完成（真实里程碑，不是伪造百分比）。
+// 标题页画出来后由五步真实进度接手，数值只增不减（2026-12-06 真机反馈：要看得出在走）
+{
+  const bar = document.querySelector('#boot em') as HTMLElement | null;
+  const lab = document.querySelector('#boot small');
+  const track = document.querySelector('#boot i');
+  if (bar) bar.style.width = '20%';
+  if (lab) lab.textContent = '翻检旧档 · 1/5';
+  track?.setAttribute('aria-valuenow', '1');
+}
+
 // 存档记下写入时的版本号（规格 C6-4）；设置先用上（C6-1），画质要在建地图之前定
 saveMeta.app = versionLabel();
 const prefs = loadPrefs();
