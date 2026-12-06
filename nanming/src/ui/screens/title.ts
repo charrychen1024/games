@@ -21,7 +21,9 @@ import type { App } from '../app';
 import { PICK, ic } from '../common';
 import { onUpdateReady, applyUpdate } from '../pwa';
 import { movedTo } from '../version';
-import { loadBar, assetsReady } from './loading';
+import { loadBar, assetsReady, saveNote } from './loading';
+import { prologueSeen, hasAnySave } from '../onboard';
+import { showFsButton, isFullscreen } from '../fullscreen';
 import { oldRun, keepOldRunSettled } from '../flow/newGame';
 import { isolate } from '../layout/isolate';
 import { isReduced } from '../motion';
@@ -69,7 +71,7 @@ export const titleScreen = {
     t.append(embers, h('div', { class: 'title-in' },
       h('div', { class: 'logo' }, h('div', { class: 't' }, h('span', { class: 'ch' }, '南'), h('span', { class: 'ch red' }, '明')), h('div', { class: 'seal' }, '甲申以后'), h('div', { class: 'years' }, '一六四四 — 一六六二')),
       h('div', { class: 'title-actions' },
-        h('button', { class: 'big-start', id: 'btn-new', disabled: !ready, ...(ready ? {} : { 'aria-busy': 'true' }), onclick: () => { click(); this.showPick(); } }, h('span', { class: 'glow' }), h('b', null, '开 始')),
+        h('button', { class: 'big-start', id: 'btn-new', disabled: !ready, ...(ready ? {} : { 'aria-busy': 'true' }), onclick: () => { click(); this.startNew(); } }, h('span', { class: 'glow' }), h('b', null, '开 始')),
         auto ? h('button', { class: 'cont', id: 'btn-continue', disabled: !ready, ...(ready ? {} : { 'aria-busy': 'true' }), onclick: () => { click(); this.start(auto.state, false); } }, ic('play'), h('div', null, h('b', null, '继续'), h('small', null, auto.label))) : null,
         sample && dev ? h('button', { class: 'linkish', id: 'btn-continue-sample', onclick: () => { click(); this.start(sample.state, false); } }, `继续样稿 · ${sample.label}`) : null,
         h('div', { class: 'title-icons' },
@@ -77,14 +79,20 @@ export const titleScreen = {
           round('btn-about', 'help', '玩法', () => this.openAbout()),
           round('btn-import', 'transfer', '导入存档', () => this.pickImport()),
           round('btn-settings-t', 'admin', '设置', () => this.openSettings()),
-          round('btn-sound-t', isMuted() ? 'mute' : 'sound', '声音', () => { setMuted(!isMuted()); this.showTitle(); })),
+          round('btn-sound-t', isMuted() ? 'mute' : 'sound', '声音', () => { setMuted(!isMuted()); this.showTitle(); }),
+          // 网页全屏（2026-12-06 玩家提议）：支持的浏览器才露；iPhone Safari 走“添加到主屏幕”
+          showFsButton() ? h('button', { class: 'tbtn', id: 'btn-full-t', 'data-tip': '全屏', 'aria-label': '全屏', onclick: () => { click(); void this.toggleFull().then(() => {
+            const b = $('#btn-full-t'); if (!b) return;
+            const on = isFullscreen(), label = on ? '退出全屏' : '全屏';
+            clear(b).append(ic(on ? 'shrink' : 'expand')); b.setAttribute('aria-label', label); b.dataset.tip = label;
+          }); } }, ic('expand')) : null),
         // 资源没到齐先置灰（2026-12-05 玩家意见）；到齐或超时后放行
         loadBar(this.map, () => {
           for (const id of ['btn-new', 'btn-continue', 'btn-continue-sample']) {
             const b = document.getElementById(id) as HTMLButtonElement | null;
             if (b) { b.disabled = false; b.removeAttribute('aria-busy'); }
           }
-        })),
+        }, auto ? [saveNote(auto.label)] : [])),
       moved ? h('div', { class: 'moved hud', id: 'moved' }, ic('map'), h('div', { class: 'err-t' }, h('b', null, '本站已迁往新网址'), h('a', { href: moved, id: 'moved-link', target: '_blank', rel: 'noopener' }, moved)),
         h('button', { class: 'mini', id: 'moved-export', onclick: () => { click(); this.exportAllSaves(); } }, ic('transfer'), '一键导出存档'),
         h('small', null, '到新站标题页点“导入存档”即可接着玩')) : null,
@@ -99,11 +107,21 @@ export const titleScreen = {
     });
     if (isReduced()) { gsap.from('#title .title-in', { opacity: 0, duration: 0.2 }); return; }
     const tl = gsap.timeline({ defaults: { clearProps: 'transform,filter' } });
-    tl.from('#title .ch', { opacity: 0, y: 40, scale: 1.4, filter: 'blur(12px)', duration: 0.9, stagger: 0.25, ease: 'power3.out' })
-      .from('#title .seal', { opacity: 0, scale: 2.4, rotate: -25, duration: 0.45, ease: 'back.out(2.5)' }, '-=0.2')
-      .from('#title .years', { opacity: 0, y: 10, duration: 0.5 }, '-=0.1')
-      .from('#title .big-start', { opacity: 0, scale: 0.6, duration: 0.6, ease: 'back.out(1.8)' }, '-=0.2')
-      .from('#title .cont, #title .tbtn, #title .credit', { opacity: 0, y: 14, duration: 0.35, stagger: 0.06 }, '-=0.3');
+    // 入场收紧到约 1.4 秒（2026-12-06）：原来 2.5 秒里「开始」一直在缩放，玩家看着按钮却点不稳
+    tl.from('#title .ch', { opacity: 0, y: 30, scale: 1.3, filter: 'blur(10px)', duration: 0.5, stagger: 0.12, ease: 'power3.out' })
+      .from('#title .seal', { opacity: 0, scale: 2, rotate: -20, duration: 0.3, ease: 'back.out(2.5)' }, '-=0.15')
+      .from('#title .years', { opacity: 0, y: 8, duration: 0.3 }, '-=0.1')
+      .from('#title .big-start', { opacity: 0, scale: 0.75, duration: 0.35, ease: 'back.out(1.8)' }, '-=0.15')
+      .from('#title .cont, #title .tbtn, #title .credit', { opacity: 0, y: 10, duration: 0.25, stagger: 0.04 }, '-=0.2');
+  },
+
+  /** 开始：首次玩家先看三段入幕（方案第六节），老玩家、有存档的人直接择一方。序章按需加载，不进首屏包 */
+  startNew(this: App) {
+    if ($('#prologue') || $('#pick')) return;   // 连点两下不叠两层
+    if (prologueSeen(hasAnySave(this.kv))) { this.showPick(); return; }
+    void import('./prologue').then(m => m.showPrologue(this)).then(
+      () => { if (!this.s && !$('#pick') && !$('#title').classList.contains('gone')) this.showPick(); },
+      () => this.showPick());   // 序章模块取不到（断网更新等）也不挡开局
   },
 
   /* ================= 择一方 ================= */
@@ -204,7 +222,7 @@ export const titleScreen = {
       const me = s.factions[s.player];
       const pol = polityOf(s, me.polity);
       const info = PICK.find(p => p.id === s.player);
-      const el = h('div', { id: 'intro' },
+      const el = h('div', { id: 'intro', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${me.name} 开局处境` },
         h('div', { class: 'bar top' }), h('div', { class: 'bar bot' }),
         h('div', { class: 'intro-in' },
           h('div', { class: 'i-date' }, `${eraYear(pol, s.turn)}${monthName(lunarOf(s.turn))}`),
@@ -213,20 +231,38 @@ export const titleScreen = {
           h('div', { class: 'i-line' }, info?.situation ?? ''),
           h('div', { class: 'i-goal' }, ic('goal'), info?.goal ?? '统一天下'),
           me.overlord && s.factions[me.overlord] ? h('div', { class: 'i-line', id: 'intro-vassal' }, `开局奉${s.factions[me.overlord].name}号令：天下只归一家，须先自立，方能一统`) : null,
-          h('div', { class: 'i-skip' }, '点击继续')));
+          h('div', { class: 'i-go' }, h('button', { class: 'intro-go', id: 'intro-go', type: 'button', onclick: () => end() }, ic('next'), '进入地图')),
+          h('div', { class: 'i-skip' }, '点击任意处继续')));
+      // 2026-12-06 方案第七节：不再 5.2 秒自动结束，阅读速度由玩家定；按钮、点任意处、Enter／Space 都能继续
       let done = false;
-      const end = () => { if (done) return; done = true; gsap.to(el, { opacity: 0, duration: 0.5, onComplete: () => { el.remove(); resolve(); } }); this.map.flyTo(me.capital, 2.1); };
+      const end = () => {
+        if (done) return;
+        done = true;
+        window.removeEventListener('keydown', onKey, true);
+        undo();
+        click();
+        const gone = () => { el.remove(); resolve(); };
+        if (isReduced()) gone(); else gsap.to(el, { opacity: 0, duration: 0.5, onComplete: gone });
+        this.map.flyTo(me.capital, 2.1);
+      };
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === 'Tab') { e.preventDefault(); ($('#intro-go') as HTMLElement | null)?.focus(); return; }
+        if (e.key === 'Escape' || ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement | null)?.closest?.('button'))) { e.preventDefault(); end(); }
+      };
       el.onclick = end;
       $('#app').append(el);
+      const undo = isolate([...$('#app').children], [el, ...KEEP_LIVE.map(q => $(q)).filter(Boolean)] as Element[]);
+      window.addEventListener('keydown', onKey, true);
+      requestAnimationFrame(() => ($('#intro-go') as HTMLElement | null)?.focus({ preventScroll: true }));
       introSfx();
       this.map.focus(me.capital, 0.9);
+      if (isReduced()) { gsap.from(el, { opacity: 0, duration: 0.2 }); return; }
       gsap.from('#intro .bar.top', { yPercent: -100, duration: 0.6, ease: 'power3.out' });
       gsap.from('#intro .bar.bot', { yPercent: 100, duration: 0.6, ease: 'power3.out' });
       gsap.from('#intro .i-date', { opacity: 0, letterSpacing: '1em', scale: 1.4, duration: 1.1, ease: 'power3.out', delay: 0.2 });
       gsap.from('#intro .i-seal', { opacity: 0, scale: 3, rotate: -30, duration: 0.5, ease: 'back.out(2)', delay: 0.9 });
       gsap.from('#intro .i-name, #intro .i-line, #intro .i-goal', { opacity: 0, y: 16, duration: 0.5, stagger: 0.25, delay: 1.2 });
-      gsap.from('#intro .i-skip', { opacity: 0, duration: 0.6, delay: 2.2 });
-      setTimeout(end, 5200);
+      gsap.from('#intro .i-go, #intro .i-skip', { opacity: 0, duration: 0.6, delay: 1.6 });
     });
   },
 

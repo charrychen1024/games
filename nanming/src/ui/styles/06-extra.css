@@ -131,11 +131,17 @@ html[data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel
 #mapctl .ibtn b { position: absolute; right: 3px; bottom: 0; font-size: 15px; font-weight: 900; color: #fff3d9; text-shadow: 0 1px 2px #000; }
 /* 缩放钮做轻做淡（2026-12-06 玩家反馈：样式太重、和其他图标一样实，挡地图）：
    只留一枚 +／−，半透明底、细边、无投影；平时淡，按下才实。点按区仍是 44×44（D2-2）。 */
-html[data-input="touch"] #mapctl .ibtn { background: rgba(18, 12, 8, 0.3); border: 1px solid rgba(217, 173, 91, 0.28); box-shadow: none; opacity: 0.55; }
-html[data-input="touch"] #mapctl .ibtn .ic { display: none; }
-html[data-input="touch"] #mapctl .ibtn b { position: static; font-size: 22px; font-weight: 700; line-height: 1; color: #fff3d9; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
-html[data-input="touch"] #mapctl .ibtn:hover, html[data-input="touch"] #mapctl .ibtn:focus-visible { opacity: 0.85; border-color: rgba(217, 173, 91, 0.5); box-shadow: none; }
-html[data-input="touch"] #mapctl .ibtn:active { opacity: 1; background: rgba(40, 28, 18, 0.6); transform: none; }
+html[data-input="touch"] #mapctl { gap: 0; }
+html[data-input="touch"] #mapctl .ibtn { position: relative; background: none; border: 0; box-shadow: none; opacity: 0.5; }
+/* 看得见的只有中间一枚 26px 小圆牌；点按区仍是整块 44×44（D2-2） */
+html[data-input="touch"] #mapctl .ibtn::before { content: ''; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: rgba(18, 12, 8, 0.32); border: 1px solid rgba(217, 173, 91, 0.3); }
+html[data-input="touch"] #mapctl #zoom-in .ic, html[data-input="touch"] #mapctl #zoom-out .ic { display: none; }
+html[data-input="touch"] #mapctl .ibtn b { position: relative; font-size: 17px; font-weight: 700; line-height: 1; color: #fff3d9; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+html[data-input="touch"] #mapctl #map-full .ic { position: relative; display: block; width: 15px; height: 15px; color: #fff3d9; }
+html[data-input="touch"] #mapctl .ibtn:hover, html[data-input="touch"] #mapctl .ibtn:focus-visible { opacity: 0.85; box-shadow: none; }
+html[data-input="touch"] #mapctl .ibtn:hover::before, html[data-input="touch"] #mapctl .ibtn:focus-visible::before { border-color: rgba(217, 173, 91, 0.55); }
+html[data-input="touch"] #mapctl .ibtn:active { opacity: 1; transform: none; }
+html[data-input="touch"] #mapctl .ibtn:active::before { background: rgba(40, 28, 18, 0.62); }
 html[data-input="touch"] .btouch { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; pointer-events: auto; }
 .btouch .bt-b { display: flex; align-items: center; gap: 4px; min-width: var(--hit); height: var(--hit); padding: 0 10px; border-radius: 9px; border: 1px solid rgba(217, 173, 91, 0.35); background: linear-gradient(180deg, #3a2c21, #241a13); color: var(--gold-2); font-weight: 900; }
 .btouch .bt-b.on { color: #fff3d9; border-color: var(--gold); background: linear-gradient(180deg, #c23a2b, #6e170f); }

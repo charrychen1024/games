@@ -224,6 +224,7 @@ export const cityPanel = {
       tierFold(sec, 'city');
     } else if (this.cityTab === 'ledger') {
       sec.append(this.ledgerView(id, last));
+      this.noteLedgerRead(id);   // 无有效首令时的第四步：读到都城账目即可继续（方案 8.1）
     } else {
       sec.append(h('div', { class: 'sec-title' }, ic('army'), '城下军队'));
       if (!here.length) sec.append(h('div', { class: 'note' }, '无'));

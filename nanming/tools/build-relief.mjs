@@ -3,6 +3,7 @@
  * 以单通道 8 位压扩编码（解码见 src/render/relief.ts）写入 src/assets/relief.png。
  * 只需在更换地图范围时重跑：node tools/build-relief.mjs */
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 
@@ -61,3 +62,9 @@ const out = new PNG({ width: W, height: H, colorType: 0, inputColorType: 0 });
 out.data = buf;
 fs.writeFileSync('src/assets/relief.png', PNG.sync.write(out, { colorType: 0, inputColorType: 0, deflateLevel: 9 }));
 console.log(`relief ${W}x${H}`, (fs.statSync('src/assets/relief.png').size / 1024).toFixed(0) + 'KB');
+// 首屏实际用的是无损 WebP（规格 C3-2，2026-12-06）：像素与 PNG 一字不差，体积小约 13%
+try {
+  execFileSync('python3', [new URL('./relief-webp.py', import.meta.url).pathname], { stdio: 'inherit' });
+} catch {
+  console.warn('⚠ 未能生成 relief.webp（需要 python3 与 Pillow）。首屏用的是 relief.webp，请装好后重跑，否则地形仍是旧图。');
+}

@@ -1,10 +1,17 @@
 /* 标题页加载进度（规格 C3-3）：程序、存档到了才有标题页；之后等字体、海岸线、地形图。
  * 2026-12-05 玩家意见：资源没加载完，「开始」应置灰。故加载完成后回调 onReady 放行按钮；
- * 地形取不到时不能把玩家永远挡在门外，超过 MAX_MS 也放行（地图先以纯色底显示）。 */
+ * 地形取不到时不能把玩家永远挡在门外，超过 MAX_MS 也放行（地图先以纯色底显示）。
+ * 2026-12-06 启动加载方案第五节：等待时给一则精选短内容（史事／识地／玩法），首条与内联启动画面同一条；
+ * 前 8 秒不自动换，之后才可淡切，一轮最多 3 条；减少动态效果时不自动轮播。内容不延长等待，也不挡失败卡。 */
 import { h } from '../dom';
+import { LOAD_NOTES, FIRST_NOTE, NOTE_MS, nextNote, type LoadNote } from '../../data/onboarding';
+import { isReduced } from '../motion';
 
 export interface LoadFlags { fonts: boolean; land: boolean; relief: boolean }
 export const LOAD_STEPS: [keyof LoadFlags | 'code' | 'saves', string][] = [['code', '程序'], ['saves', '存档'], ['fonts', '字体'], ['land', '海岸'], ['relief', '地形']];
+/** 步骤的作品说法（显示用）与技术含义（无障碍描述里保留） */
+export const LOAD_LABEL: Record<string, string> = { 程序: '展开舆图', 存档: '翻检旧档', 字体: '备妥笔墨', 海岸: '描定江海', 地形: '晕染山川' };
+export const LOAD_TECH: Record<string, string> = { 程序: '程序', 存档: '存档', 字体: '字体', 海岸: '海岸数据', 地形: '地形图' };
 
 /** 已完成几步、下一步叫什么（全完成时 next 为 null） */
 export function loadProgress(f: LoadFlags): { done: number; total: number; next: string | null } {
@@ -18,21 +25,67 @@ export const fontsReady = () => { try { return document.fonts.status === 'loaded
 /** 资源是否已到齐：回到标题页时据此直接放行，不再闪一下灰（2026-12-05） */
 export const assetsReady = (map: { landReady: boolean; reliefReady: boolean }) => fontsReady() && map.landReady && map.reliefReady;
 
-/** 进度条：每 150ms 看一次，全部完成后淡出并移除；返回元素（已在 DOM 外则自停） */
+/** 续档提要（第 5.5 节）：只用已读出的存档标签，不另跑局势分析 */
+export const saveNote = (label: string): LoadNote => ({ id: 'n-save', kind: '续档提要', title: '旧档犹存', text: `${label}。继续后从上次月初局面接着游玩。` });
+
+/** 进度条：每 150ms 看一次，全部完成后淡出并移除；返回元素（已在 DOM 外则自停）。
+ *  extra 为本次会话才有的候选（续档提要），只进“换一条”与后续候选，不替换首条。 */
 export const LOAD_MAX_MS = 15000;
-export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onReady?: () => void): HTMLElement {
+export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onReady?: () => void, extra: LoadNote[] = []): HTMLElement {
   const t0 = Date.now();
   let fired = false;
   const ready = () => { if (!fired) { fired = true; onReady?.(); } };
   const bar = h('i'), label = h('small');
-  const el = h('div', { class: 't-load', id: 'load-bar', role: 'progressbar', 'aria-label': '载入进度' }, h('div', { class: 't-load-bar' }, bar), label);
+  // 进度条自己才是 progressbar：短内容卡里有按钮，不能塞进 progressbar 的子树（读屏会当作装饰略过）
+  const track = h('div', { class: 't-track', id: 'load-track', role: 'progressbar', 'aria-label': '载入进度' }, h('div', { class: 't-load-bar' }, bar), label);
+  const el = h('div', { class: 't-load', id: 'load-bar' }, track);
+  // 短内容：资源已到齐（从对局回到标题）就不放，免得一闪而过
+  const shown: string[] = [];
+  let note: HTMLElement | null = null, noteTimer = 0;
+  const paint = (n: LoadNote) => {
+    if (!note) return;
+    note.dataset.note = n.id;
+    (note.querySelector('.t-note-kind') as HTMLElement).textContent = n.kind;
+    (note.querySelector('b') as HTMLElement).textContent = n.title;
+    (note.querySelector('p') as HTMLElement).textContent = n.text;
+    const more = note.querySelector('.t-note-next') as HTMLButtonElement;
+    more.hidden = !nextNote(shown, extra);
+  };
+  const advance = (manual: boolean) => {
+    const n = nextNote(shown, extra);
+    if (!n || !note) return;
+    shown.push(n.id);
+    if (manual) note.setAttribute('aria-live', 'polite'); else note.removeAttribute('aria-live');
+    // 手动换条先挂上 aria-live 再改字，读屏才宣读；自动淡切不宣读
+    requestAnimationFrame(() => { paint(n); if (!isReduced()) note?.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 }); });
+    arm();
+  };
+  const arm = () => {
+    clearTimeout(noteTimer);
+    if (isReduced() || !note || !nextNote(shown, extra)) return;
+    // 首条从页面开始载入算起（内联启动画面里已经在读它）
+    const waited = shown.length <= 1 ? performance.now() : 0;
+    noteTimer = window.setTimeout(() => { if (note?.isConnected) advance(false); }, Math.max(600, NOTE_MS - waited));
+  };
+  if (!assetsReady(map)) {
+    const first = LOAD_NOTES.find(n => n.id === FIRST_NOTE) ?? LOAD_NOTES[0];
+    shown.push(first.id);
+    note = h('div', { class: 't-note', id: 'load-note', 'data-note': first.id },
+      h('span', { class: 't-note-kind' }, first.kind), h('b', null, first.title), h('p', null, first.text),
+      h('button', { class: 't-note-next', id: 'load-note-next', type: 'button', onclick: () => advance(true) }, '换一条'));
+    el.prepend(note);
+    arm();
+  }
+  const stop = () => { clearTimeout(noteTimer); noteTimer = 0; };
   const tick = () => {
     const p = loadProgress({ fonts: fontsReady(), land: map.landReady, relief: map.reliefReady });
     bar.style.width = Math.round(p.done / p.total * 100) + '%';
-    el.setAttribute('aria-valuenow', String(p.done)); el.setAttribute('aria-valuemax', String(p.total));
-    label.textContent = p.next ? `载入${p.next} ${p.done}/${p.total}` : '载入完成';
-    if (!p.next) { ready(); el.classList.add('done'); el.dataset.done = '1'; setTimeout(() => el.remove(), 700); return; }
-    if (Date.now() - t0 > LOAD_MAX_MS) { ready(); label.textContent = '地形未能载入，可先开始'; el.classList.add('done'); el.dataset.done = '1'; setTimeout(() => el.remove(), 1200); return; }
+    track.setAttribute('aria-valuenow', String(p.done)); track.setAttribute('aria-valuemax', String(p.total));
+    const tech = p.next ? LOAD_TECH[p.next] : '';
+    label.textContent = p.next ? `${LOAD_LABEL[p.next]} · ${p.done}/${p.total}` : '载入完成';
+    track.setAttribute('aria-label', p.next ? `载入进度 ${p.done}/${p.total}：${LOAD_LABEL[p.next]}（${tech}）` : '载入完成');
+    if (!p.next) { ready(); stop(); el.classList.add('done'); el.dataset.done = '1'; setTimeout(() => el.remove(), 700); return; }
+    if (Date.now() - t0 > LOAD_MAX_MS) { ready(); stop(); label.textContent = '地形未能载入，可先开始'; el.classList.add('done'); el.dataset.done = '1'; setTimeout(() => el.remove(), 1200); return; }
     setTimeout(() => { if (el.isConnected || !el.dataset.started) { el.dataset.started = '1'; tick(); } }, 150);
   };
   tick();

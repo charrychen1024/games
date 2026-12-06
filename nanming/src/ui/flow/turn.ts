@@ -8,6 +8,8 @@ import type { SceneKind, SceneOpts } from '../scene';
 import type { Answer } from '../../core/turn';
 import { isReduced } from '../motion';
 import { topOf } from '../../core/state';
+import { orderHit } from '../../core/summary';
+import { saveTut } from '../onboard';
 import type { PendingChoice } from '../../core/events';
 import type { App } from '../app';
 import { ic } from '../common';
@@ -109,12 +111,18 @@ export const turnFlow = {
     this.resolving = false;
     this.renderTop();
     $('#report').classList.add('hidden');
+    // 第四步：本月首令见效之处就是要回看的城；空过或全部撤令则改看都城账目（方案 8.1）。
+    // 必须先立好第四步，再处理「要事」飞城——否则点要事选城时还停在第三步，闭环判定落空
+    if (this.hintStep <= 3 && !this.s.ended) {
+      const hit = orderHit(this.s, this.reportTurn, this.s.player)?.node ?? null;
+      if (this.hintStep < 3) { this.hintHit = hit; this.advanceHint(3); }
+      else { this.hintHit = hit ?? this.hintHit; saveTut(this.s, 3, false, this.hintHit); this.showHint(); }
+    }
+    // 月结时收起的开局四步：没走完就再露出来（2026-12-05 UI 专项审查：空过首月后引导消失）
+    else if (this.hintStep < 9 && !this.s.ended) this.showHint();
     if (wantAll && !this.s.ended && !go) this.toggleReport();
     if (go && !this.s.ended && this.s.cities[go]) { this.map.flyTo(go, Math.max(this.map.cam.z, 2.2)); this.selectNode(go); }
     gsap.fromTo('#btn-report', { scale: 1.4 }, { scale: 1, duration: 0.6, ease: 'elastic.out(1, 0.4)' });
-    if (this.hintStep === 2) this.advanceHint(3);
-    // 月结时收起的开局三步：没走完就再露出来（2026-12-05 UI 专项审查：空过首月后引导消失）
-    else if (this.hintStep < 9 && !this.s.ended) this.showHint();
     if (this.s.ended) this.showEnd();
     else monthEndRemind(this);   // 未获持久存储：每 12 个月提醒导出存档（C2-3）
   },

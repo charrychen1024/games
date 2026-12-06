@@ -7,7 +7,7 @@ import type { GameState, Army } from '../core/types';
 import { NODES, NODE, ROUTES, RIVERS, CANALS, LAKES, GREAT_WALL } from '../data/geography';
 import type { Route } from '../core/types';
 import { loadRelief, paintReliefAsync, grainTile, snapRiver, type Relief, type ReliefImages } from './relief';
-import reliefUrl from '../assets/relief.png?url';
+import reliefUrl from '../assets/relief.webp?url';   // 无损 WebP，像素同 PNG，小 13%（C3-2）
 import { POLITIES } from '../data/factions';
 import { project, WORLD_W, WORLD_H, worldToScreen, screenToWorld, flatV, flatW, flatZ, depthAt, type Camera } from './projection';
 import { makeRng } from '../core/rng';

@@ -7,6 +7,7 @@ import { bindGestures } from './bind';
 import { dispatchKey, cmdAttr, type Handlers } from './commands';
 import type { Intent } from './gesture';
 import { ic } from '../common';
+import { showFsButton, isFullscreen } from '../fullscreen';
 import { wan } from '../dom';
 import { nodeName } from '../../core/state';
 import { resolveTap, showPickbar, hidePickbar } from '../panels/pickbar';
@@ -25,7 +26,10 @@ export const mapInput = {
     bindGestures(canvas, (it, e) => this.mapIntent(it, canvas, e), { wheel: true });
     // 触屏的缩放按钮（规格 D2-6 的底子）：鼠标输入时不显示
     const zb = (id: string, attrs: Record<string, string>, icon: string, sign: string, label: string) => h('button', { class: 'ibtn', id, 'aria-label': label, 'data-tip': label, ...attrs, onclick: () => this.runCmd(attrs['data-cmd']) }, ic(icon), h('b', null, sign));
-    $('#app').append(h('div', { id: 'mapctl' }, zb('zoom-in', cmdAttr('zoomIn'), 'locate', '+', '放大（+）'), zb('zoom-out', cmdAttr('zoomOut'), 'map', '−', '缩小（-）')));
+    const ctl = h('div', { id: 'mapctl' }, zb('zoom-in', cmdAttr('zoomIn'), 'locate', '+', '放大（+）'), zb('zoom-out', cmdAttr('zoomOut'), 'map', '−', '缩小（-）'));
+    // 手机上顶栏放不下全屏钮：在地图控件栈里补一枚小钮（2026-12-06 玩家提议）
+    if (showFsButton()) ctl.append(h('button', { class: 'ibtn ph-only', id: 'map-full', 'aria-label': '全屏', 'data-tip': '全屏', onclick: () => { void this.toggleFull(); } }, ic(isFullscreen() ? 'shrink' : 'expand')));
+    $('#app').append(ctl);
   },
 
   mapIntent(this: App, it: Intent, canvas: HTMLCanvasElement, e: Event) {

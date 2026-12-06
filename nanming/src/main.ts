@@ -31,6 +31,7 @@ function bootFail(why: string, detail?: string) {
   box.append(b, p, again);
   boot.querySelector('i')?.remove();
   boot.querySelector('small')?.remove();
+  boot.querySelector('.boot-note')?.remove();   // 失败原因与重试优先于等待时的短内容（方案 5.6）
   boot.append(box);
 }
 // 启动期的错误在装好界面之前也可能发生：先记一笔并显示兜底，随后由 installErrorHandler 接管

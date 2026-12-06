@@ -1,7 +1,7 @@
 /* 界面主控：游戏式 HUD。图标 + 大数字 + 短标签，细节点开才看。 */
 import type { GameState, Order, NodeId } from '../core/types';
 import { MapRenderer, nodePt } from '../render/map';
-import { h, $ } from './dom';
+import { h, $, clear } from './dom';
 import gsap from 'gsap';
 gsap.config({ nullTargetWarn: false });   // 弹窗里某类元素没有时，入场动画安静跳过
 import { setScene, setIntensity, audioState, denySfx } from './audio';
@@ -16,7 +16,9 @@ import type { Ctx } from './ctx';
 import { yangzhouSiegeState } from '../data/presets';
 import { createGame } from '../data/scenario1644';
 import type { LensId } from '../render/lens';
-import { isCoastal, HINT_KEY, ic } from './common';
+import { isCoastal, ic } from './common';
+import { legacyDone, tutFor } from './onboard';
+import { toggleFullscreen, onFsChange, isFullscreen } from './fullscreen';
 import { titleScreen } from './screens/title';
 import { endScreen } from './screens/end';
 import { tips } from './tips';
@@ -63,6 +65,8 @@ export class App implements Ctx {
   autoBattle = false;
   lastPills: Record<string, number> = {};
   hintStep = 0;
+  /** 第四步要回看的那座城：本月首令见效之处；空过首月则为 null（改看都城账目） */
+  hintHit: string | null = null;
   targetCb: ((node: NodeId) => void) | null = null;
   /** 选目标时可否点敌军（出征、进攻：点敌军即开赴其所在截击） */
   targetArmy: ((foe: string) => void) | null = null;
@@ -79,6 +83,12 @@ export class App implements Ctx {
     // 顶栏占一行、地图从顶栏下沿开始；标题画面顶栏为空，地图铺满。两种高度之间切换时画布要跟着重设
     let sized = false;
     new ResizeObserver(() => { if (!sized) { sized = true; return; } this.map.resize(); this.map.clamp(); }).observe(this.map.canvas);
+    // 系统手势退出全屏也要把按钮图标改回来（顶栏重画，地图控件栈里那枚单独换图标）
+    onFsChange(() => {
+      const b = $('#map-full');
+      if (b) { const on = isFullscreen(); clear(b).append(ic(on ? 'shrink' : 'expand')); b.setAttribute('aria-label', on ? '退出全屏' : '全屏'); b.dataset.tip = on ? '退出全屏' : '全屏'; }
+      if (this.s) this.renderTop();
+    });
     trackInput(); watchLayout(t => applyShell(t));   // 输入方式与布局档位（规格 A2-8、A3）
     // 平板：左右抽屉互斥、横滑收起；竖屏提示横过来（规格 D1-2、D1-3）
     bindDrawers({ city: () => this.closePanel(), report: () => $('#report').classList.add('hidden'), armybar: () => this.foldArmyBar(true) });
@@ -91,7 +101,7 @@ export class App implements Ctx {
     // 钱粮图层与城池账页同看排令之后的预计数
     this.map.econSource = () => (this.s && this.orders.length && !this.resolving ? this.proj() : null);
     window.addEventListener('keydown', e => this.onKey(e));
-    try { this.hintStep = Number(localStorage.getItem(HINT_KEY) ?? 0) >= 4 ? 9 : 0; } catch { this.hintStep = 0; }
+    this.hintStep = legacyDone() ? 9 : 0;
     // 战斗画面铺满全屏时地图被挡住，不必重画；地图按需渲染（A4-1），页面在后台时停掉循环（A4-5）
     const battle = $('#battle');
     let raf = 0;
@@ -153,8 +163,10 @@ export class App implements Ctx {
     this.map.focus(focus ?? state.factions[state.player].capital, focus ? 2.4 : 2.0);
     this.renderAll();
     if (focus) this.selectNode(focus);
+    // 教学进度绑定本局（剧本 + 势力 + 种子）：同一开局刷新后接着走，换档不沿用（方案 4.3、8.4）
+    const tut = tutFor(state, fresh);
+    this.hintStep = tut.step; this.hintHit = tut.hit ?? null;
     if (fresh) {
-      this.hintStep = this.hintStep >= 9 ? 9 : 0;
       void this.playIntro().then(() => { if (this.s === state) this.showHint(); });
     } else {
       this.showHint();   // 读档换局：按当前势力重画开局提示（或收起）
@@ -182,6 +194,15 @@ export class App implements Ctx {
   /** 排令后的局面：按已排命令在本月局面副本上试算（与月结同一顺序），命令一有增减即重算 */
   projKey = ''; projS: GameState | null = null;
   projBase: GameState | null = null;
+  /** 网页全屏（2026-12-06 玩家提议）：不支持的浏览器（iPhone Safari）引导从主屏打开 */
+  async toggleFull() {
+    const r = await toggleFullscreen();
+    if (r === 'unsupported') { this.toast('此浏览器不支持网页全屏。iPhone 点“分享 → 添加到主屏幕”，从主屏打开即是全屏', 'info', 'alert'); remindA2HS(); }
+    else if (r === 'failed') this.toast('没能进入全屏，可用浏览器自带的全屏，或添加到主屏幕后打开', 'info', 'alert');
+    else this.toast(r === 'on' ? '已全屏 · 再点一次退出' : '已退出全屏', r === 'on' ? 'expand' : 'shrink');
+    if (this.s) this.renderTop();
+  }
+
   toast(text: string, icon = 'info', kind?: 'alert') {
     if (icon === 'close') denySfx();
     const el = h('div', { class: 'hud' + (kind ? ' ' + kind : ''), role: kind === 'alert' ? 'alert' : 'status' }, ic(icon), text);
@@ -216,6 +237,8 @@ export class App implements Ctx {
     this.map.view.selectedArmy = null;
     this.renderCity(id);
     if (this.hintStep === 0 && id === this.s!.factions[this.s!.player].capital) this.advanceHint(1);
+    // 第四步：回到首令见效的那座城，才算读到结果（方案 8.1）
+    else if (this.hintStep === 3 && this.hintHit && id === this.hintHit) this.advanceHint(4);
   }
   closePanel() { $('#panel').classList.add('hidden'); this.renderDock(null); this.map.view.selected = null; this.map.view.selectedArmy = null; this.hideRing(); this.renderArmyBar(); }
 

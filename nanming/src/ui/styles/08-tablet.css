@@ -150,6 +150,7 @@ html[data-rotate="ask"] #rotate { display: grid; position: fixed; inset: 0; z-in
 /* ---------- 开局三步里的手势说明（D3-3）：只在触屏输入时显示 ---------- */
 .touch-only { display: none; }
 html[data-input="touch"] .touch-only { display: flex; }
+html[data-layout="tablet"] .t-load { width: min(520px, 80vw); }
 #hint .q-gest { align-items: center; gap: 6px; margin-top: 6px; padding-top: 6px; border-top: 1px dashed rgba(217, 173, 91, 0.3); color: var(--gold-2); font-size: 13px; font-weight: 700; }
 #hint .q-gest .ic { width: 18px; height: 18px; }
 :is(html[data-layout="tablet"], html[data-layout="phone"]) #hint .q-x { min-width: 44px; min-height: 44px; }

@@ -42,7 +42,7 @@ html[data-layout="phone"] #topbar.res-open .res .pill { min-height: 44px; paddin
 html[data-layout="phone"] #topbar.res-open .res .pill small { display: inline; font-size: 12px; }
 html[data-layout="phone"] #topbar .ibtn { width: 44px; height: 44px; }
 html[data-layout="phone"] #topbar .ibtn .ic { width: 22px; height: 22px; }
-html[data-layout="phone"] #btn-transit, html[data-layout="phone"] #btn-diplomacy, html[data-layout="phone"] #btn-factions, html[data-layout="phone"] #btn-chars, html[data-layout="phone"] .lens-lg { display: none; }
+html[data-layout="phone"] #btn-full, html[data-layout="phone"] #btn-full-off, html[data-layout="phone"] #btn-transit, html[data-layout="phone"] #btn-diplomacy, html[data-layout="phone"] #btn-factions, html[data-layout="phone"] #btn-chars, html[data-layout="phone"] .lens-lg { display: none; }
 html[data-layout="phone"] .endturn { height: 44px; padding: 0 10px 0 6px; font-size: 14px; letter-spacing: 0.04em; gap: 4px; border-width: 1.5px; box-shadow: 0 2px 0 #5a120b; }
 html[data-layout="phone"] .endturn .ic { width: 20px; height: 20px; }
 html[data-layout="phone"] .endturn .badge { display: none; }
@@ -62,12 +62,12 @@ html[data-layout="phone"] #orders.open .order button { flex: none; width: 44px; 
 
 /* 视角三钮：浮在地图右下角，竖排；抽屉打开时让开 */
 html[data-layout="phone"] #lens { position: fixed; right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); margin: 0; z-index: 7; }
-html[data-layout="phone"] #lens .lens-row { flex-direction: column; gap: 4px; padding: 3px; }
+html[data-layout="phone"] #lens .lens-row { flex-direction: row; gap: 4px; padding: 3px; }
 html[data-layout="phone"] #lens .lens-b { width: 44px; height: 44px; min-width: 44px; justify-content: center; padding: 0; }
 html[data-layout="phone"] #lens .lens-b span { display: none; }
 html[data-layout="phone"]:has(#panel:not(.hidden)) #lens, html[data-layout="phone"]:has(#armybar:not(.fold)) #lens { display: none; }
-/* 缩放 +/−：地图右下、视角三钮左侧；抽屉打开时贴着抽屉左缘 */
-html[data-layout="phone"][data-input="touch"] #mapctl { right: calc(2 * var(--gap) + var(--safe-r) + 50px); top: auto; bottom: calc(var(--gap) + var(--safe-b)); transform: none; flex-direction: row; }
+/* 缩放 +/− 与全屏：地图右侧竖直居中（2026-12-06 玩家反馈）；视角三钮改横排留在右下角，抽屉打开时贴着抽屉左缘 */
+html[data-layout="phone"][data-input="touch"] #mapctl { right: calc(var(--gap) + var(--safe-r)); top: 50%; bottom: auto; transform: translateY(-50%); flex-direction: column; }
 html[data-layout="phone"][data-input="touch"] #panel:not(.hidden) ~ #mapctl { right: calc(var(--panel-w) * var(--panel-scale) + 2 * var(--gap) + var(--safe-r)); }
 
 /* ---------- E2-4、E2-5 地图左侧：“报”“军”两钮带角标 ---------- */
@@ -93,9 +93,20 @@ html[data-layout="phone"] #hint { left: calc(var(--side-x) + var(--side-w) + var
 html[data-layout="phone"] #hint:not(.open) > :not(.q-step.now):not(.q-h) { display: none; }
 html[data-layout="phone"] #hint:not(.open) .q-h > :not(.q-x) { display: none !important; }
 html[data-layout="phone"] #hint:not(.open) .q-h { order: 2; margin: 0; }
+html[data-layout="phone"] #hint:not(.open) .q-step::before { display: none; }
 html[data-layout="phone"] #hint:not(.open) .q-step.now { margin: 0; padding: 4px 6px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 html[data-layout="phone"] #hint .q-x { min-width: 44px; min-height: 44px; }
 html[data-layout="phone"] #hint.open { flex-direction: column; align-items: stretch; padding: 6px 10px 8px; z-index: 30; }
+/* 矮屏（568×320 等）：展开的四步也要整块放下，不出现滚动条 */
+@media (max-height: 360px) {
+  html[data-layout="phone"] #hint.open { padding: 4px 8px 5px; }
+  html[data-layout="phone"] #hint .q-step { padding: 3px 6px; font-size: 12.5px; }
+  html[data-layout="phone"] #hint .q-box { width: 19px; height: 19px; font-size: 11px; }
+  html[data-layout="phone"] #hint .q-step + .q-step::before { left: 15px; top: -5px; height: 8px; }
+  html[data-layout="phone"] #hint .q-why { font-size: 11.5px; margin-left: 27px; }
+  html[data-layout="phone"] #hint .q-h { margin-bottom: 2px; }
+  html[data-layout="phone"] #hint .q-gest { margin-top: 4px; padding-top: 4px; }
+}
 html[data-layout="phone"] #hint .q-done { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 0; }
 
 /* ---------- E2-2 城池 / 军队抽屉：约半屏、占满高度；政令台并入抽屉底部（E2-3） ---------- */
@@ -215,6 +226,13 @@ html[data-layout="phone"] .title-actions { margin-top: 0; gap: 10px; }
 html[data-layout="phone"] .big-start { width: 210px; height: 60px; font-size: 30px; }
 html[data-layout="phone"] .title-icons { gap: 8px; }
 html[data-layout="phone"] .tbtn { width: 44px; height: 44px; }
+html[data-layout="phone"] .t-load { width: min(320px, 46vw); }
+html[data-layout="phone"] .t-track { width: 100%; }
+html[data-layout="phone"] .t-note { padding: 6px 10px; margin-bottom: 6px; }
+html[data-layout="phone"] .t-note-kind { display: none; }
+html[data-layout="phone"] .t-note b { margin-top: 0; font-size: 13px; }
+html[data-layout="phone"] .t-note p { font-size: 12px; line-height: 1.5; }
+html[data-layout="phone"] .t-note-next { margin-top: 4px; }
 html[data-layout="phone"] #title .credit { position: absolute; bottom: calc(6px + var(--safe-b)); left: 0; right: 0; text-align: center; margin: 0; }
 
 /* ---------- E2-10 选势力：横向吸附轮播，一次一张半；“返回”“开局”固定在底部 ---------- */
@@ -251,6 +269,8 @@ html[data-layout="phone"] .i-name { font-size: 22px; gap: 8px; }
 html[data-layout="phone"] .i-face { width: 40px; height: 40px; }
 html[data-layout="phone"] .i-line { font-size: 14px; }
 html[data-layout="phone"] .i-goal { font-size: 14px; }
+html[data-layout="phone"] .i-go { grid-column: 2; margin-top: 2px; }
+html[data-layout="phone"] .intro-go { min-height: 44px; padding: 6px 18px; font-size: 15px; }
 html[data-layout="phone"] .i-skip { bottom: 9vh; text-align: center; }
 
 /* ---------- E2-12 月初要闻、战报卡：卡高 ≤ 70% 视口，“跳过”在右上角始终可见 ---------- */

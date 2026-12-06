@@ -374,9 +374,30 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   check('C3-4 点“刷新即可”换上新版', await page.evaluate(() => window.__applied === true));
   await page.evaluate(() => { delete window.NM_SW; document.querySelector('#update-ready')?.remove(); });
   check('C2-6 新站标题页有“导入存档”', await visible('#btn-import'));
+  check('网页全屏：标题页有全屏钮（支持的浏览器才露）', await page.evaluate(() => !!document.querySelector('#btn-full-t') === (document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function')));
   check('C2-6 未设迁站网址时不显示迁站公告', !(await visible('#moved')));
+  // 首次入幕三段（启动加载方案第六节）：手动继续、可跳过、看完记为已看过
+  console.log('首次入幕（方案第六节）');
+  check('方案 5.1 等待时有一则短内容，首条与内联启动画面同一条', await page.evaluate(async () => {
+    const t = await (await fetch('./')).text();
+    return /id="boot-note" data-note="n-jiashen"/.test(t) && /甲申之变/.test(t);
+  }));
   await page.click('#btn-new');
   await wait(700);
+  check('首次开始先入幕：一／三，有跳过', (await visible('#prologue')) && (await text('#prologue .pl-page')).includes('一／三') && (await visible('#pl-skip')));
+  check('入幕讲的是甲申之变', (await text('#pl-title')).includes('甲申之变'));
+  await wait(2600);
+  check('方案 6.1 不自动翻页', (await text('#prologue .pl-page')).includes('一／三'));
+  check('入幕时背后标题页不可交互', await page.evaluate(() => document.querySelector('#title').hasAttribute('inert')));
+  await page.click('#pl-next'); await wait(350);
+  check('第二段：天下分立，二／三', (await text('#prologue .pl-page')).includes('二／三') && (await text('#pl-title')).includes('天下分立'));
+  await page.click('#pl-next'); await wait(350);
+  check('第三段：一月循环图示与操作说明，末钮写「择一方」', (await text('#prologue .pl-loop')).includes('读军情') && (await text('#prologue .pl-back')).includes('核对结果与原因')
+    && (await text('#prologue .pl-input')).includes('滚轮') && (await text('#pl-next')).includes('择一方'), await text('#prologue'));
+  await page.screenshot({ path: `${OUT}/00-prologue.png` });
+  await page.click('#pl-next'); await wait(500);
+  check('看完进入择一方，序章收起', (await visible('#pick')) && !(await visible('#prologue')));
+  check('方案 4.3 看完记为已看过', await page.evaluate(() => JSON.parse(localStorage.getItem('nanming:onboard') || '{}').prologue === 'seen'));
   // 2026-12-04 独立审查问题 3：焦点落在第一张卡，背后的标题页不可交互；Tab、Shift+Tab 不出本页；“返回”后焦点回到“开始”；Enter 走完开局
   const act = () => page.evaluate(() => { const a = document.activeElement; return { id: a?.id ?? '', inPick: !!a?.closest('#pick'), titleInert: document.querySelector('#title')?.hasAttribute('inert') }; });
   const a0 = await act();
@@ -404,10 +425,15 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.evaluate(() => { document.querySelector('#remind-a2hs-ok')?.click(); delete window.NM_IOS; });
   check('开局过场出现', await visible('#intro'));
   await page.screenshot({ path: `${OUT}/01-intro.png` });
-  await page.click('#intro');
+  // 方案 7.2：不再 5.2 秒自动结束，给明确的「进入地图」，Enter／Space 也能继续
+  check('方案 7.2 过场有「进入地图」按钮', await visible('#intro-go'));
+  await wait(5600);
+  check('方案 7.2 过场不自动结束，阅读速度由玩家定', await visible('#intro'));
+  await page.keyboard.press('Enter');
   await wait(800);
+  check('Enter 继续：过场收起', !(await visible('#intro')));
   check('进入地图，顶栏显示崇祯十七年五月', (await text('#date-label')).includes('崇祯十七年五月'), await text('#date-label'));
-  check('开局三步出现', (await text('#hint')).includes('开局三步'));
+  check('开局四步出现（方案 8.1 补了读结果）', (await text('#hint')).includes('开局四步') && (await page.locator('#hint .q-step').count()) === 4, await text('#hint'));
   await wait(1500);
   const au = await page.evaluate(() => NM_audio());
   check('声音已启动，地图配乐在排', au.running && au.scene === 'map' && au.scheduled > 0, JSON.stringify(au));
@@ -429,7 +455,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.click('[data-card="agri"]');
   await wait(800);
   check('改方针加入本月命令', (await text('#orders')).includes('劝农'));
-  check('下令后开局三步进到第三步', (await page.locator('#hint .q-step.done').count()) >= 2, await text('#hint'));
+  check('下令后开局四步进到第三步', (await page.locator('#hint .q-step.done').count()) >= 2, await text('#hint'));
   await page.click('#act-recruit');
   await page.click('#recruit-ok');
   await wait(200);
@@ -574,6 +600,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   const m1 = await nextMonth(false, probe);
   check('R1204-4a 首月总结“要事”写出你的命令带来了什么（图标、大字、城名）', /你的命令/.test(m1.summary?.hit ?? '') && !!m1.summary?.hitNode, JSON.stringify(m1.summary?.hit));
   check('R1204-4a 点命令结果：新的一月飞到那座城并打开', await page.evaluate(n => NM.map.view.selected === n && !document.querySelector('#panel').classList.contains('hidden'), m1.summary?.hitNode), `${m1.summary?.hitNode} / ${await page.evaluate(() => NM.map.view.selected)}`);
+  check('方案 8.1 首令—结果闭环：读到后果才记完成', await page.evaluate(() => { const t = JSON.parse(localStorage.getItem('nanming:onboard') || '{}').tut; return NM.hintStep === 9 && t?.step === 4 && t?.loop === true; }), await page.evaluate(() => localStorage.getItem('nanming:onboard')));
   console.log('    要事：' + JSON.stringify({ hit: m1.summary?.hit, next: m1.summary?.next }));
   await page.evaluate(() => NM.closePanel());
   check('第一个月结算后日期前进', m1.after !== m1.before, `${m1.before} → ${m1.after}`);
@@ -669,6 +696,23 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
     const cs = getComputedStyle(document.querySelector('#topbar')); return { left: t.left, top: t.top, w: t.width, h: t.height, mapTop: m.top, vw: innerWidth, radius: cs.borderRadius, grad: cs.backgroundImage }; });
   // 2026-12-05 玩家反馈：顶栏原先浮在地图上，拖图时地图从栏下穿过
   check('顶栏通栏固定在顶部、不透明，地图从栏下沿开始', barGeom.left === 0 && barGeom.top === 0 && barGeom.w === barGeom.vw && Math.abs(barGeom.mapTop - barGeom.h) < 0.6 && barGeom.radius === '0px' && !/rgba\(/.test(barGeom.grad), JSON.stringify(barGeom));
+  // 网页全屏（2026-12-06 玩家提议）：顶栏与菜单都有入口；无头浏览器不授予真全屏，这里用桩验证接线
+  check('网页全屏：顶栏有全屏钮', await visible('#btn-full'));
+  const fsStub = await page.evaluate(async () => {
+    const el = document.documentElement, real = el.requestFullscreen; let called = 0;
+    el.requestFullscreen = () => { called++; Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => el }); document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve(); };
+    document.querySelector('#btn-full').click();
+    await new Promise(r => setTimeout(r, 150));
+    const on = { called, flipped: !!document.querySelector('#btn-full-off'), toast: document.querySelector('#toast')?.innerText ?? '' };
+    delete document.fullscreenElement; el.requestFullscreen = real; document.dispatchEvent(new Event('fullscreenchange'));
+    await new Promise(r => setTimeout(r, 80));
+    on.back = !!document.querySelector('#btn-full');
+    return on;
+  });
+  check('网页全屏：进入后钮改为「退出全屏」并提示，退出后还原', fsStub.called === 1 && fsStub.flipped && /已全屏/.test(fsStub.toast) && fsStub.back, JSON.stringify(fsStub));
+  await page.click('#btn-menu'); await wait(200);
+  check('网页全屏：菜单里也有一行，说清作用', (await text('#btn-full-m')).includes('全屏'));
+  await page.click('#btn-menu'); await wait(150);
   check('标题画面地图铺满全屏（顶栏为空时不留黑带）', await page.evaluate(() => { document.querySelector('#topbar').classList.remove('hud'); const r = document.querySelector('#map').getBoundingClientRect(); document.querySelector('#topbar').classList.add('hud'); return r.top === 0 && r.height === innerHeight; }));
   const eras = await page.evaluate(() => { const s = NM.s; const t0 = s.turn; const out = []; for (const y of [1644, 1647, 1652, 1658]) { s.turn = (y - 1644) * 12 + 2; NM.musicForState(); out.push(NM_audio().era); } s.turn = t0; NM.musicForState(); return out; });
   check('地图配乐随年代自动换曲（四段）', JSON.stringify(eras) === '[0,1,2,3]', JSON.stringify(eras));
@@ -1211,6 +1255,91 @@ try {
   check('玩家实测 加载完成后「开始」可点', await lp.evaluate(() => !document.querySelector('#btn-new').disabled && !!window.NM?.map?.reliefReady));
   await lctx.close();
 } catch (e) { fail++; console.log('  ✗ 开始按钮置灰检查异常：' + e.message); }
+/* 启动加载方案第五节：慢速网络下等待时有短内容，可手动换条；减少动态效果时不自动切换 */
+async function loadNoteCheck(reduced) {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await c.newPage();
+  p.on('pageerror', e => errors.push('[加载内容页] ' + e.message));
+  await p.addInitScript(r => { try { localStorage.clear(); localStorage.setItem('nanming:motion', r ? 'reduced' : 'full'); } catch { /* */ } }, reduced);
+  // 地形图压住 11 秒，模拟慢速网络下的等待
+  await p.route('**/relief*.webp', async route => { await new Promise(r => setTimeout(r, 11000)); await route.continue().catch(() => {}); });
+  await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('#load-note', { timeout: 20000 });
+  const first = await p.getAttribute('#load-note', 'data-note');
+  const tag = reduced ? '简化演出' : '慢网';
+  check(`方案 5.3 ${tag}：首条与内联启动画面同一条`, first === 'n-jiashen', first);
+  check(`方案 5.4 ${tag}：步骤用作品说法，无障碍里留技术含义`, await p.evaluate(() => {
+    const t = document.querySelector('#load-track');
+    return /展开舆图|翻检旧档|备妥笔墨|描定江海|晕染山川/.test(t.querySelector('small').textContent) && /（(程序|存档|字体|海岸数据|地形图)）/.test(t.getAttribute('aria-label'));
+  }));
+  await p.waitForTimeout(9200);
+  const later = await p.getAttribute('#load-note', 'data-note');
+  if (reduced) check('方案 5.3 减少动态效果：不自动轮播', later === first, later);
+  else check('方案 5.3 超过 8 秒才淡切下一条，且不重复', later !== first && later !== null, `${first} → ${later}`);
+  const before = await p.getAttribute('#load-note', 'data-note');
+  await p.click('#load-note-next'); await p.waitForTimeout(300);
+  const manual = await p.getAttribute('#load-note', 'data-note');
+  check(`方案 5.3 ${tag}：能手动换一条`, manual !== before, `${before} → ${manual}`);
+  for (let k = 0; k < 3 && !(await p.evaluate(() => document.querySelector('#load-note-next')?.hidden)); k++) { await p.click('#load-note-next'); await p.waitForTimeout(250); }
+  check(`方案 5.3 ${tag}：一轮最多三条，看完不再给换条`, await p.evaluate(() => document.querySelector('#load-note-next').hidden));
+  // 地形压了 11 秒：等它到齐，看内容有没有拖住「开始」
+  await p.waitForFunction(() => !document.querySelector('#btn-new').disabled, null, { timeout: 25000 });
+  check(`方案 5.6 ${tag}：内容不延长等待，资源到齐即可开始`, await p.evaluate(() => !document.querySelector('#btn-new').disabled && !document.querySelector('#load-bar:not(.done)')));
+  await c.close();
+}
+try { await loadNoteCheck(false); } catch (e) { fail++; console.log('  ✗ 加载短内容检查异常：' + e.message); }
+try { await loadNoteCheck(true); } catch (e) { fail++; console.log('  ✗ 加载短内容（简化演出）检查异常：' + e.message); }
+/* 方案 8.1：空过首月改看都城钱粮来由，可继续但不算闭环；玩法里可重开本局教学 */
+try {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await c.newPage();
+  p.on('pageerror', e => errors.push('[教学页] ' + e.message));
+  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.evaluate(() => { try { localStorage.clear(); localStorage.setItem('nanming:motion', 'reduced'); localStorage.setItem('nanming:news', 'major'); localStorage.setItem('nanming:onboard', JSON.stringify({ v: 1, prologue: 'seen' })); } catch { /* */ } });
+  await p.reload(); await p.waitForSelector('#btn-new');
+  await p.waitForFunction(() => !document.querySelector('#btn-new').disabled, null, { timeout: 20000 });
+  await p.click('#btn-new'); await p.waitForTimeout(400);
+  await p.click('#pick-hongguang'); await p.click('#pick-go'); await p.waitForSelector('#intro-go');
+  await p.click('#intro-go'); await p.waitForTimeout(600);
+  await p.evaluate(() => { NM.autoBattle = true; });
+  check('方案 8.1 新开局从第一步教起', (await p.locator('#hint').innerText()).includes('开局四步') && await p.evaluate(() => NM.hintStep === 0));
+  await skipMonth(p);   // 空过首月：一道命令也不下
+  await p.waitForTimeout(600);
+  const hintText = await p.locator('#hint').innerText();
+  check('方案 8.1 空过首月：第四步改看都城钱粮来由', hintText.includes('看都城钱粮来由') && await p.evaluate(() => NM.hintStep === 3 && NM.hintHit === null), hintText);
+  await p.evaluate(() => { NM.selectNode(NM.s.factions[NM.s.player].capital); });
+  await p.waitForTimeout(300);
+  await p.click('#tab-ledger'); await p.waitForTimeout(400);
+  check('方案 8.1 读了账目可继续，但不宣称完成首令闭环', await p.evaluate(() => { const t = JSON.parse(localStorage.getItem('nanming:onboard') || '{}').tut; return NM.hintStep === 9 && t?.step === 4 && t?.loop === false; }), await p.evaluate(() => localStorage.getItem('nanming:onboard')));
+  await p.click('#btn-menu'); await p.waitForTimeout(200);
+  await p.click('#btn-help'); await p.waitForSelector('#about-reteach');
+  await p.click('#about-reteach'); await p.waitForTimeout(500);
+  check('方案 4.2 玩法里重开本局教学：回到第一步，局势不动', await p.evaluate(() => NM.hintStep === 0 && NM.s.turn === 1 && !document.querySelector('#hint').classList.contains('hidden')));
+  await c.close();
+} catch (e) { fail++; console.log('  ✗ 空过首月与重开教学检查异常：' + e.message); }
+/* 方案 4.2、4.3：跳过也记为已看过；标题页「玩法」可重看入幕，重看不改状态、不开新局 */
+try {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await c.newPage();
+  p.on('pageerror', e => errors.push('[重看入幕页] ' + e.message));
+  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.evaluate(() => { try { localStorage.clear(); localStorage.setItem('nanming:motion', 'reduced'); } catch { /* */ } });
+  await p.reload(); await p.waitForSelector('#btn-new');
+  await p.waitForFunction(() => !document.querySelector('#btn-new').disabled, null, { timeout: 20000 });
+  await p.click('#btn-new'); await p.waitForSelector('#prologue');
+  await p.click('#pl-skip'); await p.waitForTimeout(400);
+  check('方案 4.3 跳过背景也进择一方，并记为已看过', (await p.locator('#pick').isVisible()) && await p.evaluate(() => JSON.parse(localStorage.getItem('nanming:onboard') || '{}').prologue === 'skipped'));
+  await p.click('#pick-back'); await p.waitForTimeout(400);
+  await p.click('#btn-new'); await p.waitForTimeout(400);
+  check('方案 4.2 已看过的人再开始不重播序章', !(await p.locator('#prologue').isVisible()) && (await p.locator('#pick').isVisible()));
+  await p.click('#pick-back'); await p.waitForTimeout(400);
+  await p.click('#btn-about'); await p.waitForSelector('#about-prologue');
+  await p.click('#about-prologue'); await p.waitForSelector('#prologue');
+  check('方案 4.2 玩法里可重看入幕，末钮写「返回玩法」', await p.evaluate(() => { const b = document.querySelector('#pl-next'); document.querySelector('#pl-next').click(); document.querySelector('#pl-next').click(); return /返回玩法/.test(b.textContent); }));
+  await p.click('#pl-next'); await p.waitForTimeout(500);
+  check('重看结束回到玩法，不改“已看过”、不开新局', (await p.locator('#about-prologue').isVisible()) && await p.evaluate(() => JSON.parse(localStorage.getItem('nanming:onboard') || '{}').prologue === 'skipped' && !window.NM.s));
+  await c.close();
+} catch (e) { fail++; console.log('  ✗ 跳过与重看入幕检查异常：' + e.message); }
 /* D4（2026-12-05 审查）：画布取不到上下文时，不能留一张永远转的「载入中」 */
 try {
   const bctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });

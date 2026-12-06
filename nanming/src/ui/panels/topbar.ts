@@ -15,6 +15,7 @@ import { ic, shade } from '../common';
 import { unificationProgress } from '../lazy';
 import { cmdAttr } from '../input/commands';
 import { isPhone } from '../layout/tier';
+import { showFsButton, isFullscreen, fsSupported } from '../fullscreen';
 
 export const topbar = {
   renderTop(this: App) {
@@ -75,6 +76,7 @@ export const topbar = {
       ib('btn-diplomacy', 'envoy', '外交：结盟 · 借道 · 互市 · 离间', () => this.openDiplomacy()),
       ib('btn-factions', 'factions', '天下', () => this.openFactions()),
       ib('btn-chars', 'chars', '人物', () => this.openChars()),
+      showFsButton() ? ib(isFullscreen() ? 'btn-full-off' : 'btn-full', isFullscreen() ? 'shrink' : 'expand', isFullscreen() ? '退出全屏' : '全屏（收起浏览器外壳）', () => { void this.toggleFull(); }) : '',
       ib('btn-menu', 'menu', '菜单', () => this.toggleMenu(), { on: !$('#menu').classList.contains('hidden') }),
       // 手机：本月命令收进“结束本月”左边一枚独立的角标钮，点按展开命令列表，可在列表中撤销（规格 E2-6）；
       // 不再叠在“结束本月”右上角，免得点按钮右缘打开的是列表（2026-12-04 独立审查）
@@ -108,6 +110,7 @@ export const topbar = {
         tab(row('m-chars', 'chars', '人物', '文武 · 俘虏', () => { this.toggleMenu(false); this.openChars(); })),
         row('btn-save', 'save', '存档 · 读档', this.resolving ? '本月结算中，稍后再来' : '三个栏位，可导出文件', () => { this.toggleMenu(false); if (this.resolving) { this.toast('本月结算中，结算完再存读档', 'hourglass', 'alert'); return; } this.openSaves(false); }),
         row('btn-legend', 'map', '图例', '色块、旗记、线路的意思', () => { this.toggleMenu(false); this.toggleLegend(); }),
+        row('btn-full-m', isFullscreen() ? 'shrink' : 'expand', isFullscreen() ? '退出全屏' : '全屏', fsSupported() ? '收起浏览器地址栏与标签栏' : '此浏览器不支持，改用“添加到主屏幕”', () => { this.toggleMenu(false); void this.toggleFull(); }),
         row('btn-settings', 'admin', '设置', '画质 · 字号 · 战斗 · 演出 · 声音', () => { this.toggleMenu(false); this.openSettings(); }),
         row('btn-help', 'help', '玩法', '一分钟上手', () => { this.toggleMenu(false); this.openAbout(); }),
         row('btn-info-m', 'info', '关于', '版本号 · 错误记录', () => { this.toggleMenu(false); this.openInfo(); }),

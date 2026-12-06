@@ -13,7 +13,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="南明">
-<style>html,body{background:#0f0c09;height:100%;margin:0}#boot{color:#f3e6c8;flex-direction:column;justify-content:center;align-items:center;gap:18px;font-family:Songti SC,STSong,serif;display:flex;position:fixed;inset:0}#boot b{letter-spacing:.2em;font-size:84px;font-weight:900}#boot b span{color:#c8352a}#boot i{background:#d9ad5b2e;border-radius:2px;width:200px;height:4px;position:relative;overflow:hidden}#boot em{background:#d9ad5b;width:40%;animation:1.2s ease-in-out infinite nm-boot;position:absolute;inset:0 auto 0 0}#boot small{color:#7f6c52;font-size:12px}@keyframes nm-boot{0%{left:-40%}to{left:100%}}#boot .boot-fail{text-align:center;flex-direction:column;align-items:center;gap:12px;max-width:min(88vw,460px);display:flex}#boot .boot-why{letter-spacing:.06em;color:#f0d79a;font-size:24px}#boot .boot-fail p{color:#b9a684;margin:0;font-size:14px;line-height:1.6}#boot .boot-fail button{font:inherit;color:#f3e6c8;cursor:pointer;background:#d9ad5b24;border:1.5px solid #d9ad5b;border-radius:8px;min-height:44px;padding:10px 22px;font-size:16px}</style>
+<style>html,body{background:#0f0c09;height:100%;margin:0}#boot{color:#f3e6c8;flex-direction:column;justify-content:center;align-items:center;gap:18px;font-family:Songti SC,STSong,serif;display:flex;position:fixed;inset:0}#boot b{letter-spacing:.2em;font-size:84px;font-weight:900}#boot b span{color:#c8352a}#boot i{background:#d9ad5b2e;border-radius:2px;width:200px;height:4px;position:relative;overflow:hidden}#boot em{background:#d9ad5b;width:40%;animation:1.2s ease-in-out infinite nm-boot;position:absolute;inset:0 auto 0 0}#boot small{color:#9a8768;font-size:12px}#boot .boot-note{text-align:center;opacity:0;max-width:min(86vw,460px);margin:0;animation:.35s .3s forwards nm-note-in}@keyframes nm-note-in{to{opacity:1}}#boot .boot-note b{letter-spacing:.12em;color:#f0d79a;font-size:16px;font-weight:700;display:block}#boot .boot-note p{color:#b9a684;margin:6px 0 0;font-size:14px;line-height:1.7}@keyframes nm-boot{0%{left:-40%}to{left:100%}}@media (prefers-reduced-motion:reduce){#boot em{opacity:.5;width:100%;animation:none;left:0}}@media (height<=420px){#boot{gap:10px}#boot>b{font-size:56px}#boot .boot-note p{font-size:12.5px;line-height:1.55}}@media (height<=420px) and (orientation:landscape){#boot{grid-template-columns:auto minmax(0,400px);grid-template-areas:"logo note""bar note""small note";justify-content:center;align-items:center;gap:6px 28px;display:grid}#boot>b{grid-area:logo}#boot .boot-note{text-align:left;grid-area:note}#boot>i{grid-area:bar}#boot>small{grid-area:small}#boot:has(.boot-fail){flex-direction:column;display:flex}}#boot .boot-fail{text-align:center;flex-direction:column;align-items:center;gap:12px;max-width:min(88vw,460px);display:flex}#boot .boot-why{letter-spacing:.06em;color:#f0d79a;font-size:24px}#boot .boot-fail p{color:#b9a684;margin:0;font-size:14px;line-height:1.6}#boot .boot-fail button{font:inherit;color:#f3e6c8;cursor:pointer;background:#d9ad5b24;border:1.5px solid #d9ad5b;border-radius:8px;min-height:44px;padding:10px 22px;font-size:16px}</style>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icons/icon-180.png">
 <script id="nm-compat">
@@ -40,15 +40,15 @@
     if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
   })();
 </script>
-  <script type="module" crossorigin src="./assets/index-D8XM9a-6.js"></script>
+  <script type="module" crossorigin src="./assets/index-yPqO8duQ.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
   <link rel="modulepreload" crossorigin href="./assets/rng-PfvwDhZR.js">
   <link rel="modulepreload" crossorigin href="./assets/people-BqEJa2Kj.js">
   <link rel="modulepreload" crossorigin href="./assets/factions-Dfc8EItV.js">
-  <link rel="modulepreload" crossorigin href="./assets/audio-C_J7pPgk.js">
+  <link rel="modulepreload" crossorigin href="./assets/audio-EGFWl7rc.js">
   <link rel="modulepreload" crossorigin href="./assets/battle--Be5hw4y.js">
   <link rel="modulepreload" crossorigin href="./assets/military-DIL29C3N.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-CIO8taEF.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-BLR-Yvgh.css">
 </head>
 <body>
 <div id="app">
@@ -68,7 +68,7 @@
   <div id="toast"></div>
   <div id="modal" class="hidden"></div>
   <div id="battle" class="hidden"><div id="battle-stage"></div><div id="battle-ui"></div></div>
-  <div id="title"><div id="boot" role="progressbar" aria-label="载入中"><b>南<span>明</span></b><i><em></em></i><small>载入中</small></div></div>
+  <div id="title"><div id="boot"><b>南<span>明</span></b><div class="boot-note" id="boot-note" data-note="n-jiashen"><b>甲申之变</b><p>崇祯十七年三月，北京城破。消息传到南京时，留都百官必须决定由谁继统，又该如何组织江北防务。</p></div><i role="progressbar" aria-label="载入中"><em></em></i><small>载入中</small></div></div>
 </div>
 <script id="nm-sw">
 (function () {

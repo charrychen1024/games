@@ -51,7 +51,6 @@ export function touchTip(t: string): string {
   return s.replace(/\s{2,}/g, ' ').replace(/[ ·、，；]+$/, '').trim() || t;
 }
 
-export const HINT_KEY = 'nanming:hint';
 
 /** 选势力卡片：难度、一句处境、目标。星级按 tools/difficulty.ts 实测定（规格 B2-3，2026-12-04） */
 /* 星级按代玩实测（规格 B2-3、B-V5）：2026-12-05 五家各 20 局（种子 1–20，收官门槛修正后），弘光 4、清 1、大顺 5、大西 3、郑 4。

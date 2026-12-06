@@ -164,7 +164,11 @@ export const miscDialog = {
       step('why', '钱粮来由', '每笔变化都有出处，红框是你的命令'),
       step('event', '史事 · 时事', '史事合乎史实时触发；时事按本局局势而生（灾异、民心、索饷、来投、丰收……），常要你决断'),
     ), h('div', { class: 'about-sign' }, h('span', { class: 'slogan' }, '山河半壁，天命未定'), h('span', { class: 'by' }, '一尾小石斑 作'))],
-    [{ label: '开始', icon: 'ok', primary: true, onclick: () => {} }]);
+    // 方案 4.2：标题页可重看入幕序章（不改“已看过”）；对局里可重开本局地图教学（只重置教学，不动局势）
+    [{ label: '开始', icon: 'ok', primary: true, onclick: () => {} },
+      this.s
+        ? { label: '重开地图教学', icon: 'goal', id: 'about-reteach', onclick: () => { setTimeout(() => this.restartHint(), 0); } }
+        : { label: '重看入幕', icon: 'event', id: 'about-prologue', onclick: () => { setTimeout(() => { void import('../screens/prologue').then(m => m.showPrologue(this, { replay: true })).then(() => this.openAbout(), () => this.openAbout()); }, 0); } }]);
   },
 
   /** 设置与“关于”按需加载（规格 C6-1、C6-3） */

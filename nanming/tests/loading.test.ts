@@ -8,3 +8,12 @@ describe('C3-3 标题页加载进度', () => {
     expect(loadProgress({ fonts: true, land: true, relief: true })).toEqual({ done: 5, total: 5, next: null });
   });
 });
+
+describe('C3-2 高程图用无损 WebP', () => {
+  it('首屏取的是 relief.webp，且比 PNG 小一成以上', () => {
+    const fs = require('node:fs') as typeof import('node:fs');
+    const png = fs.statSync('src/assets/relief.png').size, webp = fs.statSync('src/assets/relief.webp').size;
+    expect(webp).toBeLessThan(png * 0.9);
+    expect(fs.readFileSync('src/render/map.ts', 'utf8')).toContain("assets/relief.webp?url");
+  });
+});
