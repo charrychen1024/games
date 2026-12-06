@@ -468,14 +468,14 @@ describe('M2／M3 滚轮单位与带触控板的 iPad（2026-12-05 审查）', (
 import { PICK } from '../src/ui/common';
 import { starsOf, metrics } from '../tools/difficulty';
 
-describe('B2-3 星级按实测定标（2026-12-05 五家各 20 局代玩）', () => {
-  // 实测指标（test-results/difficulty.json，种子 1–20，平衡修复后）
+describe('B2-3 星级按实测定标（2026-12-07 本方大事须请示后重测，五家各 20 局）', () => {
+  // 实测指标（test-results/difficulty.json，种子 1–20；弘光另以 60 局复核：都城 86.7%、中位 1662）
   const measured: Record<string, { survive2y: number; capital2y: number; medianFallYear: number; hold30: number; unifyRate: number; stars: number }> = {
-    hongguang: { survive2y: 100, capital2y: 60, medianFallYear: 1659.5, hold30: 0, unifyRate: 0, stars: 4 },
-    qing: { survive2y: 100, capital2y: 100, medianFallYear: 1662, hold30: 85, unifyRate: 25, stars: 1 },
-    shun: { survive2y: 95, capital2y: 40, medianFallYear: 1656.5, hold30: 0, unifyRate: 0, stars: 5 },
-    xi: { survive2y: 100, capital2y: 95, medianFallYear: 1661, hold30: 0, unifyRate: 0, stars: 3 },
-    zheng: { survive2y: 100, capital2y: 100, medianFallYear: 1657, hold30: 0, unifyRate: 0, stars: 4 },
+    hongguang: { survive2y: 100, capital2y: 90, medianFallYear: 1662, hold30: 0, unifyRate: 0, stars: 3 },
+    qing: { survive2y: 100, capital2y: 100, medianFallYear: 1662, hold30: 85, unifyRate: 10, stars: 1 },
+    shun: { survive2y: 100, capital2y: 55, medianFallYear: 1662, hold30: 0, unifyRate: 0, stars: 5 },
+    xi: { survive2y: 100, capital2y: 100, medianFallYear: 1658.5, hold30: 0, unifyRate: 0, stars: 3 },
+    zheng: { survive2y: 100, capital2y: 95, medianFallYear: 1657, hold30: 0, unifyRate: 0, stars: 4 },
   };
   it.each(Object.keys(measured))('%s：择一方页上的星级等于实测档位', f => {
     const m = measured[f];

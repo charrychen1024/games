@@ -1,7 +1,7 @@
 /* 围城威慑与分兵（2026-11-27）：城外兵力越压倒，守军越动摇；各军可分攻、围；界面看得见兵力之比。 */
 import { describe, it, expect } from 'vitest';
 import { createGame } from '../src/data/scenario1644';
-import { siegeAwe, updateSieges, buildSiegeBattle } from '../src/core/military';
+import { siegeAwe, updateSieges, buildSiegeBattle, blockadeEffects, resolveCityAsk } from '../src/core/military';
 import { persuadeChance } from '../src/core/orders';
 import type { GameState } from '../src/core/types';
 import { setStance } from '../src/core/state';
@@ -72,5 +72,75 @@ describe('分兵：攻者攻、围者围', () => {
     updateSieges(lone); updateSieges(backed);
     lone.cities.yangzhou.garrison = backed.cities.yangzhou.garrison = 10000;
     expect(buildSiegeBattle(backed, 'yangzhou')!.def.lanes[0].morale).toBeLessThan(buildSiegeBattle(lone, 'yangzhou')!.def.lanes[0].morale);
+  });
+});
+
+describe('本方之城：守将请降／请走须先请示城主（B1-1c，2026-12-06 主创实测太原静悄悄降清）', () => {
+  /** 玩家为弘光，清军重兵围扬州（弘光之城），把早降概率拉满 */
+  const mine = (seed: number) => {
+    const s = createGame('hongguang', seed);
+    setStance(s, 'qing', 'hongguang', 'war');
+    const c = s.cities.yangzhou;
+    c.garrison = 3000; c.wall = 40;
+    const base = Object.values(s.armies).find(a => a.faction === 'qing')!;
+    for (let i = 0; i < 3; i++) {
+      const id = 'a_t' + i;
+      s.armies[id] = { ...JSON.parse(JSON.stringify(base)), id, name: '测试' + i + '营', troops: 60000, location: 'yangzhou', path: [], progress: 0, order: { kind: 'siege', target: 'yangzhou', assault: false } };
+    }
+    for (const a of Object.values(s.armies)) if (a.location === 'yangzhou' && !a.id.startsWith('a_t')) a.location = 'xuzhou';
+    return s;
+  };
+  /** 找一个本月会触发早降的种子 */
+  const hotSeed = () => { for (let seed = 1; seed < 60; seed++) { const s = mine(seed); const asks: any[] = []; updateSieges(s, asks); if (asks.length) return seed; } return 0; };
+
+  it('玩家的城不再自动易主，改为请命', () => {
+    const seed = hotSeed();
+    expect(seed).toBeGreaterThan(0);
+    const s = mine(seed), asks: any[] = [];
+    updateSieges(s, asks);
+    expect(s.cities.yangzhou.controller).toBe('hongguang');
+    expect(asks.length).toBe(1);
+    expect(asks[0].node).toBe('yangzhou');
+    expect(['yield', 'flee']).toContain(asks[0].kind);
+  });
+
+  it('不准：城仍在本方，军心动摇有代价；准：城才易主', () => {
+    const seed = hotSeed();
+    const a = mine(seed), asksA: any[] = []; updateSieges(a, asksA);
+    const g0 = a.cities.yangzhou.garrison, m0 = a.cities.yangzhou.minxin;
+    resolveCityAsk(a, asksA[0], 0);
+    expect(a.cities.yangzhou.controller).toBe('hongguang');
+    expect(a.cities.yangzhou.garrison).toBeLessThan(g0);
+    expect(a.cities.yangzhou.minxin).toBeLessThan(m0);
+    const b = mine(seed), asksB: any[] = []; updateSieges(b, asksB);
+    resolveCityAsk(b, asksB[0], 1);
+    expect(b.cities.yangzhou.controller).toBe('qing');
+  });
+
+  it('电脑一方的城照旧自决，不受请示之限', () => {
+    const seed = hotSeed();
+    const s = mine(seed);
+    s.player = 'shun';                       // 扬州属弘光，此时不是玩家之城
+    const asks: any[] = [];
+    let fell = false;
+    for (let m = 0; m < 6 && !fell; m++) { updateSieges(s, asks); fell = s.cities.yangzhou.controller !== 'hongguang'; }
+    expect(asks.length).toBe(0);
+    expect(fell).toBe(true);
+  });
+
+  it('断粮献城同样先请示', () => {
+    const s = createGame('hongguang', 7);
+    setStance(s, 'qing', 'hongguang', 'war');
+    s.cities.yangzhou.grain = 0;
+    s.sieges.yangzhou = { attacker: 'qing', armies: [], months: 2 } as any;
+    let asked = 0;
+    for (let seed = 0; seed < 40 && !asked; seed++) {
+      const t = { ...s, seed } as GameState;
+      const asks: any[] = [];
+      blockadeEffects(t, 'yangzhou', asks);
+      asked = asks.length;
+      if (asked) expect(t.cities.yangzhou.controller).toBe('hongguang');
+    }
+    expect(asked).toBe(1);
   });
 });

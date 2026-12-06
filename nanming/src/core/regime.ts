@@ -72,7 +72,9 @@ export function successionOptions(s: GameState, f: string): SuccessionOpt[] {
       disabled: have < RANSOM_SILVER ? `府库不足：尚缺 ${Math.ceil((RANSOM_SILVER - have) / 10000)} 万两` : undefined });
   }
   const court = f === courtOf(s);
-  const ministers = Object.values(s.chars).filter(c => c.faction === f && c.status === 'active' && !c.royal).sort((a, b) => b.ab.wang - a.ab.wang).slice(0, court ? 1 : 2);
+  let ministers = Object.values(s.chars).filter(c => c.faction === f && c.status === 'active' && !c.royal).sort((a, b) => b.ab.wang - a.ab.wang).slice(0, court ? 1 : 2);
+  // 非朝廷而本部只剩宗室在世：也可推宗室主事，不能因「无人可推」把整个势力抹掉（2026-12-06 复核）
+  if (!ministers.length && !royals.length) ministers = Object.values(s.chars).filter(c => c.faction === f && c.status === 'active').sort((a, b) => b.ab.wang - a.ab.wang).slice(0, 1);
   for (const m of ministers) out.push(court
     ? { kind: 'minister', char: m.id, label: `由${m.name}主事`, desc: `不立新君。号令出自权臣，下属服从 −12，${m.name}威望日重。` }
     : { kind: 'minister', char: m.id, label: `推${m.name}主事`, desc: `统军 ${m.ab.tong}、政务 ${m.ab.zheng}、威望 ${m.ab.wang}。新主初立，下属服从 −6。` });
@@ -206,8 +208,14 @@ export function transferCourt(s: GameState): string | null {
   if (royal) {
     const where = citiesOf(s, heir.id).some(c => c.id === royal.location) ? royal.location : heir.capital;
     royal.location = where;
-    s.flags['old_ruler_' + heir.id] = heir.leader;
-    applySuccession(s, heir.id, { kind: 'enthrone', char: royal.id, label: '', desc: '' });
+    // 继承正统落到玩家头上时，拥立谁、立不立由玩家定（2026-12-06 复核：原来电脑径直替玩家改元易主）
+    if (heir.id === s.player) {
+      s.flags['court_ask_' + heir.id] = royal.id;
+      report(s, { cat: '人事', urgent: true, text: `${heir.name}继承明室号令。宗室${royal.name}现在${nodeName(where)}，可拥立即位，亦可暂不立新君。` });
+    } else {
+      s.flags['old_ruler_' + heir.id] = heir.leader;
+      applySuccession(s, heir.id, { kind: 'enthrone', char: royal.id, label: '', desc: '' });
+    }
   } else {
     report(s, { cat: '人事', urgent: heir.id === s.player, text: `${heir.name}继承明室号令，然宗室无人可立。` });
   }

@@ -6,12 +6,12 @@ import type { BattleState } from './battle';
 import { autoResolve } from './resolve';
 import { applyOrder, validateOrder, describeOrder, resolveMissions, orderBudget, orderCost, answerCounter } from './orders';
 import { proposalsFor, applyOffer, aiDiplomacyTalks, aiBreakAlliances, aiCommerceAndGifts } from './diplomacy';
-import { moveArmies, buildFieldBattle, buildSiegeBattle, applyBattle, updateSieges, blockadeEffects, tidyPeople, unrest } from './military';
+import { moveArmies, buildFieldBattle, buildSiegeBattle, applyBattle, updateSieges, blockadeEffects, tidyPeople, unrest, cityAskOptions, resolveCityAsk, type CityAsk } from './military';
 import { runEconomy, arriveConvoys } from './economy';
 import { aiOrders, aiFixSupply, aiPayArmies, aiDefections, aiRaiseArmies, aiAttrition, ruleAttrition, aiDiplomacy, aiSorties, aiMusters, aiOpportunism, aiConduct, aiEvacuate, aiDiscord, aiIntrigue, aiRegarrison } from './ai';
 import { dueEvents, fireEvent, choiceFor, applyChoice, type EventDef, type PendingChoice } from './events';
 import { EVENTS } from '../data/events';
-import { pruneLedger, treasuryOf, topOf, report, citiesOf, armiesOf, nodeName, factionName, commandsArmy } from './state';
+import { pruneLedger, treasuryOf, topOf, report, citiesOf, armiesOf, nodeName, factionName, commandsArmy, adjustLoyalty } from './state';
 import { TOTAL_TURNS, dateLabel } from './calendar';
 import { VICTORY_AREAS, NODE } from '../data/geography';
 import { runTalent } from './talent';
@@ -85,8 +85,10 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
   // 在途钱粮到期送达
   arriveConvoys(s);
 
+  // 本方之城的大事一律先请示城主（规格 B1-1c；2026-12-06 主创实测：太原未经同意即降清）
+  const asks: CityAsk[] = [];
   // 二、交涉：使者回报（对方开条件由玩家定夺）→ 各家来使（求和、议盟、招抚）→ 各家之间的外交动向
-  for (const c of resolveMissions(s)) {
+  for (const c of resolveMissions(s, asks)) {
     const cap = s.cities[treasuryOf(s, c.faction)];
     const disabled = !treasuryOf(s, c.target) ? '对方已无治所，无从受银'
       : !cap || cap.silver < c.silver ? `府库不足（现有 ${Math.round(cap?.silver ?? 0)} 两）` : undefined;
@@ -113,6 +115,8 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
   aiConduct(s);
   aiEvacuate(s);
 
+  yield* askCity(s, asks);
+
   // 三、行军
   const contacts = moveArmies(s);
 
@@ -130,7 +134,8 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
   }
 
   // 五、围城与攻城
-  const assaults = updateSieges(s);
+  const assaults = updateSieges(s, asks);
+  yield* askCity(s, asks);
   const blockaded: string[] = [];
   for (const node of assaults) {
     const b = buildSiegeBattle(s, node);
@@ -150,7 +155,8 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
     if (result.outcome === 'blockade') { for (const id of b.att.armies) { const a = s.armies[id]; if (a && a.order.kind === 'siege') a.order = { ...a.order, assault: false }; } blockaded.push(node); continue; }
     applyBattle(s, result, manual);
   }
-  for (const node of Object.keys(s.sieges)) if (!assaults.includes(node) || blockaded.includes(node)) blockadeEffects(s, node);
+  for (const node of Object.keys(s.sieges)) if (!assaults.includes(node) || blockaded.includes(node)) blockadeEffects(s, node, asks);
+  yield* askCity(s, asks);
 
   // 六、内政与钱粮
   runEconomy(s);
@@ -242,8 +248,19 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
       for (const v of Object.values(s.factions)) if (v.overlord === f.id) { delete v.overlord; delete v.loyalty; }
     }
   }
-  // 明室正统转移
+  // 明室正统转移：轮到玩家继承正统时，拥立与否请示（2026-12-06 复核）
   if (s.flags.ming_court && !courtOf(s)) transferCourt(s);
+  {
+    const key = 'court_ask_' + s.player, rid = String(s.flags[key] ?? '');
+    if (rid && s.chars[rid]) {
+      const r = s.chars[rid];
+      const ans = yield { type: 'choice', choice: { eventId: 'court_ask', tone: 'court', title: '继承明室号令', text: `旧朝覆亡，奉明诸镇以你为首。宗室${r.name}可拥立即位、改元${r.royal?.era ?? ''}；亦可暂不立新君，仍以旧主号令行事。`,
+        options: [{ label: `拥立${r.name}即位`, desc: '名分既定，各镇须重新归心（服从 −5）；旧君从此再难迎回。' }, { label: '暂不立新君', desc: '仍奉旧主号令，名分未定，各镇观望（服从 −3）。' }] } };
+      delete s.flags[key];
+      if ((ans?.type === 'choice' ? ans.index : 1) === 0) { s.flags['old_ruler_' + s.player] = s.factions[s.player].leader; applySuccession(s, s.player, { kind: 'enthrone', char: rid, label: '', desc: '' }); }
+      else { for (const v of Object.values(s.factions)) if (v.overlord === s.player) adjustLoyalty(s, v.id, -3, '名分未定，各镇观望'); report(s, { cat: '人事', urgent: true, text: `你暂不立新君，仍奉旧主号令；各镇观望（服从 −3）。` }); }
+    }
+  }
   checkEnd(s);
   pruneLedger(s);
   if (!s.ended) s.turn++;
@@ -306,4 +323,12 @@ export function runMonthAuto(s: GameState, orders: Order[], picker?: (i: Interru
     r = gen.next(ans);
   }
   return r.value.state;
+}
+
+/** 守将请命：逐座请示城主（玩家自己的城）。答复 0 死守、1 准其所请 */
+function* askCity(s: GameState, asks: CityAsk[]): Generator<Interrupt, void, Answer | undefined> {
+  for (const a of asks.splice(0)) {
+    const ans = yield { type: 'choice', choice: { eventId: 'cityask', tone: 'court', title: `${nodeName(a.node)}守将请命`, text: a.why, options: cityAskOptions(a) } };
+    resolveCityAsk(s, a, ans?.type === 'choice' ? ans.index : 0);
+  }
 }

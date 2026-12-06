@@ -554,6 +554,9 @@ export function unrest(s: GameState) {
     if (f === 'local' || f === 'helan' || c.minxin >= 10) { delete s.flags[k]; continue; }
     const n = (Number(s.flags[k]) || 0) + 1;
     s.flags[k] = n;
+    // 民变不是部属的决断，无从「准驳」，但玩家的城要事先示警，留出赈济、减赋的余地（2026-12-06 主创要求：本方大事不许静悄悄）
+    if (topOf(s, f) === s.player && (n === 1 || n === 2)) report(s, { cat: '急报', urgent: true, node: c.id,
+      text: `${nodeName(c.id)}民心已跌破一成（${Math.round(c.minxin)}），饥民啸聚在即。${n === 1 ? '连着三月如此便可能有人据城自守' : '再拖一月便可能有人据城自守'}；可赈济、减免赋税、驻军弹压，或调粮平粜。` });
     if (n < 3 || s.sieges[c.id] || s.factions[f]?.capital === c.id || Object.values(s.armies).some(a => a.location === c.id && a.faction === f)) continue;
     if (!rngFor(s.seed, 'unrest', s.turn, c.id).chance(0.15)) continue;
     report(s, { cat: '急报', urgent: topOf(s, f) === s.player, node: c.id, text: `${nodeName(c.id)}民心尽失，饥民啸聚，地方豪强据城自守，不复听${factionName(s, f)}号令。` });
@@ -822,8 +825,41 @@ function aweOf(s: GameState, node: string, ratio: number, besiegers: number) {
     early: r >= 3 ? Math.min(0.3, 0.03 * (r - 2) * (sur / 50)) * (capital ? 0.5 : 1) : 0,
   };
 }
-/** 每月的威慑：民心浮动、守军夜缒逃散；兵力悬殊时守将可能未战先降（降意高）或弃城夜遁。返回城是否已易手 */
-function applyAwe(s: GameState, node: string): boolean {
+/** 守将请命：玩家自己的城，降或走都得先问过城主（规格 B1-1c；2026-12-06 主创实测太原未经同意即降清）。
+ *  电脑一方的城照旧按威慑自决；玩家这边只把危局摆出来，准与不准由玩家定。 */
+export interface CityAsk { node: string; kind: 'yield' | 'flee'; who: string; why: string; attacker: string }
+
+/** 请命的选项：第一项一律是「不准，死守」——代玩取第一项，与玩家亲自守城的常理一致 */
+export function cityAskOptions(a: CityAsk): { label: string; desc: string }[] {
+  return [
+    { label: '不准，死守', desc: '守将奉命固守；军心动摇，民心 −2、守军再逃散一成。围城照旧，可另派援军或下月自行撤离' },
+    a.kind === 'yield'
+      ? { label: '准其开城', desc: '免遭兵燹，城与守军、主官一并归敌；此城本月即易主，不可撤回' }
+      : { label: '准其弃城突围', desc: '守军带走八成兵马、半数府库退往最近的本方城；城归敌手而不遭屠戮，不可撤回' },
+  ];
+}
+
+/** 依所答处置。index 0 死守；1 准其所请（开城或弃城） */
+export function resolveCityAsk(s: GameState, a: CityAsk, index: number): void {
+  const c = s.cities[a.node];
+  if (!c || c.controller !== s.player) return;
+  const src = { kind: 'order' as const, ref: `请命:${a.node}`, turn: s.turn, faction: s.player };
+  if (index === 1) {
+    report(s, { cat: '急报', urgent: true, node: a.node, act: 'siege', from: a.attacker, to: s.player,
+      text: a.kind === 'yield' ? `${nodeName(a.node)}：你准${a.who}开城，城与守军归${factionName(s, a.attacker)}。` : `${nodeName(a.node)}：你准${a.who}弃城突围，率残部退走。` });
+    capture(s, a.node, a.attacker, a.kind === 'yield' ? '献城' : '弃城', a.kind === 'yield' ? c.governor ?? undefined : undefined);
+    return;
+  }
+  bump(s, a.node, 'minxin', -2, '守将请命被驳，城中人心浮动', src);
+  const lost = Math.round(c.garrison * 0.1);
+  if (lost > 0) bump(s, a.node, 'garrison', -lost, '军心动摇，守军夜缒出城逃散', src);
+  report(s, { cat: '急报', urgent: true, node: a.node, act: 'siege', from: a.attacker, to: s.player,
+    text: `${nodeName(a.node)}：你不准${a.who}所请，令其死守。军心动摇，民心 −2、守军逃散 ${troopsText(lost)} 人；围城照旧。` });
+}
+
+/** 每月的威慑：民心浮动、守军夜缒逃散；兵力悬殊时守将可能未战先降（降意高）或弃城夜遁。
+ *  玩家自己的城不在此自决：填入 asks 交界面请示（见 resolveCityAsk）。返回城是否已易手 */
+function applyAwe(s: GameState, node: string, asks?: CityAsk[]): boolean {
   const c = s.cities[node], sg = s.sieges[node];
   const aw = siegeAwe(s, node);
   if (!sg || aw.ratio < 1.5) return false;
@@ -842,6 +878,11 @@ function applyAwe(s: GameState, node: string): boolean {
     const gov = c.governor ? s.chars[c.governor] : undefined;
     const yields = !gov || gov.att.surrender >= 50;
     const who = gov?.name ?? '守将';
+    if (c.controller === s.player && evacuatedEmpty(s, node)) return false;   // 本月已奉令撤空：城已是空城，无须再问
+    if (c.controller === s.player && asks) {
+      asks.push({ node, kind: yields ? 'yield' : 'flee', who, why: `${factionName(s, sg.attacker)}重兵压境（${ratioText}），${who}${yields ? '自知不敌，请开城出降' : '不愿降，请弃城突围'}。守军 ${troopsText(c.garrison)}，城防 ${Math.round(c.wall)}。`, attacker: sg.attacker });
+      return false;
+    }
     report(s, { cat: '军报', act: 'siege', from: sg.attacker, to: c.controller, node, urgent: c.controller === s.player || sg.attacker === s.player, faction: inv ? undefined : sg.attacker,
       text: yields ? `${factionName(s, sg.attacker)}重兵压境（${ratioText}），${who}自知不敌，未战开城出降。` : `${factionName(s, sg.attacker)}重兵压境（${ratioText}），${who}不愿降，乘夜弃城而走。` });
     capture(s, node, sg.attacker, yields ? '献城' : '弃城', yields ? gov?.id : sg.armies.map(id => s.armies[id]).find(Boolean)?.commander);
@@ -851,7 +892,7 @@ function applyAwe(s: GameState, node: string): boolean {
 }
 
 /** 围城阶段的准备：建立/维持/解除围城，空城直接占领。返回需要打攻城战的城。 */
-export function updateSieges(s: GameState): string[] {
+export function updateSieges(s: GameState, asks?: CityAsk[]): string[] {
   const assaults: string[] = [];
   // 所围之城已归友方或第三方停战：解围待命；若是途中受阻之城，接着开往原定目标
   for (const a of Object.values(s.armies)) if (a.order.kind === 'siege') { const c = s.cities[a.order.target]; if (!c || !hostile(s, a.faction, c.controller)) siegeDone(s, a); }
@@ -902,14 +943,14 @@ export function updateSieges(s: GameState): string[] {
     }
     s.sieges[node].months++;
     const ctrl0 = city.controller;
-    if (applyAwe(s, node) || s.cities[node].controller !== ctrl0) continue;
+    if (applyAwe(s, node, asks) || s.cities[node].controller !== ctrl0) continue;
     if (here.some(a => a.order.kind === 'siege' && a.order.assault)) assaults.push(node);
   }
   return assaults;
 }
 
 /** 围而不攻：粮尽则守军逃散，守将可能献城 */
-export function blockadeEffects(s: GameState, node: string) {
+export function blockadeEffects(s: GameState, node: string, asks?: CityAsk[]) {
   const city = s.cities[node];
   const sg = s.sieges[node];
   if (!city || !sg) return;
@@ -917,6 +958,12 @@ export function blockadeEffects(s: GameState, node: string) {
     const rng = rngFor(s.seed, 'blockade', s.turn, node);
     const gov = city.governor ? s.chars[city.governor] : undefined;
     const p = 0.15 + (gov ? gov.att.surrender / 200 : 0.25) + (100 - city.minxin) / 400;
-    if (rng.chance(p)) capture(s, node, sg.attacker, '献城', gov?.id);
+    if (!rng.chance(p)) return;
+    if (city.controller === s.player && evacuatedEmpty(s, node)) return;
+    if (city.controller === s.player && asks) {
+      asks.push({ node, kind: 'yield', who: gov?.name ?? '守将', why: `${nodeName(node)}城中粮尽，${gov?.name ?? '守将'}请开城出降，免全城饿殍。守军 ${troopsText(city.garrison)}，民心 ${Math.round(city.minxin)}。`, attacker: sg.attacker });
+      return;
+    }
+    capture(s, node, sg.attacker, '献城', gov?.id);
   }
 }

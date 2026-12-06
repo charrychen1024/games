@@ -3,8 +3,8 @@
  * 带哈希的资源（assets/）：先查缓存，安装时整批预取，断网也能玩。
  * 入口页：先走网络，取不到再用缓存——在线时总能拿到新版入口，新版资源随之按需取。
  * 新版 sw.js 装好后停在“等待”，不抢正在玩的页面；页面发来 SKIP_WAITING（玩家点“刷新”）才接管。 */
-const VERSION = "36d32f7fe1";
-const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-DbYAvjrj.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-B4oB-yg3.css","assets/index-kV8Rdju-.js","assets/lazyDialogs-Iy7Ucho4.js","assets/ma-shan-zheng-033h0CJg.woff2","assets/military-C-N-dKad.js","assets/newsArt-DvJF-bvi.js","assets/noto-serif-sc-500-CJDti5O2.woff2","assets/people-BqEJa2Kj.js","assets/persist-BEcFD06s.js","assets/portrait-D05Su0ZQ.js","assets/prologue-DqDOgI1c.js","assets/relief-BSAbC6sP.webp","assets/resolve-BAEus644.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-Bz5V2R7o.js","assets/settings-5sxoxCJ6.js","assets/turn-BwMqJSr8.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
+const VERSION = "4ce782ea5a";
+const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-CkK2iTTC.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-Dce8nOR5.js","assets/index-DvBpOMLx.css","assets/lazyDialogs-C3m9qA9U.js","assets/ma-shan-zheng-v_s2qqVj.woff2","assets/military-CH3A0NGm.js","assets/newsArt-D6wi2qD5.js","assets/noto-serif-sc-500-DSN5SEhx.woff2","assets/people-BqEJa2Kj.js","assets/persist-Ds85zhaU.js","assets/portrait-D05Su0ZQ.js","assets/prologue-CrpIOo1w.js","assets/relief-BSAbC6sP.webp","assets/resolve-BAEus644.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-CUQfOcgy.js","assets/settings-DW4DfH9s.js","assets/turn-lM4bosVI.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
 const CACHE = 'nanming-' + VERSION;
 
 self.addEventListener('install', e => {

@@ -442,6 +442,17 @@ export function aiDefections(s: GameState) {
     const p = Math.max(0, (leader.att.surrender - 60) / 100 + (50 - (f.loyalty ?? 50)) / 200);
     const roll = rngFor(s.seed, 'defect', s.turn, f.id).next();
     if (roll < p) {
+      // 玩家的下属：先示警一月，给犒赏、赠礼、调兵护之的余地，不许电脑径直把玩家的藩镇改奉（2026-12-06 复核）
+      if (f.overlord === s.player) {
+        const k = 'defect_warn_' + f.id;
+        if (s.flags[k] !== s.turn - 1) {
+          s.flags[k] = s.turn;
+          report(s, { cat: '急报', urgent: true, node: f.capital, from: 'qing', to: s.player,
+            text: `${leader.name}降意甚高（降意 ${leader.att.surrender}，服从 ${f.loyalty ?? 50}），清军又近在肘腋。宜犒赏、赠礼或调兵护之；再拖下去，下月恐率${f.name}改奉清朝。`,
+            src: { kind: 'diplomacy', ref: 'defectwarn:' + f.id } });
+          continue;
+        }
+      }
       defectFaction(s, f.id, 'qing');
       adjustAtt(s, leader.id, 'loyalty', 70 - leader.att.loyalty, '归附清朝');
       report(s, { cat: '易主', act: 'join', from: f.id, to: 'qing', urgent: true, node: f.capital,

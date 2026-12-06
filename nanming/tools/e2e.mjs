@@ -985,6 +985,45 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
     await pd.catch(() => {});
     await wait(400);
   }
+  // 本方之城的大事须先请示（2026-12-06 主创实测：太原未经同意即降清）
+  {
+    const saved = await page.evaluate(() => JSON.stringify(NM.s));
+    await page.evaluate(() => {
+      const s = NM_presets.createGame('hongguang', 3);
+      s.relations[['qing', 'hongguang'].sort().join('|')] = { stance: 'war' };
+      s.cities.yangzhou.garrison = 1200; s.cities.yangzhou.wall = 20;
+      const base = Object.values(s.armies).find(a => a.faction === 'qing');
+      for (let i = 0; i < 3; i++) {
+        const id = 'a_t' + i;
+        s.armies[id] = { ...JSON.parse(JSON.stringify(base)), id, name: '测试' + i + '营', troops: 60000, location: 'yangzhou', path: [], progress: 0, order: { kind: 'siege', target: 'yangzhou', assault: false } };
+        s.flags['commanded_' + id] = s.turn;
+      }
+      for (const a of Object.values(s.armies)) if (a.location === 'yangzhou' && !a.id.startsWith('a_t')) a.location = 'xuzhou';
+      NM.start(s, false);
+    });
+    await wait(600);
+    await page.evaluate(() => NM.closePanel());
+    await page.click('.endturn').catch(() => {});
+    await wait(600);
+    for (let i = 0; i < 12; i++) {
+      const t = await text('#modal');
+      if (/守将请命/.test(t)) break;
+      await page.evaluate(() => { const o = document.querySelector('#modal .opt:not(.off)'); if (o) { o.click(); return; } const bs = [...document.querySelectorAll('#modal .df .btn')]; bs[bs.length - 1]?.click(); });
+      await wait(600);
+    }
+    const ask = await text('#modal');
+    check('本方之城守将请命：停下来问城主，不静悄悄易主', /守将请命/.test(ask) && /死守/.test(ask), ask.slice(0, 120));
+    const opts = await page.$$eval('#modal .choice-b, #modal .dbtn, #modal .df .btn', els => els.map(e => e.innerText.trim())).catch(() => []);
+    await page.evaluate(() => { const b = [...document.querySelectorAll('#modal button')].find(x => /死守/.test(x.innerText)); b?.click(); });
+    await wait(1200);
+    for (let i = 0; i < 10 && await visible('#modal'); i++) { await page.evaluate(() => { const o = document.querySelector('#modal .opt:not(.off)'); if (o) { o.click(); return; } const bs = [...document.querySelectorAll('#modal .df .btn')]; bs[bs.length - 1]?.click(); }); await wait(600); }
+    const still = await page.evaluate(() => NM.s.cities.yangzhou.controller);
+    check('答「不准，死守」：城仍在本方', still === 'hongguang', still);
+    await page.evaluate(s => { NM.orders = []; NM.start(JSON.parse(s), false); }, saved);
+    await wait(500);
+    void opts;
+  }
+
   // 战中弃城：退往哪座城由玩家自己挑（2026-12-06 主创要求；原先系统一手包办退往最近之城）
   {
     const done = page.evaluate(() => NM_testBattle('siege', 'def'));

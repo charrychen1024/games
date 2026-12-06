@@ -3,7 +3,7 @@ import { TOTAL_TURNS } from './calendar';
 import { supplyRoute, passOn, grantPassage } from './route';
 import type { ArmyOrder, City, GameState, Order, EnvoyAim } from './types';
 import { bump, report, nodeName, factionName, charName, troopsText, friendly, topOf, hostile, adjustLoyalty, adjustAtt, setStance, stance, treasuryOf } from './state';
-import { setArmyOrder, marchRoute, capture, defendingTroops, pressureBonus, siegeRatioText } from './military';
+import { setArmyOrder, marchRoute, capture, defendingTroops, pressureBonus, siegeRatioText, type CityAsk } from './military';
 import { evacPlan, applyEvacuate } from './evacuate';
 import { recruitSilverOf, gunBonusOf, eduSteadfast } from './develop';
 import { dispatchConvoy, PLUNDER_INFAMY, RECRUIT_SILVER, DISBAND_SILVER, GRAIN_PER_SOLDIER, SILVER_PER_SOLDIER, POLICY_NAME, supplyBlock, supplyChoiceError, marketCap, tradeQuote, loanAmount, LOAN_COOLDOWN } from './economy';
@@ -624,7 +624,7 @@ function commandVassal(s: GameState, f: string, o: Extract<Order, { kind: 'comma
 /* ---------- 跨月交涉 ---------- */
 /** 对方开出的条件：差一点议成时，对方要一笔银子 */
 export interface Counter { faction: string; target: string; aim: EnvoyAim; silver: number; char: string; text: string }
-export function resolveMissions(s: GameState): Counter[] {
+export function resolveMissions(s: GameState, asks?: CityAsk[]): Counter[] {
   const due = s.missions.filter(m => m.arriveTurn <= s.turn);
   s.missions = s.missions.filter(m => m.arriveTurn > s.turn);
   const counters: Counter[] = [];
@@ -638,7 +638,7 @@ export function resolveMissions(s: GameState): Counter[] {
       continue;
     }
     if (o.kind === 'envoy') { const c = resolveEnvoy(s, m.faction, o); if (c) counters.push(c); }
-    else if (o.kind === 'persuade') resolvePersuade(s, m.faction, o);
+    else if (o.kind === 'persuade') resolvePersuade(s, m.faction, o, asks);
   }
   return counters;
 }
@@ -821,7 +821,7 @@ export function persuadeChance(s: GameState, f: string, charId: string, node: st
   return { p, factors };
 }
 
-function resolvePersuade(s: GameState, f: string, o: Extract<Order, { kind: 'persuade' }>) {
+function resolvePersuade(s: GameState, f: string, o: Extract<Order, { kind: 'persuade' }>, asks?: CityAsk[]) {
   const city = s.cities[o.node];
   if (!city || friendly(s, f, city.controller)) return;
   const { p, factors } = persuadeChance(s, f, o.char, o.node);
@@ -831,6 +831,14 @@ function resolvePersuade(s: GameState, f: string, o: Extract<Order, { kind: 'per
   const src = { kind: 'diplomacy' as const, ref: o.id, turn: s.turn };
   const old = city.controller;
   if (ok) {
+    // 玩家自己的城：守将应允也不算数，献城须城主点头（规格 B1-1c；2026-12-06 主创要求本方大事不许静悄悄）
+    if (city.controller === s.player && asks) {
+      const gov = city.governor ? s.chars[city.governor] : undefined;
+      report(s, { cat: '急报', urgent: true, node: o.node, from: f, to: s.player, text: `${env.name}入${nodeName(o.node)}劝降，${gov?.name ?? '守将'}心动，请城主定夺。（成算 ${Math.round(p * 100)}%：${factors.join('，')}）`, src });
+      asks.push({ node: o.node, kind: 'yield', who: gov?.name ?? '守将', attacker: f,
+        why: `${factionName(s, f)}遣${env.name}入${nodeName(o.node)}劝降，${gov?.name ?? '守将'}已应允，只等你一句话。准其开城则城与守军、主官一并归敌，免遭兵燹；拒之则守将奉命固守。` });
+      return;
+    }
     report(s, { cat: '交涉', node: o.node, ok: true, origin: s.factions[f]?.capital, text: `${env.name}入${nodeName(o.node)}劝降，守将应允。（成功率 ${Math.round(p * 100)}%：${factors.join('，')}）`, src });
     capture(s, o.node, f, '献城');
     bump(s, o.node, 'minxin', -5, '新附之城，人心未定', src);
