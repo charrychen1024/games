@@ -553,6 +553,9 @@ async function phoneFlow(w, hgt) {
   await T.tap('#intro'); await T.wait(1100);
   check(`${V} 进入地图`, (await T.text('#date-label')).includes('崇祯十七年五月'));
   check(`${V} E2-1 顶栏高 ≤ 44px，只露银、粮、兵`, await page.evaluate(() => { const t = document.querySelector('#topbar').getBoundingClientRect(); const pills = [...document.querySelectorAll('#topbar .res .pill')].filter(p => getComputedStyle(p).display !== 'none'); return t.height <= 44.5 && pills.length === 3; }));
+  // 缩放钮做轻做淡（2026-12-06 玩家反馈）：只留 +／−，半透明，别挡地图；点按区仍 44×44
+  check(`${V} 地图缩放钮淡而简（只留 +／−，点按区仍 44×44）`, await page.evaluate(() => { const e = document.querySelector('#zoom-in'); if (!e) return false;
+    const cs = getComputedStyle(e), r = e.getBoundingClientRect(); return +cs.opacity <= 0.7 && cs.boxShadow === 'none' && getComputedStyle(e.querySelector('.ic')).display === 'none' && r.width >= 43.5 && r.height >= 43.5; }));
   check(`${V} 顶栏通栏固定在顶部、不透明，地图从栏下沿开始（不从栏下穿过）`, await page.evaluate(() => { const t = document.querySelector('#topbar').getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect(); const cs = getComputedStyle(document.querySelector('#topbar'));
     return t.left === 0 && t.top === 0 && t.width === innerWidth && Math.abs(m.top - t.height) < 0.6 && cs.borderRadius === '0px' && !/rgba\(/.test(cs.backgroundImage); }));
   check(`${V} E2-4 E2-5 地图左侧有“报”“军”两钮，军带数量角标`, await T.visible('#btn-report') && await T.visible('#armybar-fold') && /\d/.test(await T.text('#armybar-fold .badge')));
