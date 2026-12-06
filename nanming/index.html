@@ -18,7 +18,13 @@
   html, body { margin: 0; height: 100%; background: #0f0c09; }
   /* 高度用动态视口：手机浏览器带地址栏／底栏时，100% 会比看得见的那块高，内容会被切（2026-12-06 真机反馈） */
   #boot { position: fixed; inset: 0; height: 100dvh; box-sizing: border-box; padding: 16px calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #f3e6c8; font-family: "Songti SC", "STSong", serif; }
+    display: grid; grid-template-rows: auto 1fr auto auto; grid-template-areas: "note" "logo" "bar" "small"; justify-items: center; align-items: center; row-gap: 12px;
+    color: #f3e6c8; font-family: "Songti SC", "STSong", serif; }
+  /* 短内容放顶部、进度固定底部（2026-12-06 主创反馈：放下方会溢出）：各占一行，内容再长也挤不掉进度 */
+  #boot > b { grid-area: logo; align-self: center; }
+  #boot > i { grid-area: bar; align-self: end; }
+  #boot > small { grid-area: small; align-self: start; }
+  #boot .boot-note { grid-area: note; align-self: start; max-height: 32vh; overflow: hidden; }
   #boot b { font-size: 84px; letter-spacing: 0.2em; font-weight: 900; } #boot b span { color: #c8352a; }
   /* 进度条紧跟作品名，短内容排在它下面：先让人看见“在走”，再给东西读 */
   #boot i { position: relative; width: min(240px, 68vw); height: 5px; border-radius: 3px; background: rgba(217, 173, 91, 0.18); overflow: hidden; }
@@ -36,11 +42,12 @@
   /* 减少动态效果：内联阶段就停掉扫光与宽度过渡，不等外部样式 */
   @media (prefers-reduced-motion: reduce) { #boot i::after { animation: none; opacity: 0.25; } #boot em { transition: none; } }
   /* 竖屏手机：作品名收小，保证进度条与短内容都在看得见的那块里 */
-  @media (max-width: 600px) and (orientation: portrait) { #boot > b { font-size: 62px; } #boot { gap: 12px; } #boot .boot-note p { font-size: 13px; line-height: 1.65; } }
-  @media (max-height: 420px) { #boot { gap: 10px; } #boot > b { font-size: 56px; } #boot .boot-note p { font-size: 12.5px; line-height: 1.55; } }
+  @media (max-width: 600px) and (orientation: portrait) { #boot > b { font-size: 62px; } #boot { row-gap: 10px; } #boot .boot-note p { font-size: 13px; line-height: 1.65; } }
+  @media (max-height: 420px) { #boot { row-gap: 8px; } #boot > b { font-size: 56px; } #boot .boot-note p { font-size: 12.5px; line-height: 1.55; } }
   /* 手机横屏：左栏作品名与进度，右栏短内容，不靠纵向滚动（方案 5.1） */
   @media (max-height: 420px) and (orientation: landscape) {
-    #boot { display: grid; grid-template-columns: auto minmax(0, 400px); grid-template-areas: "logo note" "bar note" "small note"; align-items: center; justify-content: center; column-gap: 28px; row-gap: 6px; }
+    #boot { grid-template-columns: auto minmax(0, 400px); grid-template-rows: auto auto auto; grid-template-areas: "logo note" "bar note" "small note"; align-items: center; justify-content: center; column-gap: 28px; row-gap: 6px; }
+    #boot .boot-note { max-height: none; align-self: center; }
     #boot > b { grid-area: logo; } #boot .boot-note { grid-area: note; text-align: left; } #boot > i { grid-area: bar; } #boot > small { grid-area: small; }
     #boot:has(.boot-fail) { display: flex; flex-direction: column; }
   }

@@ -36,7 +36,7 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
   let fired = false;
   const ready = () => { if (!fired) { fired = true; onReady?.(); } };
   const bar = h('i'), label = h('small');
-  // 进度条自己才是 progressbar：短内容卡里有按钮，不能塞进 progressbar 的子树（读屏会当作装饰略过）
+  // 进度条自己才是 progressbar，短内容另放一块（读屏才不会把内容当作进度条的装饰略过）
   const track = h('div', { class: 't-track', id: 'load-track', role: 'progressbar', 'aria-label': '载入进度' }, h('div', { class: 't-load-bar' }, bar), label);
   const el = h('div', { class: 't-load', id: 'load-bar' }, track);
   // 短内容：资源已到齐（从对局回到标题）就不放，免得一闪而过
@@ -48,15 +48,11 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
     (note.querySelector('.t-note-kind') as HTMLElement).textContent = n.kind;
     (note.querySelector('b') as HTMLElement).textContent = n.title;
     (note.querySelector('p') as HTMLElement).textContent = n.text;
-    const more = note.querySelector('.t-note-next') as HTMLButtonElement;
-    more.hidden = !nextNote(shown, extra);
   };
-  const advance = (manual: boolean) => {
+  const advance = () => {
     const n = nextNote(shown, extra);
     if (!n || !note) return;
     shown.push(n.id);
-    if (manual) note.setAttribute('aria-live', 'polite'); else note.removeAttribute('aria-live');
-    // 手动换条先挂上 aria-live 再改字，读屏才宣读；自动淡切不宣读
     requestAnimationFrame(() => { paint(n); if (!isReduced()) note?.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 }); });
     arm();
   };
@@ -65,14 +61,13 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
     if (isReduced() || !note || !nextNote(shown, extra)) return;
     // 首条从页面开始载入算起（内联启动画面里已经在读它）
     const waited = shown.length <= 1 ? performance.now() : 0;
-    noteTimer = window.setTimeout(() => { if (note?.isConnected) advance(false); }, Math.max(600, NOTE_MS - waited));
+    noteTimer = window.setTimeout(() => { if (note?.isConnected) advance(); }, Math.max(600, NOTE_MS - waited));
   };
   if (!assetsReady(map)) {
     const first = LOAD_NOTES.find(n => n.id === FIRST_NOTE) ?? LOAD_NOTES[0];
     shown.push(first.id);
     note = h('div', { class: 't-note', id: 'load-note', 'data-note': first.id },
-      h('span', { class: 't-note-kind' }, first.kind), h('b', null, first.title), h('p', null, first.text),
-      h('button', { class: 't-note-next', id: 'load-note-next', type: 'button', onclick: () => advance(true) }, '换一条'));
+      h('span', { class: 't-note-kind' }, first.kind), h('b', null, first.title), h('p', null, first.text));
     el.append(note);   // 进度在上、短内容在下：先看见“在走”，再给东西读（2026-12-06 真机反馈）
     arm();
   }
@@ -90,4 +85,59 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
   };
   tick();
   return el;
+}
+
+/** 第一屏（内联启动画面）包办全部加载（2026-12-06 主创要求）：字体、海岸、地形都在这一屏等完，
+ *  标题页出来即可直接玩，不再出现第二张加载卡。进度按真实五步走，短内容自动轮播、不给按钮。
+ *  超过 LOAD_MAX_MS 也放行（地形先以纯色底显示），并把话说清楚。 */
+export function runBoot(map: { landReady: boolean; reliefReady: boolean }, extra: LoadNote[] = []): Promise<void> {
+  const boot = document.querySelector('#boot');
+  if (!boot) return Promise.resolve();
+  const bar = boot.querySelector('em') as HTMLElement | null;
+  const track = boot.querySelector('i');
+  const label = boot.querySelector('small');
+  const note = boot.querySelector('#boot-note') as HTMLElement | null;
+  const shown: string[] = note?.dataset.note ? [note.dataset.note] : [];
+  let timer = 0;
+  const paint = (n: LoadNote) => {
+    if (!note) return;
+    note.dataset.note = n.id;
+    (note.querySelector('b') as HTMLElement).textContent = n.title;
+    (note.querySelector('p') as HTMLElement).textContent = n.text;
+  };
+  const arm = () => {
+    clearTimeout(timer);
+    if (isReduced() || !note || !nextNote(shown, extra)) return;
+    const waited = shown.length <= 1 ? performance.now() : 0;
+    timer = window.setTimeout(() => {
+      const n = nextNote(shown, extra);
+      if (!n || !note?.isConnected) return;
+      shown.push(n.id);
+      paint(n);
+      if (!isReduced()) note.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 });
+      arm();
+    }, Math.max(600, NOTE_MS - waited));
+  };
+  arm();
+  const t0 = Date.now();
+  return new Promise(resolve => {
+    const finish = (why?: string) => {
+      clearTimeout(timer);
+      if (why && label) label.textContent = why;
+      // 让玩家看清最后一步再换页，别一闪
+      setTimeout(resolve, why ? 1100 : 220);
+    };
+    const tick = () => {
+      if (!boot.isConnected) { clearTimeout(timer); resolve(); return; }   // 已被失败卡或标题页接管
+      const p = loadProgress({ fonts: fontsReady(), land: map.landReady, relief: map.reliefReady });
+      if (bar) bar.style.width = Math.round(p.done / p.total * 100) + '%';
+      track?.setAttribute('aria-valuenow', String(p.done));
+      if (label) label.textContent = p.next ? `${LOAD_LABEL[p.next]} · ${p.done}/${p.total}` : '载入完成';
+      track?.setAttribute('aria-label', p.next ? `载入进度 ${p.done}/${p.total}：${LOAD_LABEL[p.next]}（${LOAD_TECH[p.next]}）` : '载入完成');
+      if (!p.next) { finish(); return; }
+      if (Date.now() - t0 > LOAD_MAX_MS) { finish('地形未能载入，可先开始'); return; }
+      setTimeout(tick, 120);
+    };
+    tick();
+  });
 }

@@ -356,11 +356,11 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.goto(`http://127.0.0.1:${PORT}/`);
   await page.evaluate(() => { try { localStorage.clear(); } catch { /* */ } });
   await page.reload();
-  await wait(1000);
+  await page.waitForSelector('#btn-new', { timeout: 20000 });   // 资源在第一屏等完才出标题页
   console.log('标题与开局');
   check('玩家打开的标题页没有样稿入口，只署名', !(await visible('#btn-sample')) && (await text('#title .credit')).trim() === '一尾小石斑 作', await text('#title .credit'));
   await page.goto(`http://127.0.0.1:${PORT}/?sample`);
-  await wait(1000);
+  await page.waitForSelector('#btn-new', { timeout: 20000 });
   check('标题页出现，只有一个“开始”大按钮', await visible('#btn-new'));
   check('标题页没有原生下拉框与数字框', (await page.locator('select, input[type=number]').count()) === 0);
   console.log('标题页：加载进度、新版本、导入存档（C3-3、C3-4、C2-6）');
@@ -795,8 +795,9 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.click('#set-quality-eco');
   await page.click('#set-font-large');
   await page.click('#set-battle-auto');
-  const applied = await page.evaluate(() => ({ q: NM_quality.get(), font: document.documentElement.classList.contains('font-large'), auto: NM.autoBattle, zoom: getComputedStyle(document.querySelector('#modal .dialog')).zoom }));
-  check('C-V6 画质、字号、战斗三项即时生效', applied.q === 'eco' && applied.font && applied.auto === true && Number(applied.zoom) > 1, JSON.stringify(applied));
+  const applied = await page.evaluate(() => ({ q: NM_quality.get(), font: document.documentElement.classList.contains('font-large'), auto: NM.autoBattle, zoom: getComputedStyle(document.querySelector('#modal .dialog .db')).zoom, box: getComputedStyle(document.querySelector('#modal .dialog')).zoom }));
+  // 大字号只放大弹窗内容、不放大整窗（2026-12-06 复核 5.4：整窗 zoom 会把视口上限一起放大而出界）
+  check('C-V6 画质、字号、战斗三项即时生效', applied.q === 'eco' && applied.font && applied.auto === true && Number(applied.zoom) > 1 && Number(applied.box) === 1, JSON.stringify(applied));
   await page.evaluate(() => NM.closeModal());
   await page.evaluate(() => NM.saveSlot('1'));
   await wait(200);
@@ -1243,54 +1244,83 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.screenshot({ path: `${OUT}/e2e-fail.png` }).catch(() => {});
 }
 try { await newGameCheck(); } catch (e) { fail++; console.log('  ✗ 开新局保留旧局检查异常：' + e.message); }
-/* 玩家实测（2026-12-05）：资源没加载完，「开始」应置灰；到齐后可点 */
+/* 玩家实测（2026-12-05、2026-12-06）：资源没到齐就停在第一屏；标题页一出现即可直接玩 */
 try {
   const lctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const lp = await lctx.newPage();
+  // 地形压住 4 秒：这期间只该有第一屏，不该提前露出标题页
+  await lp.route('**/relief*.webp', async r => { await new Promise(x => setTimeout(x, 4000)); await r.continue().catch(() => {}); });
   await lp.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
-  await lp.waitForSelector('#btn-new', { timeout: 20000 });
-  const early = await lp.evaluate(() => ({ disabled: document.querySelector('#btn-new').disabled, relief: !!window.NM?.map?.reliefReady }));
-  check('玩家实测 资源未到齐时「开始」置灰', early.disabled && !early.relief, JSON.stringify(early));
-  await lp.waitForFunction(() => !document.querySelector('#btn-new').disabled, null, { timeout: 25000 });
-  check('玩家实测 加载完成后「开始」可点', await lp.evaluate(() => !document.querySelector('#btn-new').disabled && !!window.NM?.map?.reliefReady));
+  await lp.waitForSelector('#boot-note', { timeout: 20000 });
+  await lp.waitForTimeout(1200);
+  const early = await lp.evaluate(() => ({ boot: !!document.querySelector('#boot'), title: !!document.querySelector('#title .title-in'), relief: !!window.NM?.map?.reliefReady }));
+  check('资源未到齐时停在第一屏，不提前给标题页', early.boot && !early.title && !early.relief, JSON.stringify(early));
+  await lp.waitForSelector('#btn-new', { timeout: 25000 });
+  check('标题页一出现「开始」就可点，资源已到齐、第一屏已撤', await lp.evaluate(() => !document.querySelector('#btn-new').disabled && !!window.NM?.map?.reliefReady && !document.querySelector('#load-bar') && !document.querySelector('#boot')));
   await lctx.close();
 } catch (e) { fail++; console.log('  ✗ 开始按钮置灰检查异常：' + e.message); }
-/* 启动加载方案第五节：慢速网络下等待时有短内容，可手动换条；减少动态效果时不自动切换 */
+/* 矮桌面窗口与大字号（2026-12-06 独立复核 5.1／5.4）：弹窗整块在视口内，底栏主按钮点得着 */
+try {
+  for (const large of [false, true]) {
+    const c = await browser.newContext({ viewport: { width: 1280, height: 600 } });
+    const p = await c.newPage();
+    p.on('pageerror', e => errors.push('[矮窗页] ' + e.message));
+    await p.addInitScript(l => { try { localStorage.clear(); localStorage.setItem('nanming:onboard', JSON.stringify({ v: 1, prologue: 'seen' })); if (l) localStorage.setItem('nanming:settings', JSON.stringify({ font: 'large' })); } catch { /* */ } }, large);
+    await p.goto(`http://127.0.0.1:${PORT}/`);
+    await p.waitForSelector('#btn-new', { timeout: 25000 });
+    await p.evaluate(() => NM.start(NM_presets.createGame('hongguang'), false));
+    await p.waitForTimeout(700);
+    const tag = large ? '1280×600 大字号' : '1280×600';
+    for (const [name, fn] of [['方针', () => NM.formPolicy('nanjing')], ['出兵选将', () => NM.formRaise('nanjing')], ['撤离', () => NM.formEvacuate('nanjing')], ['任命主官', () => NM.formAppoint('nanjing')], ['人物名册', () => NM.openChars('mine')], ['人物档案', () => NM.openChar(Object.keys(NM.s.chars)[0])]]) {
+      await p.evaluate(fn); await p.waitForTimeout(1200);
+      const m = await p.evaluate(() => {
+        const d = document.querySelector('#modal .dialog'); if (!d) return null;
+        const r = d.getBoundingClientRect(), db = d.querySelector('.db'), df = d.querySelector('.df');
+        const btn = df?.querySelector('.btn.primary') ?? df?.querySelector('.btn');
+        const q = btn?.getBoundingClientRect();
+        const t = q ? document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2) : null;
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), ih: innerHeight, iw: innerWidth,
+          btnOk: !!btn && (btn.contains(t) || t === btn), scrolls: !!db && /auto|scroll/.test(getComputedStyle(db).overflowY) };
+      });
+      check(`${tag} ${name}：整块在视口内、底栏主按钮点得着`, !!m && m.top >= -1 && m.bottom <= m.ih + 1 && m.left >= -1 && m.right <= m.iw + 1 && m.btnOk, JSON.stringify(m));
+      await p.evaluate(() => NM.closeModal()); await p.waitForTimeout(150);
+    }
+    await c.close();
+  }
+} catch (e) { fail++; console.log('  ✗ 矮桌面弹窗检查异常：' + e.message); }
+
+/* 启动加载（2026-12-06 主创要求）：全部资源在第一屏等完，短内容自动轮播不给按钮，标题页出来即可直接玩 */
 async function loadNoteCheck(reduced) {
   const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const p = await c.newPage();
   p.on('pageerror', e => errors.push('[加载内容页] ' + e.message));
   await p.addInitScript(r => { try { localStorage.clear(); localStorage.setItem('nanming:motion', r ? 'reduced' : 'full'); } catch { /* */ } }, reduced);
-  // 地形图压住 11 秒，模拟慢速网络下的等待
+  // 地形压住 11 秒，模拟慢速网络下的等待
   await p.route('**/relief*.webp', async route => { await new Promise(r => setTimeout(r, 11000)); await route.continue().catch(() => {}); });
   await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
-  await p.waitForSelector('#load-note', { timeout: 20000 });
-  const first = await p.getAttribute('#load-note', 'data-note');
+  await p.waitForSelector('#boot-note', { timeout: 20000 });
   const tag = reduced ? '简化演出' : '慢网';
+  const first = await p.getAttribute('#boot-note', 'data-note');
   check(`方案 5.3 ${tag}：首条与内联启动画面同一条`, first === 'n-jiashen', first);
-  check(`方案 5.1 ${tag}：进度在短内容之上（先看见在走，再给东西读）`, await p.evaluate(() => document.querySelector('#load-track').getBoundingClientRect().top < document.querySelector('#load-note').getBoundingClientRect().top));
+  check(`${tag}：不给「换一条」按钮，只自动轮播`, await p.evaluate(() => !document.querySelector('#boot-note button, #load-note-next')));
   check(`方案 5.4 ${tag}：步骤用作品说法，无障碍里留技术含义`, await p.evaluate(() => {
-    const t = document.querySelector('#load-track');
-    return /展开舆图|翻检旧档|备妥笔墨|描定江海|晕染山川/.test(t.querySelector('small').textContent) && /（(程序|存档|字体|海岸数据|地形图)）/.test(t.getAttribute('aria-label'));
+    const t = document.querySelector('#boot i');
+    return /展开舆图|翻检旧档|备妥笔墨|描定江海|晕染山川/.test(document.querySelector('#boot small').textContent) && /（(程序|存档|字体|海岸数据|地形图)）/.test(t.getAttribute('aria-label'));
   }));
-  await p.waitForTimeout(9200);
-  const later = await p.getAttribute('#load-note', 'data-note');
+  check(`${tag}：加载中标题页还不出现（资源都在第一屏等完）`, await p.evaluate(() => !document.querySelector('#title .title-in') && !!document.querySelector('#boot')));
+  await p.waitForTimeout(7200);
+  const later = await p.getAttribute('#boot-note', 'data-note');
   if (reduced) check('方案 5.3 减少动态效果：不自动轮播', later === first, later);
-  else check('方案 5.3 超过 8 秒才淡切下一条，且不重复', later !== first && later !== null, `${first} → ${later}`);
-  const before = await p.getAttribute('#load-note', 'data-note');
-  await p.click('#load-note-next'); await p.waitForTimeout(300);
-  const manual = await p.getAttribute('#load-note', 'data-note');
-  check(`方案 5.3 ${tag}：能手动换一条`, manual !== before, `${before} → ${manual}`);
-  for (let k = 0; k < 3 && !(await p.evaluate(() => document.querySelector('#load-note-next')?.hidden)); k++) { await p.click('#load-note-next'); await p.waitForTimeout(250); }
-  check(`方案 5.3 ${tag}：一轮最多三条，看完不再给换条`, await p.evaluate(() => document.querySelector('#load-note-next').hidden));
-  // 地形压了 11 秒：等它到齐，看内容有没有拖住「开始」
-  await p.waitForFunction(() => !document.querySelector('#btn-new').disabled, null, { timeout: 25000 });
-  check(`方案 5.6 ${tag}：内容不延长等待，资源到齐即可开始`, await p.evaluate(() => !document.querySelector('#btn-new').disabled && !document.querySelector('#load-bar:not(.done)')));
+  else check('方案 5.3 自动淡切下一条，且不重复', later !== first && later !== null, `${first} → ${later}`);
+  // 资源到齐后标题页才出来：没有第二张加载卡，「开始」立即可点
+  await p.waitForSelector('#title .title-in', { timeout: 25000 });
+  check(`${tag}：标题页不再有加载卡，出来即可直接玩`, await p.evaluate(() => !document.querySelector('#load-bar') && !document.querySelector('#boot') && !document.querySelector('#btn-new').disabled));
   await c.close();
 }
 try { await loadNoteCheck(false); } catch (e) { fail++; console.log('  ✗ 加载短内容检查异常：' + e.message); }
 try { await loadNoteCheck(true); } catch (e) { fail++; console.log('  ✗ 加载短内容（简化演出）检查异常：' + e.message); }
-/* 首屏内联画面（2026-12-06 真机反馈）：竖屏手机带地址栏时也要整块看得见，进度在内容之上并且真的往前走 */
+/* 首屏内联画面（2026-12-06 真机反馈）：竖屏手机带地址栏时也要整块看得见；短内容在顶、进度在底并且真的往前走
+ * （同日主创反馈：短内容放底部会溢出） */
 try {
   const c = await browser.newContext({ viewport: { width: 390, height: 660 }, hasTouch: true, isMobile: true });
   const p = await c.newPage();
@@ -1309,11 +1339,11 @@ try {
   const m = await p.evaluate(() => {
     const r = s => document.querySelector(s).getBoundingClientRect();
     const kids = [...document.querySelectorAll('#boot > *')];
-    return { barTop: r('#boot > i').top, noteTop: r('#boot-note').top, label: document.querySelector('#boot > small').textContent,
+    return { barTop: r('#boot > i').top, noteBottom: r('#boot-note').bottom, noteScroll: document.querySelector('#boot-note').scrollHeight > document.querySelector('#boot-note').clientHeight + 1, label: document.querySelector('#boot > small').textContent,
       fill: parseFloat(getComputedStyle(document.querySelector('#boot em')).width), sheen: getComputedStyle(document.querySelector('#boot > i'), '::after').animationName,
       off: kids.filter(e => { const q = e.getBoundingClientRect(); return q.bottom > innerHeight + 0.5 || q.top < -0.5; }).map(e => e.id || e.tagName) };
   });
-  check('首屏内联：进度条与步骤名在短内容之上，整块在屏内', m.barTop < m.noteTop && m.off.length === 0, JSON.stringify(m));
+  check('首屏内联：短内容在顶、进度条在底，短内容不被裁、整块在屏内', m.noteBottom < m.barTop && !m.noteScroll && m.off.length === 0, JSON.stringify(m));
   check('首屏内联：有扫光看得出在动，起点不是假百分比', m.sheen === 'nm-boot' && m.fill > 0 && /0\/5/.test(m.label), JSON.stringify(m));
   await p.waitForSelector('#title .title-in', { timeout: 20000 });
   const labels = await p.evaluate(() => window.__bootLabels ?? []);

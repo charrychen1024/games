@@ -4,6 +4,10 @@ import { iconPath } from '../render/map';
 import { iconSvg } from './icons';
 import gsap from 'gsap';
 import { hoverPluck, stampSfx } from './audio';
+import { isReduced } from './motion';
+
+/** 触屏卡盘是单层横向滚动、上方余量很小：入场与选中都不做大幅上抬，免得被内容区裁掉（2026-12-06 复核 5.2） */
+const flatCards = () => document.documentElement.dataset.input === 'touch';
 
 const artCache = new Map<string, string>();
 
@@ -83,7 +87,7 @@ export function cardHand(cards: GameCard[], onPick: (id: string) => void, opts: 
         el.classList.add('chosen');
         gsap.fromTo(seal, { scale: 3, opacity: 0, rotate: -30 }, { scale: 1, opacity: 1, rotate: -12, duration: 0.28, ease: 'back.out(2)' });
         gsap.to(row.querySelectorAll('.gcard:not(.chosen)'), { opacity: 0.25, y: 30, duration: 0.3 });
-        gsap.to(el, { y: -26, scale: 1.08, duration: 0.3, ease: 'power2.out' });
+        gsap.to(el, { y: flatCards() || isReduced() ? 0 : -26, scale: flatCards() || isReduced() ? 1.02 : 1.08, duration: 0.3, ease: 'power2.out' });
         setTimeout(() => onPick(c.id), 520);
       } },
     h('div', { class: 'gc-art' + (c.portrait ? ' tall' : '') }, h('img', { src: c.art, alt: '', draggable: 'false' }), c.badge ? h('span', { class: 'gc-badge' }, c.badge) : null, c.on ? h('span', { class: 'gc-cur' }, '现行') : null),
@@ -101,7 +105,8 @@ export function cardHand(cards: GameCard[], onPick: (id: string) => void, opts: 
     wrap.append(h('button', { class: 'hand-nav l', 'aria-label': '向左', onclick: () => step(-1) }, '‹'), h('button', { class: 'hand-nav r', 'aria-label': '向右', onclick: () => step(1) }, '›'));
     row.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); row.scrollBy({ left: e.deltaY }); } }, { passive: false });
   }
-  requestAnimationFrame(() => gsap.from(row.querySelectorAll('.gcard'), { y: 120, opacity: 0, rotate: 0, duration: 0.5, stagger: 0.05, ease: 'back.out(1.4)', clearProps: 'transform,opacity' }));
+  const rise = isReduced() ? 0 : flatCards() ? 36 : 120;
+  requestAnimationFrame(() => gsap.from(row.querySelectorAll('.gcard'), { y: rise, opacity: 0, rotate: 0, duration: isReduced() ? 0.2 : 0.5, stagger: 0.05, ease: 'back.out(1.4)', clearProps: 'transform,opacity' }));
   return wrap;
 }
 

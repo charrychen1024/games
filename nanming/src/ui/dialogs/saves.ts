@@ -18,6 +18,12 @@ function download(name: string, text: string) {
 /** 本次打开是否已申请过持久存储 */
 let persistAsked = false;
 
+/** 这一栏原有的一局是否会被换掉（2026-12-06 复核 P1-4）：标签一样也可能是另一局（同势力同月份、不同种子或不同势力），
+ *  只比标签会漏问。同一局续存不问。 */
+export function needsOverwriteConfirm(old: { label: string; state: GameState }, s: GameState, label: string): boolean {
+  return !(old.label === label && old.state.seed === s.seed && old.state.player === s.player);
+}
+
 export const savesDialog = {
   openSaves(this: App, fromTitle: boolean) {
     const rows: HTMLElement[] = [];
@@ -86,7 +92,7 @@ export const savesDialog = {
     const old = loadFrom(this.kv, slot);
     if (old && slot !== 'auto' && slot !== 'sample') {
       const mine = this.saveLabel(this.s!);
-      if (old.label !== mine) {
+      if (needsOverwriteConfirm(old, this.s!, mine)) {
         this.modal('save', `覆盖存档 ${slot}？`, '这一栏已有一局，覆盖后旧局留一份「上一份」可找回', [
           h('div', { class: 'save-note warn' }, ic('info'), `旧：${old.label}`),
           h('div', { class: 'save-note' }, ic('save'), `新：${mine}`),
@@ -205,7 +211,17 @@ export const savesDialog = {
       const r = await importSaveText(this.kv, text);
       this.closeModal();
       // 导入后立刻落盘：否则直接刷新会回到导入前的旧局（2026-12-05 UI 专项审查 P1-3）
-      if (r.kind === 'single') { this.start(r.file.state, false); this.autoSave(); this.toast('已导入并存好：' + r.file.label, 'load'); return; }
+      if (r.kind === 'single') {
+        // 等两处落定再说「存好」（2026-12-06 复核 P1-3）：写不进就报失败，不再先成功后失败两张提示
+        this.start(r.file.state, false);
+        const slot: Slot = this.s!.scenario === 'full' ? 'auto' : 'sample';
+        if (!saveTo(this.kv, slot, this.s!, this.saveLabel(this.s!))) {
+          this.toast('已导入，但没能存好；刷新会回到导入前的局面，请先导出为文件', 'close', 'alert');
+          this.saveFailed('导入后的自动存档'); return;
+        }
+        this.afterSave(slot, '导入后的自动存档', () => this.toast('已导入并存好：' + r.file.label, 'load'));
+        return;
+      }
       if (r.slots.length) this.toast(`已导入 ${r.slots.length} 份存档${r.failed.length ? `，${r.failed.length} 份未能写入或已损坏` : ''}`, 'load');
       else this.saveFailed(`导入的 ${r.failed.length} 份存档`);
       if (!this.s) this.showTitle();

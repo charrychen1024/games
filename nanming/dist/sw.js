@@ -3,8 +3,8 @@
  * 带哈希的资源（assets/）：先查缓存，安装时整批预取，断网也能玩。
  * 入口页：先走网络，取不到再用缓存——在线时总能拿到新版入口，新版资源随之按需取。
  * 新版 sw.js 装好后停在“等待”，不抢正在玩的页面；页面发来 SKIP_WAITING（玩家点“刷新”）才接管。 */
-const VERSION = "9994746b9c";
-const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-BG7EjKfp.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-BgShyf4s.css","assets/index-O1C8uHSu.js","assets/lazyDialogs-DVkn1RRH.js","assets/ma-shan-zheng-DyiP-m5q.woff2","assets/military-DIL29C3N.js","assets/newsArt-r98NGjrf.js","assets/noto-serif-sc-500-D7GiRmOr.woff2","assets/people-BqEJa2Kj.js","assets/persist-C3vyGU0L.js","assets/portrait-D05Su0ZQ.js","assets/prologue-Dp2y6vdU.js","assets/relief-BSAbC6sP.webp","assets/resolve-ZIjiBe_8.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-DSqekrW2.js","assets/settings-C94aFirk.js","assets/turn-BSD0CKya.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
+const VERSION = "3c6f993b49";
+const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-BuLPHH62.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-BHBEuHIW.css","assets/index-IJp3ygE2.js","assets/lazyDialogs-2hyy5WHn.js","assets/ma-shan-zheng-CFZuZOcL.woff2","assets/military-DIL29C3N.js","assets/newsArt-SN_K_hBi.js","assets/noto-serif-sc-500-CEfrHiWq.woff2","assets/people-BqEJa2Kj.js","assets/persist-C-p9OpZW.js","assets/portrait-D05Su0ZQ.js","assets/prologue-D1PN9tku.js","assets/relief-BSAbC6sP.webp","assets/resolve-ZIjiBe_8.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-BRX82we-.js","assets/settings-CWTzjasd.js","assets/turn-BApL0gzy.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
 const CACHE = 'nanming-' + VERSION;
 
 self.addEventListener('install', e => {
@@ -32,10 +32,15 @@ self.addEventListener('fetch', e => {
   if (req.mode === 'navigate') {
     // 入口页：网络优先；断网时用缓存的入口页（忽略查询串）
     e.respondWith(fetch(req).then(res => {
-      // 只缓存真正的入口页：同域的 CREDITS.md 等文件也是导航，缓存进去会让离线打开变成一份纯文本（2026-12-05 复核）
-      if (res.ok && /text\/html/i.test(res.headers.get('content-type') || '')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./', copy)); }
+      // 只有真正的入口页才存成 './'：同域的 CREDITS.md 等文件也是导航，缓存进去会让离线打开变成一份纯文本（2026-12-05 复核）；
+      // 它们按各自的网址单独缓存，离线点开署名才拿得到文本而不是游戏首页（2026-12-06 复核 P1-6）
+      if (res.ok) {
+        const copy = res.clone();
+        const entry = /text\/html/i.test(res.headers.get('content-type') || '');
+        caches.open(CACHE).then(c => c.put(entry ? './' : req, copy));
+      }
       return res;
-    }).catch(() => caches.match('./', { cacheName: CACHE }).then(r => r || caches.match(req, { ignoreSearch: true }))));
+    }).catch(async () => (await caches.match(req, { ignoreSearch: true, cacheName: CACHE })) || caches.match('./', { cacheName: CACHE })));
     return;
   }
   // 其余资源：缓存优先；带哈希的新资源取到后补进缓存

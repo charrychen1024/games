@@ -206,6 +206,29 @@ html[data-layout="phone"] .dialog > .df .btn { flex: none; }
 /* 有返回钮时，“取消”“关闭”之类不再占底栏（返回即取消） */
 html[data-layout="phone"] .dialog:has(.dh-back) > .df .btn:not(.primary):only-child { display: none; }
 html[data-layout="phone"] .dialog:has(.dh-back) > .df:not(:has(.btn.primary)):not(:has(.btn ~ .btn)) { display: none; }
+/* 卡盘（2026-12-06 复核 5.2）：手机一律单层横向滚动，不再用桌面扇面——
+ * 七张 158px 的扇面比手机屏还宽，两侧被内容区裁掉，最边上的方针根本点不到。
+ * 竖直方向不再撑 330px 的最小高度，矮屏也能一眼看全一张卡。 */
+html[data-layout="phone"] .hand { margin: 0; }
+html[data-layout="phone"] .hand-row { justify-content: flex-start; align-items: flex-start; min-height: 0; gap: 10px;
+  padding: 28px 12px 10px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; touch-action: pan-x; overscroll-behavior-x: contain; }
+html[data-layout="phone"] .hand .gcard { flex: none; margin: 0; transform: none; scroll-snap-align: center; }
+html[data-layout="phone"] .hand .gcard:hover, html[data-layout="phone"] .hand .gcard:focus-visible { transform: none !important; }
+html[data-layout="phone"] .hand-nav { display: none; }
+/* 矮屏（568×320、844×390 等横屏手机）：卡面压到一屏能看全一张——插画矮、字紧、卡略宽以免说明折成许多行 */
+@media (max-height: 460px) {
+  html[data-layout="phone"] .hand-row { padding: 12px 10px 6px; gap: 8px; }
+  html[data-layout="phone"] .hand .gcard,
+  html[data-layout="phone"] .hand.fan:has(.gcard:nth-child(6)) .gcard { width: 236px; padding: 5px 8px 7px; }
+  html[data-layout="phone"] .hand .gc-art { height: 48px; }
+  html[data-layout="phone"] .hand .gc-art.tall { height: 64px; }
+  html[data-layout="phone"] .hand .gc-title { font-size: 18px; }
+  html[data-layout="phone"] .hand .gc-chip { font-size: 10px; padding: 0 5px; }
+  html[data-layout="phone"] .hand .gc-chip .ic { width: 11px; height: 11px; }
+  html[data-layout="phone"] .hand .gc-note { font-size: 10px; line-height: 1.28; }
+  html[data-layout="phone"] #modal .cnote { margin-top: 2px; padding: 4px 8px; font-size: 12px; }
+}
+
 /* E2-11 史事抉择：插画与文字左右并排，插画高 ≤ 40% 视口；选项每项 ≥ 44px */
 html[data-layout="phone"] .dialog:has(.opts) { display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 html[data-layout="phone"] .dialog:has(.opts) > .scene { display: block; grid-column: 1; grid-row: 1 / span 2; height: 40dvh; max-height: 40vh; align-self: start; margin: 10px 0 0 10px; border-radius: 10px; }
@@ -232,7 +255,6 @@ html[data-layout="phone"] .t-note { padding: 6px 10px; margin-bottom: 6px; }
 html[data-layout="phone"] .t-note-kind { display: none; }
 html[data-layout="phone"] .t-note b { margin-top: 0; font-size: 13px; }
 html[data-layout="phone"] .t-note p { font-size: 12px; line-height: 1.5; }
-html[data-layout="phone"] .t-note-next { margin-top: 4px; }
 html[data-layout="phone"] #title .credit { position: absolute; bottom: calc(6px + var(--safe-b)); left: 0; right: 0; text-align: center; margin: 0; }
 
 /* ---------- E2-10 选势力：横向吸附轮播，一次一张半；“返回”“开局”固定在底部 ---------- */
@@ -433,4 +455,25 @@ html[data-layout="phone"] .sresult b { font-size: 56px; }
   html[data-layout="phone"] .bbark { top: 88px; }
   html[data-layout="phone"] .sbanner { top: 96px; }
   html[data-layout="phone"] .bpause { top: 92px; }
+}
+
+/* 窄横屏手机（568×320、600×360 等，2026-12-06 复核 7.1／7.3）：
+ * 顶栏原本放不下「结束本月」，右缘出屏 30px；战场中间的地名条被挤成三行，信息条涨到 78px。
+ * 这里把资源牌、年月与战场地名条都收紧，仍保留全部信息与 44px 点按区。 */
+@media (orientation: landscape) and (max-width: 640px) {
+  html[data-layout="phone"] #topbar { gap: 4px; }
+  html[data-layout="phone"] .datebox { padding-right: 2px; }
+  html[data-layout="phone"] .res { gap: 2px; }
+  html[data-layout="phone"] .res .pill { padding: 0 4px 0 2px; gap: 2px; }
+  html[data-layout="phone"] .res .pill b { font-size: 13px; }
+  html[data-layout="phone"] .res .pill .ic { width: 16px; height: 16px; }
+  html[data-layout="phone"] .endturn { padding: 0 8px 0 5px; font-size: 13px; }
+  html[data-layout="phone"] .shud { gap: 4px; }
+  html[data-layout="phone"] .shud .sh-mid { padding: 2px 6px; }
+  html[data-layout="phone"] .sh-mid .bh-kind { font-size: 14px; white-space: nowrap; }
+  html[data-layout="phone"] .sh-mid .sh-info { gap: 4px; font-size: 11px; flex-wrap: nowrap; }
+  html[data-layout="phone"] .shud .sh-side > div.sh-card { padding: 2px 5px; gap: 3px; }
+  html[data-layout="phone"] .sh-l1 b { font-size: 14px; }
+  html[data-layout="phone"] .sh-l3 .sh-troops { font-size: 16px; }
+  html[data-layout="phone"] .sh-info2 .sres { min-width: 40px; }
 }

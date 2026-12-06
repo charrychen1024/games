@@ -21,8 +21,9 @@ export const LOAD_NOTES: LoadNote[] = [
 
 /** 一轮加载最多看几条（不循环播放整本文库） */
 export const NOTE_MAX = 3;
-/** 每条至少停留多久才允许自动淡切（首条从页面开始载入算起） */
-export const NOTE_MS = 8000;
+/** 每条停留多久后自动淡切下一条（首条从页面开始载入算起）。2026-12-06 主创要求去掉「换一条」按钮、
+ *  改自动轮播；全部加载都在第一屏，节奏由 8 秒收到 6 秒，慢网下才看得到第二、三条。 */
+export const NOTE_MS = 6000;
 
 /** 下一条：没看过的优先，且尽量换一类；都看过或已到上限则返回 null。extra 为续档提要等本次会话才有的候选 */
 export function nextNote(shown: string[], extra: LoadNote[] = []): LoadNote | null {

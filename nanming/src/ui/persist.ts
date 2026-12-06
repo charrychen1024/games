@@ -97,16 +97,21 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
   const needsDurable = new Map<string, boolean>();
   let revision = 0;
   let chain: Promise<unknown> = Promise.resolve();
-  /** 进度倒退的写入（并发标签页、误覆盖）：把被取代的那份留作 `slot:x:prev`，两处都留 */
+  /** 被取代的那份留作 `slot:x:prev`，两处都留。
+   *  进度倒退（并发标签页、误覆盖）一律留并记 `regressed`；手动栏的每次覆盖也留一份「上一份」，
+   *  不论回合高低——覆盖确认里许了这个承诺，同回合或更高回合的不同战役不能悄悄没了（2026-12-06 复核 P1-4）。
+   *  自动栏不做逐月留底，免得每月都算一次「上一份」。 */
   const backup = (k: string, old: string, next: string) => {
     if (!k.startsWith('slot:') || k.endsWith(':prev')) return;
     const po = progressOf(k, old), pn = progressOf(k, next);
-    if (po == null || pn == null || po <= pn) return;
+    if (po == null || pn == null) return;
+    const back = po > pn, manual = k === 'slot:1' || k === 'slot:2' || k === 'slot:3';
+    if (!back && !manual) return;
     const pk = k + ':prev';
     if (local.get(pk) === old) return;
     local.set(pk, old);
     if (idb) chain = chain.then(() => idb.set(pk, old)).catch(e => { out.lastError = e; });
-    out.regressed.push(k);
+    if (back) out.regressed.push(k);
   };
   const out: DualKV = {
     regressed: [],

@@ -32,10 +32,15 @@ self.addEventListener('fetch', e => {
   if (req.mode === 'navigate') {
     // 入口页：网络优先；断网时用缓存的入口页（忽略查询串）
     e.respondWith(fetch(req).then(res => {
-      // 只缓存真正的入口页：同域的 CREDITS.md 等文件也是导航，缓存进去会让离线打开变成一份纯文本（2026-12-05 复核）
-      if (res.ok && /text\/html/i.test(res.headers.get('content-type') || '')) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./', copy)); }
+      // 只有真正的入口页才存成 './'：同域的 CREDITS.md 等文件也是导航，缓存进去会让离线打开变成一份纯文本（2026-12-05 复核）；
+      // 它们按各自的网址单独缓存，离线点开署名才拿得到文本而不是游戏首页（2026-12-06 复核 P1-6）
+      if (res.ok) {
+        const copy = res.clone();
+        const entry = /text\/html/i.test(res.headers.get('content-type') || '');
+        caches.open(CACHE).then(c => c.put(entry ? './' : req, copy));
+      }
       return res;
-    }).catch(() => caches.match('./', { cacheName: CACHE }).then(r => r || caches.match(req, { ignoreSearch: true }))));
+    }).catch(async () => (await caches.match(req, { ignoreSearch: true, cacheName: CACHE })) || caches.match('./', { cacheName: CACHE })));
     return;
   }
   // 其余资源：缓存优先；带哈希的新资源取到后补进缓存

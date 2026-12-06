@@ -86,8 +86,9 @@ export const titleScreen = {
             const on = isFullscreen(), label = on ? '退出全屏' : '全屏';
             clear(b).append(ic(on ? 'shrink' : 'expand')); b.setAttribute('aria-label', label); b.dataset.tip = label;
           }); } }, ic('expand')) : null),
-        // 资源没到齐先置灰（2026-12-05 玩家意见）；到齐或超时后放行
-        loadBar(this.map, () => {
+        // 正常流程里资源已在第一屏等完，这里不再放加载卡（2026-12-06 主创要求）。
+        // 只有异常路径（资源尚未到齐就画了标题页）才兜底显示进度并置灰按钮。
+        ready ? null : loadBar(this.map, () => {
           for (const id of ['btn-new', 'btn-continue', 'btn-continue-sample']) {
             const b = document.getElementById(id) as HTMLButtonElement | null;
             if (b) { b.disabled = false; b.removeAttribute('aria-busy'); }
@@ -105,7 +106,9 @@ export const titleScreen = {
       t.append(h('div', { class: 'update-ready hud', id: 'update-ready', role: 'status' }, ic('star'), h('b', null, '有新版本'),
         h('button', { class: 'mini', id: 'update-apply', onclick: () => { click(); applyUpdate(); } }, ic('next'), '刷新即可')));
     });
-    if (isReduced()) { gsap.from('#title .title-in', { opacity: 0, duration: 0.2 }); return; }
+    // 第一屏已经等过加载（首次打开约 3 秒），别再让人看一遍长入场：只淡入。
+    // 再次打开（资源已缓存，第一屏一闪而过）仍走完整入场。
+    if (isReduced() || performance.now() > 1500) { gsap.from('#title .title-in', { opacity: 0, duration: 0.25 }); return; }
     const tl = gsap.timeline({ defaults: { clearProps: 'transform,filter' } });
     // 入场收紧到约 1.4 秒（2026-12-06）：原来 2.5 秒里「开始」一直在缩放，玩家看着按钮却点不稳
     tl.from('#title .ch', { opacity: 0, y: 30, scale: 1.3, filter: 'blur(10px)', duration: 0.5, stagger: 0.12, ease: 'power3.out' })

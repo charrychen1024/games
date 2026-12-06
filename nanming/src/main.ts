@@ -3,6 +3,7 @@ import './ui/style.css';
 import { App } from './ui/app';
 import { browserKV } from './ui/storage';
 import { saveMeta, loadFrom, type Slot } from './core/save';
+import { runBoot, saveNote, LOAD_MAX_MS } from './ui/screens/loading';
 import { versionLabel } from './ui/version';
 import { loadPrefs, applyPrefs } from './ui/prefs';
 import { installErrorHandler, recordError } from './ui/errors';
@@ -59,13 +60,19 @@ try {
 app.autoBattle = prefs.battle === 'auto';
 // 未处理的错误：提示卡 + 本地记录（C6-2、C6-3），错误记录与存档分开存
 installErrorHandler(app, browserKV());
-// 十二秒还没出现标题页或棋盘（画布取不到上下文、脚本卡住等）：给出兜底而不是干等
+// 迟迟没出现标题页或棋盘（画布取不到上下文、脚本卡住等）：给出兜底而不是干等。
+// 第一屏最多等到 LOAD_MAX_MS 才放行，再加一秒多让玩家看清「地形未能载入」；所以要等过这段时间还没动才算卡死
+// （原先的十二秒比它早，正常慢载会误报「载入太久」）
 setTimeout(() => {
   if (!app.s && !document.querySelector('#title .title-in')) bootFail('载入太久，没能开始', '多半是浏览器不支持画布，或网络中断。可点「再试一次」，或换个浏览器。');
-}, 12000);
+}, LOAD_MAX_MS + 2000);
 (window as any).NM_saveApp = (slot: Slot = 'auto') => loadFrom(app.kv, slot)?.app;   // 自动化测试：存档里记下的版本号
-void dual.then(kv => {
+void dual.then(async kv => {
   if (kv) app.kv = kv;
+  if (app.s || document.querySelector('#title .title-in')) return;
+  // 全部资源在第一屏等完（2026-12-06 主创要求）：标题页出来即可直接玩，不再出现第二张加载卡
+  const auto = loadFrom(app.kv, 'auto');
+  await runBoot(app.map, auto ? [saveNote(auto.label)] : []);
   if (!app.s && !document.querySelector('#title .title-in')) app.showTitle();
 });
 // 关页、切后台前把排队的双写发出去（2026-12-05 审查 A9）：不能指望 unload 里还能 await

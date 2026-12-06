@@ -27,7 +27,7 @@ describe('启动短内容（方案第五、九节）', () => {
     expect(kinds[1]).not.toBe(kinds[0]);
     expect(nextNote(shown)).toBeNull();
   });
-  it('续档提要只作候选：不替换首条，手动换条才可能轮到', () => {
+  it('续档提要只作候选：不替换首条，后续轮播才可能轮到', () => {
     const extra: LoadNote[] = [saveNote('弘光朝廷 · 甲申年五月')];
     expect(nextNote([], extra)!.id).toBe(FIRST_NOTE);
     const seen = [FIRST_NOTE];
@@ -35,7 +35,7 @@ describe('启动短内容（方案第五、九节）', () => {
     picks.push(nextNote(seen, extra)!);
     expect(picks.map(p => p.id)).not.toContain(FIRST_NOTE);
     expect(extra[0].text).toContain('弘光朝廷');
-    expect(NOTE_MS).toBe(8000);
+    expect(NOTE_MS).toBe(6000);
   });
   it('五步都有作品说法与技术含义', () => {
     for (const [, name] of LOAD_STEPS) { expect(LOAD_LABEL[name]).toBeTruthy(); expect(LOAD_TECH[name]).toBeTruthy(); }

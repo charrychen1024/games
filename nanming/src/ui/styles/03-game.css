@@ -232,6 +232,19 @@ html.font-large .q-why { font-size: 13.5px; }
 /* ================= 卡牌 ================= */
 .dialog.wide { width: min(1080px, 96vw); overflow: visible; }
 .dialog.wide .db { overflow: visible; }
+/* 矮窗口（2026-12-06 复核 5.1）：桌面也用平板那套——标题与底栏固定，内容区自己滚。
+ * 原先宽弹窗 overflow:visible，1280×600 下方针、选将、撤离、任命、遣使、外交、赠礼、名册的底栏或卡片够不着。
+ * 卡面上抬与选中动画的余量由 .hand-row 的 34px 上内边距承担，不会被裁。 */
+@media (max-height: 760px) {
+  html[data-layout="wide"] .dialog, html[data-layout="desk"] .dialog {
+    display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; max-height: 92dvh; padding-bottom: 0; }
+  html[data-layout="wide"] .dialog > .scene, html[data-layout="desk"] .dialog > .scene,
+  html[data-layout="wide"] .dialog > .dh, html[data-layout="desk"] .dialog > .dh,
+  html[data-layout="wide"] .dialog > .df, html[data-layout="desk"] .dialog > .df { flex: none; }
+  html[data-layout="wide"] .dialog > .db, html[data-layout="desk"] .dialog > .db {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding-bottom: 10px; }
+  html[data-layout="wide"] .dialog > .df, html[data-layout="desk"] .dialog > .df { padding: 10px 20px; border-top: 1px solid rgba(217, 173, 91, 0.18); flex-wrap: wrap; }
+}
 .hand { position: relative; margin: 8px -8px 0; }
 .hand-row { display: flex; justify-content: center; align-items: flex-end; padding: 34px 20px 18px; min-height: 330px; }
 .hand.fan .gcard { margin: 0 -3px; transform: translateY(var(--dy)) rotate(var(--rot)); transform-origin: 50% 120%; }

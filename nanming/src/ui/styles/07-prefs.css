@@ -2,7 +2,10 @@
 
 /* 字号：大（C6-1）。根上 class 与 --ui-font-scale；先放大读字为主的面板，平板、手机细节由 D、E 完善 */
 html.font-large { --panel-scale: var(--ui-font-scale, 1.15); }
-html.font-large #panel, html.font-large #report, html.font-large #modal .dialog, html.font-large #menu, html.font-large #tooltip, html.font-large #legend, html.font-large #toast { zoom: var(--ui-font-scale, 1.15); }
+html.font-large #panel, html.font-large #report, html.font-large #menu, html.font-large #tooltip, html.font-large #legend, html.font-large #toast { zoom: var(--ui-font-scale, 1.15); }
+/* 弹窗只放大里面的内容，不放大整个窗（2026-12-06 复核 5.4）：整窗 zoom 会把 86dvh／92vw 的上限一起放大，
+ * 1280×600 大字号下人物档案顶出屏外、底栏够不着。放大内容后窗仍受视口约束，多出来的字由内容区滚动承担。 */
+html.font-large #modal .dialog > .dh, html.font-large #modal .dialog > .db, html.font-large #modal .dialog > .df { zoom: var(--ui-font-scale, 1.15); }
 
 /* 设置面板 */
 .set-list { display: flex; flex-direction: column; gap: 8px; min-width: min(460px, 80vw); }
@@ -41,10 +44,7 @@ html.font-large #panel, html.font-large #report, html.font-large #modal .dialog,
 .t-note-kind { display: inline-block; padding: 1px 6px; border: 1px solid rgba(217, 173, 91, 0.35); border-radius: 4px; color: var(--gold); font-size: 11px; letter-spacing: 0.18em; }
 .t-note b { display: block; margin-top: 6px; font-size: 16px; letter-spacing: 0.08em; color: #f0d79a; }
 .t-note p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.7; color: var(--dim); }
-.t-note-next { margin-top: 6px; min-height: 32px; padding: 2px 12px; border-radius: 6px; border: 1px solid rgba(217, 173, 91, 0.35); background: rgba(217, 173, 91, 0.1); color: var(--gold-2); font-size: 12.5px; }
-.t-note-next:hover { border-color: var(--gold-2); background: rgba(217, 173, 91, 0.2); }
-html[data-input="touch"] .t-note-next { min-height: 44px; padding: 4px 16px; }
-html.font-large .t-note b { font-size: 17.5px; }
+html[data-input="touch"] html.font-large .t-note b { font-size: 17.5px; }
 html.font-large .t-note p { font-size: 15px; }
 .t-load.done { opacity: 0; }
 .t-load-bar { position: relative; width: 100%; height: 5px; border-radius: 3px; background: rgba(217, 173, 91, 0.18); overflow: hidden; }

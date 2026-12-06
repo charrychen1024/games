@@ -7,7 +7,7 @@
  * 规格 E-V1：四种手机横屏视口（667×375、844×390、932×430、800×360）走同一条流程（手机界面：抽屉、“报”“军”钮、命令角标、全屏表单）；
  * 规格 E-V2：手机上另查——地图可见宽度 ≥ 40%（全屏页除外）、同时打开的抽屉或弹层 ≤ 1、所有内容在安全区内（按视口模拟刘海的 safe-area-inset）；
  * 规格 E-V3：竖过来显示全屏旋转提示（不能关），横回来恢复，对局不变。
- * 参数：--viewport=1180x820（可多个，逗号分隔；默认三种平板加四种手机）；PW_BROWSER=webkit 换内核。
+ * 参数：--viewport=1180x820（可多个，逗号分隔；默认三种平板加五种手机（含 568×320 小横屏，2026-12-06 复核补入））；PW_BROWSER=webkit 换内核。
  * 端口：NM_TOUCH_PORT（默认 8293）。
  * 测试脚本里只有“布置局面”（开一场指定的攻城战、读局势数据定位）用 page.evaluate，玩家操作一律是点按与手势。 */
 import { serve } from './serve.mjs';
@@ -18,7 +18,7 @@ const PORT = Number(process.env.NM_TOUCH_PORT) || 8293;
 const OUT = process.env.E2E_OUT ?? 'test-results/touch';
 fs.mkdirSync(OUT, { recursive: true });
 const arg = k => process.argv.find(a => a.startsWith(`--${k}=`))?.split('=')[1];
-const VIEWPORTS = (arg('viewport') ?? process.env.NM_TOUCH_VIEWPORTS ?? '1024x768,1180x820,1366x1024,667x375,844x390,932x430,800x360').split(',').map(s => s.split('x').map(Number));
+const VIEWPORTS = (arg('viewport') ?? process.env.NM_TOUCH_VIEWPORTS ?? '1024x768,1180x820,1366x1024,667x375,844x390,932x430,800x360,568x320').split(',').map(s => s.split('x').map(Number));
 const isPhoneVP = (w, h) => Math.min(w, h) < 600;
 /** 模拟的安全区（左、右、上、下）：iPhone 13/Pro Max 横屏刘海在两侧，SE 没有，安卓按挖孔屏只留左侧 */
 const SAFE = { '844x390': [47, 47, 0, 21], '932x430': [47, 47, 0, 21], '800x360': [24, 0, 0, 0] };
@@ -157,7 +157,7 @@ async function checkLayout(T, label, opts = {}) {
       const fs = parseFloat(cs.fontSize) * z;
       if (fs < 11.95) out.tiny.push(`${name(el)} ${fs.toFixed(1)}px`);
       // 横向滑动条里滑出去的部分、滚动容器里被裁掉的部分不算越界
-      if (out.layout === 'phone' && !inSafe(b) && !el.closest('.dk-row, .pick-cards, .summary, .btouch, .atiles, .entries, .ucards, .db, #panel, #armybar, #menu, #legend, .roster, .ghand, #battle-stage')) out.unsafe.push(`${name(el)} ${Math.round(b.left)},${Math.round(b.top)}–${Math.round(b.right)},${Math.round(b.bottom)}`);
+      if (out.layout === 'phone' && !inSafe(b) && !el.closest('.dk-row, .pick-cards, .summary, .btouch, .atiles, .entries, .ucards, .db, #panel, #armybar, #menu, #legend, .roster, .ghand, .dchoices, #battle-stage')) out.unsafe.push(`${name(el)} ${Math.round(b.left)},${Math.round(b.top)}–${Math.round(b.right)},${Math.round(b.bottom)}`);
     }
     // 不必要的横向滚动条（2026-12-05 玩家反馈）：只有明确要横滑的轨道允许横滚
     out.hbars = [];
@@ -227,7 +227,7 @@ async function basics() {
   const { page } = T;
   await page.goto(`http://127.0.0.1:${PORT}/?sample`);
   await page.evaluate(() => { try { localStorage.clear(); localStorage.setItem('nanming:hint', '9'); sessionStorage.clear(); } catch { /* */ } });
-  await page.reload(); await T.wait(1200);
+  await page.reload(); await page.waitForSelector('#btn-new', { timeout: 20000 }); await T.wait(300);
   const expectTier = p => p.evaluate(() => { const w = innerWidth, h = innerHeight, c = matchMedia('(pointer: coarse)').matches; return Math.min(w, h) < 600 ? 'phone' : w < 1100 || c ? 'tablet' : w >= 1380 ? 'wide' : 'desk'; });
   const sizes = [[1440, 900], [1280, 720], [1024, 768], [844, 390], [390, 844], [1180, 820]];
   const seen = new Set();
@@ -318,7 +318,7 @@ async function flow(w, hgt) {
   const V = `${w}×${hgt}`;
   await page.goto(`http://127.0.0.1:${PORT}/`);
   await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('nanming:onboard', JSON.stringify({ v: 1, prologue: 'seen' })); } catch { /* */ } });
-  await page.reload(); await T.wait(1200);
+  await page.reload(); await page.waitForSelector('#btn-new', { timeout: 20000 }); await T.wait(300);
 
   // 开始 → 选势力 → 开局过场
   await T.tap('#btn-new'); await T.wait(700);
@@ -504,7 +504,7 @@ async function phonePickEnds(w, hgt) {
     const { page } = T;
     await page.goto(`http://127.0.0.1:${PORT}/`);
     await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('nanming:onboard', JSON.stringify({ v: 1, prologue: 'seen' })); } catch { /* */ } });
-    await page.reload(); await T.wait(1200);
+    await page.reload(); await page.waitForSelector('#btn-new', { timeout: 20000 }); await T.wait(300);
     check(`${V} R1204-1 无存档起点：标题页没有“继续”`, !(await T.visible('#btn-continue')));
     await T.tap('#btn-new'); await T.wait(900);
     const id = await page.evaluate(w => { const c = [...document.querySelectorAll('#pick .pcard')]; return (w === 'first' ? c[0] : c[c.length - 1]).id; }, which);
@@ -530,7 +530,7 @@ async function phoneFlow(w, hgt) {
   const V = `${w}×${hgt}`;
   await page.goto(`http://127.0.0.1:${PORT}/`);
   await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* */ } });
-  await page.reload(); await T.wait(1500);
+  await page.reload(); await page.waitForSelector('#btn-new', { timeout: 20000 }); await T.wait(300);
 
   // E2-9 标题页：标题、开始都在屏内
   check(`${V} E2-9 标题页“开始”完整显示在屏内`, await page.evaluate(() => { const b = document.querySelector('#btn-new').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; }));
@@ -663,7 +663,26 @@ async function phoneFlow(w, hgt) {
 
   // D2-7 系统返回：依次关闭弹窗、抽屉
   await tapCity(T, 'nanjing');
-  await T.tap('#act-policy'); await T.wait(450);
+  await T.tap('#act-policy'); await T.wait(1400);   // 等卡牌入场落定再量几何
+  // 卡盘（2026-12-06 复核 5.2）：手机一律单层横向滚动；首卡一屏看全，每张都滑得到、点得着
+  const hand = await page.evaluate(async () => {
+    const row = document.querySelector('#modal .hand-row'); if (!row) return null;
+    const cs = [...row.querySelectorAll('.gcard')];
+    const q0 = cs[0].getBoundingClientRect();
+    const reach = [];
+    for (const g of cs) {
+      g.scrollIntoView({ inline: 'center', block: 'nearest' });
+      await new Promise(r => setTimeout(r, 50));
+      const q = g.getBoundingClientRect();
+      const t = document.elementFromPoint(q.left + q.width / 2, Math.min(q.top + q.height / 2, innerHeight - 1));
+      reach.push(g.contains(t) || t === g);
+    }
+    cs[0].scrollIntoView({ inline: 'start', block: 'nearest' });
+    return { firstFits: q0.top >= 0 && q0.bottom <= innerHeight + 0.5, reach, ox: getComputedStyle(row).overflowX, oy: getComputedStyle(row).overflowY,
+      rowScrolls: row.scrollWidth > row.clientWidth + 1, first: [Math.round(q0.top), Math.round(q0.bottom)], ih: innerHeight };
+  });
+  check(`${V} E2-15 方针卡盘：首卡一屏完整可见`, !!hand?.firstFits, JSON.stringify(hand));
+  check(`${V} E2-15 方针卡盘：单层横向滚动，七张卡都点得着`, !!hand && hand.ox === 'auto' && hand.oy === 'hidden' && hand.reach.length === 7 && hand.reach.every(Boolean), JSON.stringify(hand));
   await page.evaluate(() => history.back()); await T.wait(300);
   check(`${V} D2-7 返回先关弹窗`, !(await T.visible('#modal')) && await T.visible('#panel'));
   await page.evaluate(() => history.back()); await T.wait(300);
