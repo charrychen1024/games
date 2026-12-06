@@ -2,6 +2,7 @@
 import type { Army, ArmyOrder, GameState, Order } from './types';
 import { armiesOf, armyPower, cityDefense, hostile, friendly, topOf, report, nodeName, adjustAtt, citiesOf, stance, setStance, mineSide } from './state';
 import { shortestPath, pathDays, neighbors, distancesFrom, NODE, VICTORY_AREAS } from '../data/geography';
+import { INITIAL_CITIES } from '../data/scenario1644';
 import { canSea, defendingTroops } from './military';
 import { maxRecruit } from './orders';
 import { defectFaction, disband } from './military';
@@ -101,6 +102,25 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
   const claimed = new Set<string>();
   const capNode = fac.capital;
   const idle: { a: Army; power: number; dist: Record<string, number>; here: GameState['cities'][string] | undefined }[] = [];
+  // 代玩守势（2026-12-06 难度复核，B2-4「操作有用」底线）：本方野战之力明显不及接壤之敌时，不再出击占城，专守本境。
+  // 大顺实测 12 局：照旧进攻中位存活 1653 年、城年 47.5；同一套只守不攻 1663 年、96.7——代玩比放任还早亡，
+  // 病根是兵少却仍按「乘虚」「会兵进取」出境送死。只改代玩，不动电脑一方（与「代玩先守本城」同一取舍）。
+  const guardOnly = !!opt.proxy && (() => {
+    const mine = armiesOf(s, f).reduce((n, a) => n + armyPower(a, s), 0);
+    const border = new Set<string>();
+    for (const c of citiesOf(s, f)) for (const nb of neighbors(c.id)) {
+      const ctl = topOf(s, s.cities[nb.to]?.controller ?? '');
+      if (ctl && ctl !== topOf(s, f) && hostile(s, f, ctl)) border.add(ctl);
+    }
+    for (const a of Object.values(s.armies)) if (a.faction !== f && hostile(s, f, a.faction) && citiesOf(s, f).some(c => c.id === a.location || neighbors(c.id).some(nb => nb.to === a.location))) border.add(topOf(s, a.faction));
+    let foe = 0;
+    for (const g of border) foe = Math.max(foe, Object.values(s.armies).filter(a => topOf(s, a.faction) === g).reduce((n, a) => n + armyPower(a, s), 0));
+    // 只在「确已在丢地」时转守：开局城数少了两成以上，且野战之力不及接壤之敌。
+    // 单看兵力比会误伤大清——开局清军野战本就少于大顺、明方，一味转守就再无统一（实测统一率 25%→0）。
+    const start = INITIAL_CITIES[f] ?? 0;
+    const losing = start > 0 && citiesOf(s, f).length < start * 0.8;
+    return losing && foe > mine * 1.6;
+  })();
 
   for (const a of armiesOf(s, f).sort((x, y) => x.id.localeCompare(y.id))) {
     if (a.progress > 0) continue; // 在路上，继续走
@@ -170,7 +190,7 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
     }
     if (help && help.node === a.location && power < help.foe * 1.5) { claimed.add(help.node); continue; }
     // 乘虚：近处（十五日内）有空虚的敌城（守城之力不及我四成、城下无敌军），先取之，不论平日用兵偏重（清军南下之前不越界）
-    if (a.troops >= 3000 && !(here && s.sieges[here.id])) {
+    if (!guardOnly && a.troops >= 3000 && !(here && s.sieges[here.id])) {
       const soft = Object.keys(dist).filter(t => dist[t] > 0 && dist[t] <= 15 && !claimed.has(t)).map(t => s.cities[t])
         .filter(c => c && hostile(s, f, c.controller) && c.controller !== 'helan' && (areaWeight(s, f, NODE[c.id].area) > 0 || topOf(s, c.controller) === topOf(s, s.player))
           && holdStrength(s, c.id) < power * 0.4 && !Object.values(s.armies).some(x => x.location === c.id && hostile(s, f, x.faction) && x.troops >= 1000))
@@ -206,7 +226,7 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
   const vic = opt.proxy ? Object.values(s.cities).filter(c => VICTORY_AREAS.includes(NODE[c.id].area)) : [];
   const late = opt.proxy && vic.filter(c => topOf(s, c.controller) === f).length >= vic.length * 0.6;
   const reach = late ? 150 : fac.overlord ? 12 : f === 'qing' ? 45 : 30;
-  for (let round = 0; round < 3 && idle.length; round++) {
+  for (let round = 0; round < 3 && idle.length && !guardOnly; round++) {
     /* 2026-12-05 审查曾提议放宽远征半径（内陆势力「最近敌城 41 日 > 30 日硬上限」而整月空转）。
        实测否掉了这个改动：放宽到 150 日五家全部在 1653 年前后覆灭；收到 60 日、再改成「只在停摆时放宽」，
        大清终局城数中位仍从 64 掉到 23.5。故半径照旧，改动撤回，数据见 Docs/全面独立审查-2026-12-05.md 第八节。 */
@@ -238,8 +258,12 @@ export function aiOrders(s: GameState, f: string, opt: { proxy?: boolean } = {})
       orders.push({ id: id(), kind: 'army', army: it.a.id, order: best.node === it.a.location ? { kind: 'siege', target: best.node, assault: sum > best.def * 1.5 } : { kind: 'move', target: best.node, attack: true } });
     }
   }
-  // 余者：在敌境则回驻地
+  // 余者：在敌境则回驻地（守势时不论原先是停是走，一律撤回本境最近的城）
   for (const it of idle) {
+    if (guardOnly && it.here && !friendly(s, it.here.controller, f)) {
+      const home = citiesOf(s, f).filter(c => it.dist[c.id] !== undefined).sort((x, y) => it.dist[x.id] - it.dist[y.id])[0];
+      if (home) { orders.push({ id: id(), kind: 'army', army: it.a.id, order: { kind: 'move', target: home.id, attack: false } }); continue; }
+    }
     if (it.a.order.kind === 'hold' && it.here && !friendly(s, it.here.controller, f) && capNode && s.cities[capNode]?.controller === f) {
       orders.push({ id: id(), kind: 'army', army: it.a.id, order: { kind: 'move', target: capNode, attack: false } });
     }

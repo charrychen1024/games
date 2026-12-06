@@ -487,6 +487,28 @@ async function flow(w, hgt) {
   await T.wait(400);
   check(`${V} 打完攻城战回到地图`, !(await T.visible('#battle')));
 
+  // 战中弃城：退往哪座城由玩家挑（2026-12-06 主创要求）
+  {
+    const dp = page.evaluate(() => NM_testBattle('siege', 'def'));
+    await page.waitForSelector('#def-abandon', { timeout: 10000 }).catch(() => {});
+    if (await T.visible('#def-abandon')) {
+      await T.tap('#def-abandon'); await page.waitForSelector('.flee-pick .fp-opt', { timeout: 5000 }).catch(() => {});
+      const fp = await page.evaluate(() => { const el = document.querySelector('.fp-card'); if (!el) return null; const r = el.getBoundingClientRect(); const b = document.querySelector('.fp-opt')?.getBoundingClientRect();
+        return { n: document.querySelectorAll('.fp-opt').length, inside: r.top >= -1 && r.bottom <= innerHeight + 1 && r.left >= -1 && r.right <= innerWidth + 1, hit: Math.round(b?.height ?? 0), layers: el.scrollHeight > el.clientHeight + 1 }; });
+      check(`${V} 弃城选城卡：可退之城供自选，整块在屏内、点按区 ≥44`, !!fp && fp.n >= 2 && fp.inside && fp.hit >= 44, JSON.stringify(fp));
+      await T.tap('#flee-cancel'); await T.wait(250);
+      check(`${V} 「不弃了」回到守城大计`, !(await T.visible('.flee-pick')) && await T.visible('#def-hold'));
+      await T.tap('#def-abandon'); await page.waitForSelector('.flee-pick .fp-opt', { timeout: 5000 }).catch(() => {});
+      const to = await page.evaluate(() => document.querySelector('.fp-opt')?.getAttribute('data-to') ?? null);
+      if (to) await T.tap(`.flee-pick .fp-opt[data-to="${to}"]`);
+      await page.waitForSelector('.sresult', { timeout: 6000 }).catch(() => {});
+      if (await T.visible('.sresult')) await T.tap('.sresult').catch(() => {});
+      const rr = await dp.catch(() => null);
+      check(`${V} 弃城按所选之城退走`, rr?.result?.retreatTo === to, JSON.stringify({ to, got: rr?.result?.retreatTo }));
+      await T.wait(300);
+    }
+  }
+
   // 战机卡可直接点按（D4-5）：样稿野战里由测试抛一张战机卡不现实，改查卡是按钮、无须 Tab
   // 存档 → 读档
   const date = await T.text('#date-label');

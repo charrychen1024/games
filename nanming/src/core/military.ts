@@ -403,7 +403,7 @@ export function applyBattle(s: GameState, b: BattleState, manual: boolean) {
       takeCaptives(s, (b.winner === 'att' ? attArmies : defArmies).filter(a => s.armies[a.id]), b.winner === 'att' ? defLoss : attLoss, b.outcome === 'rout' || b.outcome === 'collapse', b.node);
   } else {
     if (b.winner === 'att' && (b.outcome === 'breach' || b.outcome === 'surrender' || b.outcome === 'abandon')) {
-      capture(s, b.node, b.att.faction, b.outcome === 'surrender' ? '献城' : b.outcome === 'abandon' ? '弃城' : '陷城', b.att.commander, b.att.armies);
+      capture(s, b.node, b.att.faction, b.outcome === 'surrender' ? '献城' : b.outcome === 'abandon' ? '弃城' : '陷城', b.att.commander, b.att.armies, b.retreatTo);
     } else if (b.winner === 'def') {
       // 攻城不克：玩家之军改为围而不攻，不再每月自动强攻、白白折兵；要再攻须重新下令
       const mine = attArmies.filter(a => s.armies[a.id] && mineSide(s, a.faction) && a.order.kind === 'siege' && a.order.assault);
@@ -596,13 +596,19 @@ export function disband(s: GameState, a: Army) {
 
 /** 弃城时守军可退往的本方之城（陆路最近者），无则为 undefined */
 /** 弃城、突围的去处：沿实际可通的粮道（本城之围不算阻断），最近的本方之城；无路可退返回 undefined。与“撤离”同一规矩（2026-11-28 第三轮审查） */
-export function retreatLeg(s: GameState, node: string): { to: string; days: number; path: string[] } | undefined {
+export function retreatOptions(s: GameState, node: string): { to: string; days: number; path: string[] }[] {
   const own = s.cities[node]?.controller;
-  if (!own) return undefined;
+  if (!own) return [];
   const view = { ...s, sieges: Object.fromEntries(Object.entries(s.sieges).filter(([k]) => k !== node)) } as GameState;
   return Object.values(s.cities).filter(x => x.id !== node && x.controller === own && !s.sieges[x.id])
     .map(x => ({ x, leg: supplyRoute(view, own, node, x.id) })).filter(o => !o.leg.reason).sort((a, b) => a.leg.days - b.leg.days)
-    .map(o => ({ to: o.x.id, days: o.leg.days, path: o.leg.path }))[0];
+    .map(o => ({ to: o.x.id, days: o.leg.days, path: o.leg.path }));
+}
+/** 去处由玩家指定时先核一遍（仍是本方、未被围、粮道可通）；不合规矩或未指定则退回最近者。
+ *  2026-12-06 主创要求：战中弃城也要能自己选退往哪座城，不再由系统一手包办。 */
+export function retreatLeg(s: GameState, node: string, to?: string): { to: string; days: number; path: string[] } | undefined {
+  const all = retreatOptions(s, node);
+  return (to ? all.find(o => o.to === to) : undefined) ?? all[0];
 }
 export function retreatCity(s: GameState, node: string): string | undefined { return retreatLeg(s, node)?.to; }
 
@@ -613,7 +619,7 @@ export const evacuatedEmpty = (s: GameState, node: string) => {
 };
 
 /** 易主：陷城 / 献城 / 归附 */
-export function capture(s: GameState, node: string, newCtrl: string, how: '陷城' | '献城' | '归附' | '弃城', by?: string, participants = s.sieges[node]?.armies) {
+export function capture(s: GameState, node: string, newCtrl: string, how: '陷城' | '献城' | '归附' | '弃城', by?: string, participants = s.sieges[node]?.armies, retreatTo?: string) {
   const c = s.cities[node];
   const old = c.controller;
   if (old === newCtrl) return;
@@ -621,13 +627,13 @@ export function capture(s: GameState, node: string, newCtrl: string, how: '陷�
     .filter(a => a.faction === newCtrl && a.troops > 0 && (!participants || participants.includes(a.id)))
     .sort((a, b) => b.troops - a.troops || a.id.localeCompare(b.id));
   const lead = occupiers[0];
-  // 弃城：守军带走八成兵马与半数府库，退往最近的本方之城；主官随军而走
+  // 弃城：守军带走八成兵马与半数府库，退往玩家所选（未选则最近）的本方之城；主官随军而走
   let fled = '';
   // 已先撤空之城：兵银粮早随撤离而走，不再分走一次
   const preEvac = how === '弃城' && evacuatedEmpty(s, node);
   if (how === '弃城' && preEvac) fled = '守军先已撤离，城中空虚';
   else if (how === '弃城') {
-    const leg = retreatLeg(s, node);
+    const leg = retreatLeg(s, node, retreatTo);
     const dest = leg ? s.cities[leg.to] : undefined;
     if (leg && dest) {
       const src0 = { kind: 'battle' as const, ref: `弃城:${node}` };

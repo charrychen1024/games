@@ -1,7 +1,9 @@
 /* 新攻城战（即时模拟）：见 Docs/战斗重做方案-2026-11-24.md */
 import { describe, it, expect } from 'vitest';
 import { createBattle, makeSide, type BattleState } from '../src/core/battle';
-import { createSiege, stepSiege, aiCommands, runSiege, toBattleResult, armyStrength, SEGMENTS, GATE_SEG, type SiegeSim } from '../src/core/siege';
+import { createSiege, stepSiege, aiCommands, runSiege, toBattleResult, armyStrength, SEGMENTS, GATE_SEG, defDecision, type SiegeSim } from '../src/core/siege';
+import { createState1644 } from '../src/data/scenario1644';
+import { retreatOptions, retreatLeg, capture } from '../src/core/military';
 
 function side(name: string, troops: number, o: Partial<{ gun: number; cav: number; tong: number; morale: number; surrender: number }> = {}) {
   const gun = o.gun ?? 0.15, cav = o.cav ?? 0.15;
@@ -142,5 +144,52 @@ describe('新攻城战：写回战役', () => {
     const sum = (x: BattleState['att']) => x.lanes.reduce((n, l) => n + l.troops, 0) + (x.reserve ?? 0);
     expect(sum(r.att)).toBeLessThan(45000);
     expect(sum(r.def)).toBeLessThan(6000);
+  });
+});
+
+describe('弃城突围：退往哪座城由玩家选（2026-12-06 主创要求）', () => {
+  it('defDecision 记下所选之城，战果带出 retreatTo', () => {
+    const sim = createSiege(siegeB(30000, 8000, 60));
+    defDecision(sim, 'abandon', 'tongguan');
+    const r = toBattleResult(siegeB(30000, 8000, 60), sim);
+    expect(r.outcome).toBe('abandon');
+    expect(r.retreatTo).toBe('tongguan');
+  });
+
+  it('未选城则不带 retreatTo（沿用最近的本方城）', () => {
+    const sim = createSiege(siegeB(30000, 8000, 60));
+    defDecision(sim, 'abandon');
+    expect(toBattleResult(siegeB(30000, 8000, 60), sim).retreatTo).toBeUndefined();
+  });
+
+  it('retreatLeg：指定可达之城即用它，不可达或不属本方则退回最近者', () => {
+    const s = createState1644();
+    const node = 'xian';                       // 大顺都城，四周皆本方之城
+    const all = retreatOptions(s, node);
+    expect(all.length).toBeGreaterThan(1);
+    expect(all.map(o => o.days)).toEqual([...all.map(o => o.days)].sort((a, b) => a - b));
+    const far = all[all.length - 1];
+    expect(retreatLeg(s, node, far.to)?.to).toBe(far.to);
+    expect(retreatLeg(s, node)?.to).toBe(all[0].to);
+    expect(retreatLeg(s, node, 'nanjing')?.to).toBe(all[0].to);   // 敌城：不作数
+    expect(retreatLeg(s, node, 'nowhere')?.to).toBe(all[0].to);
+  });
+
+  it('弃城结算把兵银送到所选之城，不是最近那座', () => {
+    const s = createState1644();
+    const node = 'xian', all = retreatOptions(s, node);
+    const far = all[all.length - 1], near = all[0];
+    const g0 = s.cities[node].garrison, sv0 = s.cities[node].silver;
+    const far0 = s.cities[far.to].garrison, near0 = s.cities[near.to].garrison;
+    s.sieges[node] = { attacker: 'qing', armies: [], months: 1, gate: 1 } as any;
+    capture(s, node, 'qing', '弃城', undefined, [], far.to);
+    const took = Math.round(g0 * 0.8);
+    if (Math.ceil(far.days / 30) > 1) {
+      expect((s.convoys ?? []).some(c => c.to === far.to && c.troops === took)).toBe(true);
+    } else {
+      expect(s.cities[far.to].garrison).toBe(far0 + took);
+    }
+    expect(s.cities[near.to].garrison).toBe(near0);
+    expect(s.cities[node].silver).toBe(sv0 - Math.round(sv0 * 0.5));
   });
 });

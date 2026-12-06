@@ -339,3 +339,23 @@ html.reduced .bh-pips i.now { animation: none; }
 .tabs2 { display: flex; gap: 6px; margin-bottom: 6px; }
 .tab2 { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px; border-radius: 7px; border: 1.5px solid rgba(240, 207, 134, 0.4); background: rgba(0, 0, 0, 0.3); font-weight: 700; }
 .tab2 .ic { width: 18px; height: 18px; } .tab2.on { background: linear-gradient(180deg, #9a2c1c, #4a120a); border-color: var(--gold); color: #fff3d9; } .tab2:disabled { opacity: 0.4; }
+
+/* 战中弃城选城（2026-12-06 主创要求）：盖在战场之上，选一城即走，Esc 或「不弃了」回战场 */
+.flee-pick { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: rgba(8, 5, 3, 0.72); backdrop-filter: blur(2px); padding: 12px; }
+.fp-card { width: min(560px, 100%); max-height: 88%; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+  padding: 14px; border-radius: 14px; border: 1px solid rgba(217, 178, 106, 0.4); background: linear-gradient(180deg, #241811, #17100b); box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55); }
+.fp-head { display: flex; align-items: center; gap: 8px; color: #f3e2c2; font-size: 17px; }
+.fp-head .ic { width: 22px; height: 22px; color: var(--gold); }
+.fp-note { color: #c9b291; line-height: 1.5; }
+.fp-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.fp-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 56px; padding: 8px 10px; text-align: left;
+  border-radius: 10px; border: 1px solid rgba(217, 178, 106, 0.32); background: rgba(58, 38, 24, 0.6); color: #f0dfbe; }
+.fp-opt .ic { width: 18px; height: 18px; color: var(--gold); }
+.fp-opt b { font-size: 15px; }
+.fp-opt small { color: #bda684; font-size: 12px; }
+.fp-opt:hover, .fp-opt:focus-visible { border-color: var(--gold); background: rgba(96, 58, 30, 0.75); }
+.fp-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px; }
+.fp-foot .btn { min-height: 44px; }
+html[data-layout="phone"] .fp-list { grid-template-columns: 1fr; }
+html[data-layout="phone"] .fp-card { padding: 10px; gap: 6px; }
+html[data-layout="phone"] .fp-head { font-size: 15px; }

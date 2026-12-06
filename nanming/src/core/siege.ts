@@ -60,6 +60,8 @@ export interface SiegeSim {
   over?: { t: number; winner: 'att' | 'def'; outcome: 'breach' | 'surrender' | 'repulsed' | 'retreat' | 'collapse' | 'abandon' | 'blockade' };
   att: Pick<BattleSide, 'name' | 'commanderName' | 'tong' | 'mix' | 'wai' | 'surrender'> & { start: number; morale0: number };
   def: Pick<BattleSide, 'name' | 'commanderName' | 'tong' | 'mix' | 'wai' | 'surrender'> & { start: number; morale0: number };
+  /** 弃城突围的去处（玩家在战中选城时记下） */
+  retreatTo?: string;
   weather: string;
   flags: Record<string, number>;
   /** 鼓舞（擂鼓）剩余时间与冷却 */
@@ -173,9 +175,10 @@ export function legal(u: SUnit, o: SOrder): boolean {
   return false;
 }
 /** 守方大计：开城投降，或弃城突围（守军退走，交战中的营伍折损一成五） */
-export function defDecision(sim: SiegeSim, d: 'surrender' | 'abandon') {
+export function defDecision(sim: SiegeSim, d: 'surrender' | 'abandon', retreatTo?: string) {
   if (sim.over || sim.flags.noDispose) return;
   sim.flags.cityDecision = 1;
+  if (d === 'abandon' && retreatTo) sim.retreatTo = retreatTo;
   if (d === 'surrender') { end(sim, 'att', 'surrender', `${sim.def.commanderName}开城出降。`); return; }
   for (const u of sim.units) if (u.side === 'def' && u.troops >= 1 && u.state !== 'gone') { if (u.engaged || u.state === 'sortie') u.troops *= 0.85; u.state = 'gone'; }
   end(sim, 'att', 'abandon', `${sim.def.commanderName}弃城突围，率残部退走。`);
@@ -680,6 +683,7 @@ export function toBattleResult(b: BattleState, sim: SiegeSim): BattleState {
   r.winner = sim.over?.winner ?? 'def';
   r.outcome = sim.over?.outcome === 'collapse' ? 'surrender' : sim.over?.outcome ?? 'held';
   if (sim.flags.cityDecision && (r.outcome === 'surrender' || r.outcome === 'abandon')) r.cityDecision = r.outcome;
+  if (r.outcome === 'abandon' && sim.retreatTo) r.retreatTo = sim.retreatTo;
   if (r.outcome === 'surrender') r.surrendered = true;
   r.round = Math.max(1, Math.round(sim.t / 30));
   // 各段城防、城门完好程度留给下一战（同一场围城）

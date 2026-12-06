@@ -197,6 +197,13 @@ export const ARMIES_1644: Army[] = [
 ];
 
 /** 完整剧本：自选一家，自甲申五月玩到壬寅年末 */
+/** 开局各家城数（静态表算一次）：代玩判断「是否在丢地」用，见 core/ai 的守势判据。 */
+export const INITIAL_CITIES: Record<string, number> = (() => {
+  const n: Record<string, number> = {};
+  for (const node of NODES) { if (node.kind === 'outland') continue; const c = CITY_ROWS[node.id]?.[0]; if (typeof c === 'string') n[c] = (n[c] ?? 0) + 1; }
+  return n;
+})();
+
 export function createGame(player: string, seed = 1644): GameState {
   const s = createState1644(seed);
   if (!s.factions[player]?.playable) throw new Error('不可选的势力：' + player);

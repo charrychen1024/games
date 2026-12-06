@@ -4,6 +4,7 @@ import { createGame } from '../src/data/scenario1644';
 import { planFor, aiAttrition, ruleAttrition } from '../src/core/ai';
 import { runMonthWith, fixedPick } from '../src/core/proxy';
 import { orderBudget, ordersUsed, projectOrders, validateOrder } from '../src/core/orders';
+import { citiesOf } from '../src/core/state';
 import type { GameState, Order } from '../src/core/types';
 
 /** 按玩家排令的方式逐道校验：每一道都按前面已排命令之后的局面校验，总数不超过政令次数 */
@@ -37,6 +38,21 @@ describe('B2-1a 代玩电脑', () => {
     planFor(s, s.player);
     expect(JSON.stringify(s)).toBe(before);
   });
+
+  // 2026-12-06 难度复核：代玩在弱家身上照旧出境进攻，把野战军赔光、城跟着丢，竟比不下令还早亡
+  // （大顺 12 局中位 1653 年对放任 1662 年）。改为「确已在丢地且野战不及敌」才转守；清廷开局照常进取。
+  for (const seed of [1, 4]) it(`B2-4 大顺代玩四年内不再覆灭（种子 ${seed}，原为 1646／1651 年亡）`, () => {
+    let s = createGame('shun', seed);
+    for (let m = 0; m < 48 && !s.ended; m++) s = runMonthWith(s, true).state;
+    expect(!!s.factions.shun.defunct).toBe(false);
+    expect(citiesOf(s, 'shun').length).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('B2-4 守势判据不误伤大清：前十二个月仍在进取', () => {
+    let s = createGame('qing', 3); const start = citiesOf(s, 'qing').length;
+    for (let m = 0; m < 12 && !s.ended; m++) s = runMonthWith(s, true).state;
+    expect(citiesOf(s, 'qing').length).toBeGreaterThan(start);
+  }, 120_000);
 
   it('B2-1a 固定抉择：取第一个未禁用的选项', () => {
     const a = fixedPick({ type: 'choice', choice: { eventId: 'x', title: '', text: '', options: [{ label: 'a', desc: '', disabled: '不可' }, { label: 'b', desc: '' }] } });

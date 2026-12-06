@@ -985,6 +985,28 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
     await pd.catch(() => {});
     await wait(400);
   }
+  // 战中弃城：退往哪座城由玩家自己挑（2026-12-06 主创要求；原先系统一手包办退往最近之城）
+  {
+    const done = page.evaluate(() => NM_testBattle('siege', 'def'));
+    await page.waitForSelector('#def-abandon', { timeout: 8000 }).catch(() => {});
+    await page.click('#def-abandon').catch(() => {});
+    await page.waitForSelector('.flee-pick .fp-opt', { timeout: 5000 }).catch(() => {});
+    const opts = await page.$$eval('.flee-pick .fp-opt', els => els.map(e => e.getAttribute('data-to'))).catch(() => []);
+    check('弃城突围：开选城卡，列出可退的本方城供玩家自选', opts.length >= 2, JSON.stringify(opts));
+    const note = await text('.flee-pick .fp-note');
+    check('选城卡写明带走多少守军府库、且不可撤回', /守军/.test(note) && /府库/.test(note) && /不可撤回/.test(note), note);
+    await page.click('#flee-cancel').catch(() => {}); await wait(250);
+    check('「不弃了」回到守城大计，城未易手', !(await visible('.flee-pick')) && await visible('#def-hold'));
+    await page.click('#def-abandon').catch(() => {});
+    await page.waitForSelector('.flee-pick .fp-opt', { timeout: 5000 }).catch(() => {});
+    const to = opts[opts.length - 1];
+    await page.click(`.flee-pick .fp-opt[data-to="${to}"]`).catch(() => {});
+    await page.waitForSelector('.sresult', { timeout: 5000 }).catch(() => {});
+    await page.click('.sresult').catch(() => {});
+    const r = await done.catch(() => null);
+    check('弃城按所选之城退走（不是最近那座）', r?.result?.retreatTo === to, JSON.stringify({ to, got: r?.result?.retreatTo }));
+    await wait(300);
+  }
   console.log('战斗画面：一开场即交战，只在战场上下令');
   const unitXY = id => page.evaluate(id => { const v = NM_siege.view; const q = v.unitScreen(id); const r = v.cv.getBoundingClientRect(); return [r.left + q[0], r.top + q[1]]; }, id);
   for (const kind of ['field', 'naval']) {

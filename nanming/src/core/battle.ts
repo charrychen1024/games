@@ -59,6 +59,8 @@ export interface BattleState {
   surrendered?: boolean;
   /** 守方主动处置城池；军心崩溃及攻方劝降不带此项。 */
   cityDecision?: 'surrender' | 'abandon';
+  /** 弃城突围退往何城（玩家所选；不填则按最近的本方城） */
+  retreatTo?: string;
   defenderLosses?: Record<string, number>;
   /** 攻城：上一战留下的各段城防与城门完好程度（0—1），本战从这里打起 */
   segs?: number[];
