@@ -49,7 +49,8 @@ export async function idbKV(name = 'nanming', idb: IDBFactory | undefined = glob
     remove: async k => { const s = tx('readwrite'); s.delete(k); await guard(done(s)); },
     entries: async () => {
       const s = tx('readonly');
-      const [keys, vals] = await Promise.all([req(s.getAllKeys()), req(s.getAll())]);
+      // 也要套超时：数据库挂起时旧写法让 openDualKV 永不返回，首屏只剩「载入太久」，重试照样卡（2026-12-06 代码审查 M4）
+      const [keys, vals] = await guard(Promise.all([req(s.getAllKeys()), req(s.getAll())]));
       return keys.map((k, i) => [String(k), vals[i] as string]);
     },
   };
@@ -66,6 +67,13 @@ export function stamp(key: string, value: string): number | null {
 export function progressOf(key: string, value: string): number | null {
   if (!key.startsWith('slot:')) return null;
   try { return deserialize(value).state.turn; } catch { return null; }
+}
+
+/** 存档槽里是哪一局（种子＋所扮势力）；读不出返回 null。
+ *  用来分辨「同一局续存」与「换了一局」：前者不该顶掉「上一份」，后者必须留底（2026-12-06 代码审查 2.1、M2） */
+export function runOf(key: string, value: string): string | null {
+  if (!key.startsWith('slot:')) return null;
+  try { const s = deserialize(value).state; return `${s.seed}|${s.player}`; } catch { return null; }
 }
 
 export interface DualKV extends KV {
@@ -97,16 +105,16 @@ export async function openDualKV(local: KV & { volatile?: boolean }, idb: AsyncK
   const needsDurable = new Map<string, boolean>();
   let revision = 0;
   let chain: Promise<unknown> = Promise.resolve();
-  /** 被取代的那份留作 `slot:x:prev`，两处都留。
-   *  进度倒退（并发标签页、误覆盖）一律留并记 `regressed`；手动栏的每次覆盖也留一份「上一份」，
-   *  不论回合高低——覆盖确认里许了这个承诺，同回合或更高回合的不同战役不能悄悄没了（2026-12-06 复核 P1-4）。
-   *  自动栏不做逐月留底，免得每月都算一次「上一份」。 */
+  /** 被取代的那份留作 `slot:x:prev`，两处都留。判据是「换了一局没有」，不是槽位类型：
+   *  进度倒退（并发标签页、误覆盖）一律留并记 `regressed`；换成另一局（种子或所扮势力不同）也留，
+   *  **自动栏与样稿栏同样留**——标题页导入别人的单档会直接写自动栏，原先不留底，长局就此消失
+   *  （2026-12-06 代码审查 2.1）。同一局逐月续存则不动「上一份」，免得两三次续存就把真正要留的那局挤掉（M2）。 */
   const backup = (k: string, old: string, next: string) => {
     if (!k.startsWith('slot:') || k.endsWith(':prev')) return;
     const po = progressOf(k, old), pn = progressOf(k, next);
     if (po == null || pn == null) return;
-    const back = po > pn, manual = k === 'slot:1' || k === 'slot:2' || k === 'slot:3';
-    if (!back && !manual) return;
+    const back = po > pn, otherRun = runOf(k, old) !== runOf(k, next);
+    if (!back && !otherRun) return;
     const pk = k + ':prev';
     if (local.get(pk) === old) return;
     local.set(pk, old);

@@ -57,11 +57,9 @@ export function openInfo(app: App) {
         h('b', null, '有事找作者'),
         h('small', null, '玩法疑问、发现的错处、想加的东西，都欢迎说一声；报错时可把下面的错误记录一并复制发来。'),
         h('a', { class: 'ac-line', id: 'about-mail', href: 'mailto:charrychen1024@gmail.com?subject=' + encodeURIComponent('《南明 · 甲申以后》反馈') }, ic('envoy'), h('span', null, 'charrychen1024@gmail.com')),
-        // 抖音号只写出来、不做外链：个人主页链接因人而异，扫右边的码或按号搜索最稳
+        // 抖音号只写出来、不做外链：个人主页链接因人而异，按号搜索最稳。二维码试过，显示不全也不好看，去掉（2026-12-06 主创）
         h('div', { class: 'ac-line', id: 'about-douyin' }, ic('star'), h('span', null, '抖音：小小石斑 · 抖音号 29181200991'))),
-      h('div', { class: 'ac-qr' },
-        h('img', { src: 'author-qr.png', alt: '作者抖音二维码：小小石斑', width: '360', height: '360', loading: 'lazy', decoding: 'async' }),
-        h('small', null, '抖音扫一扫'))),
+      ),
     h('div', { class: 'set-k' }, ic('report'), h('b', null, '错误记录'), h('small', null, '最近 20 条 · 只存本机，反馈时可复制')),
     list],
   [{ label: '复制', icon: 'report', id: 'err-copy-all', onclick: () => { void copyText(errorText(errorLog(kv))).then(ok => app.toast(ok ? '已复制' : '复制失败', 'info')); return false; } },

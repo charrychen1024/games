@@ -20,8 +20,9 @@ let persistAsked = false;
 
 /** 这一栏原有的一局是否会被换掉（2026-12-06 复核 P1-4）：标签一样也可能是另一局（同势力同月份、不同种子或不同势力），
  *  只比标签会漏问。同一局续存不问。 */
-export function needsOverwriteConfirm(old: { label: string; state: GameState }, s: GameState, label: string): boolean {
-  return !(old.label === label && old.state.seed === s.seed && old.state.player === s.player);
+export function needsOverwriteConfirm(old: { label: string; state: GameState }, s: GameState, _label?: string): boolean {
+  // 只看是不是同一局（种子＋所扮势力）；标签含年月，同一局隔月续存不该每次都问（2026-12-06 代码审查 M2）
+  return !(old.state.seed === s.seed && old.state.player === s.player);
 }
 
 export const savesDialog = {
@@ -184,9 +185,16 @@ export const savesDialog = {
     try { text = await fl.text(); } catch (err) { this.toast('导入失败：' + (err as Error).message, 'close'); return; }
     const list = bundleSlots(text);
     const clash = (list ?? []).filter(s => this.kv.get('slot:' + s));
-    const single = !list && !!this.s;
+    // 单档导入会写进自动栏（样稿写样稿栏）。标题页时 this.s 为空，原先就不问，
+    // 直接顶掉自己玩了很久的那局且不留底（2026-12-06 代码审查 2.1）。改看目标槽里有没有东西。
+    let target: Slot | null = null;
+    if (!list) {
+      try { target = JSON.parse(text)?.state?.scenario === 'full' ? 'sample' : 'auto'; } catch { target = 'auto'; }
+      if (!this.kv.get('slot:' + target)) target = null;
+    }
+    const single = !list && (!!this.s || !!target);
     if (clash.length || single) {
-      const what = clash.length ? `存档 ${clash.join('、')}` : '当前这一局';
+      const what = clash.length ? `存档 ${clash.join('、')}` : target ? `自动存档（${loadFrom(this.kv, target)?.label ?? '已有的一局'}）` : '当前这一局';
       this.modal('close', '导入会覆盖已有进度', `${what}将被文件里的内容取代`, [
         h('div', { class: 'save-note warn' }, ic('info'), '建议先把现有存档导出留底，再导入。'),
       ], [

@@ -15,7 +15,12 @@ export function fixedPick(it: Interrupt, keepIndependent = false): Answer {
   const ok = it.choice.options.map((o, i) => ({ o, i })).filter(x => !x.o.disabled);
   if (!ok.length) return { type: 'choice', index: 0 };
   if (keepIndependent) {
-    const submits = (o: { label: string; desc?: string }) => /改奉|称臣|归附|受封|听.*号令/.test(o.label + (o.desc ?? ''));
+    // 先看有没有结构化标记：只要有一项标了 submit，就只认标记，不再按文字猜。
+    // 旧写法把「受其献城」（别人献城给你，desc 里有「随之归附」）和忠贞营的「议和而不受封」也当成称臣，
+    // 代玩白白放弃送上门的城、照旧受明封号，难度星级因此测歪（2026-12-06 代码审查 M1）。
+    const marked = ok.some(x => x.o.submit !== undefined);
+    const submits = (o: { label: string; desc?: string; submit?: boolean }) =>
+      marked ? o.submit === true : /改奉|称臣|归附|受封|听.*号令/.test(o.label + (o.desc ?? ''));
     const free = ok.find(x => !submits(x.o));
     if (free && ok.some(x => submits(x.o))) return { type: 'choice', index: free.i };
   }

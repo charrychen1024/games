@@ -1,5 +1,5 @@
 /* 输入层接到 DOM（规格 A2-1、A2-2、A2-8）：pointer 事件 → 识别器 → 意图回调。触屏不再单独监听 touch 事件 */
-import { createGesture, inputKindOf, type GestureOpts, type Intent, type PtrKind } from './gesture';
+import { createGesture, type GestureOpts, type Intent, type PtrKind } from './gesture';
 
 /** 滚轮位移换算成像素：0=像素，1=行（约 16px），2=页（一屏高）。Firefox 的行模式与像素模式因此缩放一致 */
 export const wheelPx = (e: { deltaY: number; deltaMode: number }, pageH = typeof window !== 'undefined' ? window.innerHeight : 800) =>
@@ -57,7 +57,22 @@ export function trackInput(root: HTMLElement = document.documentElement) {
   const set = (k: 'mouse' | 'touch') => { lastKind = k; if (root.dataset.input !== k) root.dataset.input = k; };
   set(coarse ? 'touch' : 'mouse');
   // 鼠标只靠移动也算（外接鼠标的平板）；触屏的移动必先按下
-  const f = (e: PointerEvent) => { if (e.type === 'pointerdown' || e.pointerType === 'mouse') set(inputKindOf(e.pointerType)); };
+  const ghosts = tapGhosts();
+  const f = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') { if (e.type !== 'pointermove' || !ghosts.is(e.clientX, e.clientY)) set('mouse'); }
+    else if (e.type === 'pointerdown') { ghosts.add(e.clientX, e.clientY); set('touch'); }
+  };
   document.addEventListener('pointerdown', f, true);
   document.addEventListener('pointermove', f, true);
+}
+
+/** 页面滚动或重排之后，浏览器会在上一次点按的位置补发一次「鼠标移动」（WebKit、Chrome 都有）。
+ *  那并不是鼠标真的动了：照它切换输入方式，触屏操作条会在点按之后自己消失（规格 A2-8；2026-12-06 触屏测试复核）。
+ *  这里记下最近几次点按的位置，落在同一点的鼠标移动不算数；鼠标真动一下，坐标就变了。 */
+export function tapGhosts() {
+  const pts: [number, number][] = [];
+  return {
+    add(x: number, y: number) { pts.push([x, y]); if (pts.length > 4) pts.shift(); },
+    is(x: number, y: number) { return pts.some(([a, b]) => Math.abs(a - x) <= 1 && Math.abs(b - y) <= 1); },
+  };
 }

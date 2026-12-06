@@ -238,6 +238,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     const hint = inputKind() === 'touch' && phase === 'fight' && !!selUnit();
     if (sview) sview.hintSegs = hint;
     if (fview) fview.hintFoes = hint;
+    // 营卡横滑位置要留住：下令、战法、伏兵都会重绘，归零会把玩家刚翻到的那几营甩出视野（2026-12-06 代码审查 M6）
+    const keepScroll = ui.querySelector<HTMLElement>('.ucards')?.scrollLeft ?? 0;
     clear(ui);
     ui.className = 'rt-ui';
     if (phase === 'deploy' && siege && side === 'def') {
@@ -345,6 +347,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     }
     ui.append(h('div', { class: 'su-body' }, cards, all),
       touchWide() && speedBox ? h('div', { class: 'su-foot' }, touchBar(), speedBox) : touchBar());
+    if (keepScroll) cards.scrollLeft = keepScroll;
+    revealCard(view.selected);
     renderTray();
   }
   /** 营卡一行放不下时横向滚动：选中的营必须露出来。

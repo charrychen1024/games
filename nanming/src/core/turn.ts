@@ -182,7 +182,7 @@ export function* resolveMonth(input: GameState, playerOrders: Order[], events: E
       markTale(s);
       let result = '', picked = '';
       if (inc.choices?.length) {
-        const ans = yield { type: 'choice', choice: { eventId: 'inc:' + inc.kind, tone: inc.tone, title: inc.title, text: inc.text, options: inc.choices.map(c => ({ label: c.label, desc: c.desc })) } };
+        const ans = yield { type: 'choice', choice: { eventId: 'inc:' + inc.kind, tone: inc.tone, title: inc.title, text: inc.text, options: inc.choices.map(c => ({ label: c.label, desc: c.desc, submit: c.submit })) } };
         const idx = ans?.type === 'choice' ? Math.max(0, Math.min(inc.choices.length - 1, ans.index)) : 0;
         picked = inc.choices[idx].label;
         result = inc.choices[idx].apply(s);

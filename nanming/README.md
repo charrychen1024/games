@@ -73,7 +73,7 @@ npm test           # 规则核心测试（vitest，含制作要求第六节的�
 npm run build      # 字体子集 + 类型检查 + 构建到 dist/（构建产物提交到仓库，供 GitHub Pages 使用）
 npm run e2e        # 端到端测试：用浏览器真实操作选势力、下令、推进、存读档、自立、手动守城、断网刷新，截图写入 test-results/
 npm run e2e:webkit # 同上，换 WebKit（Safari 内核）；e2e:firefox 换 Firefox
-npm run e2e:touch  # 平板三档、手机横屏四档的触屏流程与布局检查
+npm run e2e:touch  # 平板三档、手机五档（含 568×320）的触屏流程与布局检查，各档另走一遍竖屏
 npm run soak       # 九类规则不变量的深度扫描（耗时较长）
 npm run fonts      # 只重新生成字体子集（build 会自动做）
 npx vitest run tests/replays.test.ts tests/proxy.test.ts  # 代玩电脑与统一回放

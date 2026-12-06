@@ -3,12 +3,24 @@
  * 带哈希的资源（assets/）：先查缓存，安装时整批预取，断网也能玩。
  * 入口页：先走网络，取不到再用缓存——在线时总能拿到新版入口，新版资源随之按需取。
  * 新版 sw.js 装好后停在“等待”，不抢正在玩的页面；页面发来 SKIP_WAITING（玩家点“刷新”）才接管。 */
-const VERSION = "7cf4f77f38";
-const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-CFpVtau4.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-DdnGZUtF.css","assets/index-T3mgZWOt.js","assets/lazyDialogs-BLYqzhJp.js","assets/ma-shan-zheng-BjaxdCq9.woff2","assets/military-DIL29C3N.js","assets/newsArt-TpMUcVAW.js","assets/noto-serif-sc-500-DA-sgbdS.woff2","assets/people-BqEJa2Kj.js","assets/persist-CZM8YFj5.js","assets/portrait-D05Su0ZQ.js","assets/prologue-Beqr74Z2.js","assets/relief-BSAbC6sP.webp","assets/resolve-ZIjiBe_8.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-D2mR9Ub9.js","assets/settings-B9MN3RZU.js","assets/turn-C0HkFHIf.js","author-qr.png","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
+const VERSION = "7bef3295f4";
+const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-DuEp-Cvs.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-3oZKVKb-.js","assets/index-Iaa_4uaI.css","assets/lazyDialogs-D6WgJi_s.js","assets/ma-shan-zheng-033h0CJg.woff2","assets/military-DIL29C3N.js","assets/newsArt-CU4_NojN.js","assets/noto-serif-sc-500-CJDti5O2.woff2","assets/people-BqEJa2Kj.js","assets/persist-Cmz8uL4D.js","assets/portrait-D05Su0ZQ.js","assets/prologue-BA3dJQ9i.js","assets/relief-BSAbC6sP.webp","assets/resolve-Bg6CLAiF.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-qNmbWG8o.js","assets/settings-B5Apv2td.js","assets/turn-6Y4DxgnB.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
 const CACHE = 'nanming-' + VERSION;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)));
+  // 逐个取、坏了跳过：addAll 是「一个失败整批作废」，清单里少一个文件就整站没有离线能力
+  // （2026-12-06 代码审查 M10）。入口页与主脚本必须成功，其余尽力而为。
+  e.waitUntil(caches.open(CACHE).then(async c => {
+    const must = new Set(['./', ...PRECACHE.filter(f => /^assets\/index-.*\.js$/.test(f))]);
+    const results = await Promise.allSettled(PRECACHE.map(async f => {
+      const res = await fetch(f, { cache: 'reload' });   // 绕开 HTTP 缓存，免得存进旧入口页
+      if (!res.ok) throw new Error(f + ' ' + res.status);
+      await c.put(f, res.clone());
+    }));
+    const bad = results.map((r, i) => r.status === 'rejected' ? PRECACHE[i] : null).filter(Boolean);
+    if (bad.some(f => must.has(f))) throw new Error('关键资源预取失败：' + bad.join(', '));
+    if (bad.length) console.warn('[sw] 跳过预取', bad);
+  }));
 });
 
 self.addEventListener('activate', e => {

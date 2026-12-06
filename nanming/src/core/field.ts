@@ -994,7 +994,9 @@ function lurkAll(sim: FieldSim, dt: number) {
     u.lurk = 0;
     // 出林之后只在行进接敌途中保持隐蔽；停下、驻扎、射击即现形。用“伏兵”计所隐者不在此限。
     // 2026-12-05 审查：旧写法以 lurk 为门闩，离林那一拍清零后再不进此支，hidden 永不解除，敌营射之零伤。
-    if (u.hidden && !u.hiddenByPlot && !woods && u.state !== 'move') u.hidden = false;
+    // 开火或接战即现形，林中也不例外（2026-12-06 代码审查 2.3：只在出林时现形，
+    // 林里连射十秒敌方零伤，等于无敌）。用「伏兵」计所隐者不在此限。
+    if (u.hidden && !u.hiddenByPlot && (u.state === 'shoot' || u.engaged || (!woods && u.state !== 'move'))) u.hidden = false;
   }
 }
 

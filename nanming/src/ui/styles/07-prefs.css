@@ -16,10 +16,6 @@ html.font-large #modal .dialog > .dh, html.font-large #modal .dialog > .db, html
 .author-card .ac-line { display: flex; align-items: center; gap: 6px; color: var(--gold-2); font-size: 13.5px; font-weight: 700; text-decoration: none; word-break: break-all; }
 .author-card .ac-line:hover { color: #fff3d9; text-decoration: underline; }
 .author-card .ac-line .ic { width: 17px; height: 17px; flex: none; }
-.author-card .ac-qr { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.author-card .ac-qr img { width: 108px; height: 108px; border-radius: 50%; background: #fff; padding: 3px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
-.author-card .ac-qr small { color: var(--dim); font-size: 11.5px; }
-@media (max-width: 560px) { .author-card { flex-direction: column; align-items: flex-start; } .author-card .ac-qr { align-self: center; } }
 
 /* 设置面板 */
 .set-list { display: flex; flex-direction: column; gap: 8px; min-width: min(460px, 80vw); }

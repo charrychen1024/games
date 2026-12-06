@@ -164,7 +164,7 @@ export const LATE_EVENTS: EventDef[] = [
     source: SRC + '第九章',
     chooser: ['shun'],
     choices: () => [
-      { label: '受明封号，合兵抗清', desc: '改奉明室，号忠贞营；可与明军互为援应，但须听明朝号令。', apply: s => {
+      { label: '受明封号，合兵抗清', desc: '改奉明室，号忠贞营；可与明军互为援应，但须听明朝号令。', submit: true, apply: s => {
         const court = courtOf(s)!;
         defectFaction(s, 'shun', court);
         s.factions.shun.name = '忠贞营';
@@ -189,7 +189,7 @@ export const LATE_EVENTS: EventDef[] = [
     chooser: ['zheng'],
     choices: s => [
       { label: '随郑成功起兵（延续抗清一支）', desc: '郑芝龙北上，余部归附清朝；你改领郑成功部，据中左所抗清。', apply: st => { zhengSplit(st, true); return '郑成功起兵抗清。'; } },
-      { label: '随郑芝龙归清（延续降清一支）', desc: '郑家奉清，保全安平、泉州的家业；郑成功率部入海，另立一支。', apply: st => { zhengSplit(st, false); return '郑家归附清朝。'; } },
+      { label: '随郑芝龙归清（延续降清一支）', desc: '郑家奉清，保全安平、泉州的家业；郑成功率部入海，另立一支。', submit: true, apply: st => { zhengSplit(st, false); return '郑家归附清朝。'; } },
       ...(s.chars.zhengzhilong.att.hawk > 0 || s.chars.zhengzhilong.att.surrender < 40 ? [{ label: '父子同心，拒不降清', desc: '郑芝龙不北上，郑家仍奉明室。清军将全力来攻。', apply: (st: GameState) => { adjustAtt(st, 'zhengzhilong', 'hawk', 20, '拒降'); adjustAtt(st, 'zhengsen', 'loyalty', 10, '父子同心'); return '郑芝龙拒降。'; } }] : []),
     ],
     effect: () => {},
@@ -235,7 +235,12 @@ export const LATE_EVENTS: EventDef[] = [
     altTitle: '潞王尚在杭州',
     // 2026-12-05 审查：潞王 claim 最高却无任何结局，只要他活着，正统永远轮不到唐王、桂王，
     // 隆武、永历两条链与其后六条史事全被卡死。今补其降清遇害。
-    cond: s => alive(s, 'zhuchangfang') && (ctrl(s, 'hangzhou') === 'qing' || ctrl(s, s.chars.zhuchangfang.location) === 'qing' || !!s.factions.hongguang?.defunct),
+    // 弘光覆亡这一支只在潞王仍是「杭州那位藩王」时才成立：已被拥立为在位之主，或人在清控之外，
+    // 就不该照史处死（2026-12-06 代码审查 M8：原写法可能处死驻长沙的在位潞王并触发继统）
+    cond: s => alive(s, 'zhuchangfang')
+      && !Object.values(s.factions).some(f => !f.defunct && f.leader === 'zhuchangfang')
+      && (ctrl(s, 'hangzhou') === 'qing' || ctrl(s, s.chars.zhuchangfang.location) === 'qing'
+        || (!!s.factions.hongguang?.defunct && s.chars.zhuchangfang.location === 'hangzhou')),
     altered: s => alive(s, 'zhuchangfang'),
     text: (_s, v) => v === 'altered'
       ? '史实上乙酉六月潞王以杭州降清，次年遇害于北京。本局杭州未失，潞王仍在，明室宗藩犹有可望。'
@@ -338,7 +343,7 @@ export const LATE_EVENTS: EventDef[] = [
     chooser: ['zheng', 'zhengcg'],
     choices: s => antiQingZheng(s) !== s.player ? [] : [
       { label: '借和议休兵筹饷（史实）', desc: '与清停战一年；趁机在辖下征饷，治所得银八万两，治所民心 −3。', apply: st => haichengStall(st) },
-      { label: '受封归顺，剃发易服', desc: '改奉清朝，受海澄公之爵；志在抗清的诸将忠诚大降。', apply: st => {
+      { label: '受封归顺，剃发易服', desc: '改奉清朝，受海澄公之爵；志在抗清的诸将忠诚大降。', submit: true, apply: st => {
         const z = antiQingZheng(st)!;
         defectFaction(st, z, 'qing');
         for (const c of Object.values(st.chars)) if (c.faction === z && c.status === 'active' && c.att.hawk > 50) adjustAtt(st, c.id, 'loyalty', -20, '受清封、剃发');

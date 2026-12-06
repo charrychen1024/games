@@ -20,10 +20,20 @@ export function loadProgress(f: LoadFlags): { done: number; total: number; next:
   return { done, total: LOAD_STEPS.length, next: LOAD_STEPS.find(([k]) => !ok(k))?.[1] ?? null };
 }
 
-export const fontsReady = () => { try { return document.fonts.status === 'loaded' && document.fonts.check('16px "Noto Serif SC"', '南明'); } catch { return true; } };
+/** 字体已settled：加载失败也算数（回退系统宋体），不能因为一个 404 让玩家干等（2026-12-06 代码审查 2.4） */
+export const fontsReady = () => { try { return document.fonts.status === 'loaded'; } catch { return true; } };
 
-/** 资源是否已到齐：回到标题页时据此直接放行，不再闪一下灰（2026-12-05） */
-export const assetsReady = (map: { landReady: boolean; reliefReady: boolean }) => fontsReady() && map.landReady && map.reliefReady;
+/** 地图资源状态：取到或取失败都算这一步结束 */
+export interface LoadMap { landReady: boolean; reliefReady: boolean; landFailed?: boolean; reliefFailed?: boolean }
+export const landDone = (m: LoadMap) => m.landReady || !!m.landFailed;
+export const reliefDone = (m: LoadMap) => m.reliefReady || !!m.reliefFailed;
+
+/** 资源是否已了结（到齐或失败）：回到标题页时据此直接放行，不再闪一下灰（2026-12-05） */
+export const assetsReady = (map: LoadMap) => fontsReady() && landDone(map) && reliefDone(map);
+
+/** 第一屏是否已超时放行过：放行后标题页不再重等一轮 15 秒（2026-12-06 代码审查 2.4） */
+let bootGaveUp = false;
+export const bootReleased = () => bootGaveUp;
 
 /** 续档提要（第 5.5 节）：只用已读出的存档标签，不另跑局势分析 */
 export const saveNote = (label: string): LoadNote => ({ id: 'n-save', kind: '续档提要', title: '旧档犹存', text: `${label}。继续后从上次月初局面接着游玩。` });
@@ -31,7 +41,7 @@ export const saveNote = (label: string): LoadNote => ({ id: 'n-save', kind: '续
 /** 进度条：每 150ms 看一次，全部完成后淡出并移除；返回元素（已在 DOM 外则自停）。
  *  extra 为本次会话才有的候选（续档提要），只进“换一条”与后续候选，不替换首条。 */
 export const LOAD_MAX_MS = 15000;
-export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onReady?: () => void, extra: LoadNote[] = []): HTMLElement {
+export function loadBar(map: LoadMap, onReady?: () => void, extra: LoadNote[] = []): HTMLElement {
   const t0 = Date.now();
   let fired = false;
   const ready = () => { if (!fired) { fired = true; onReady?.(); } };
@@ -71,14 +81,14 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
   }
   const stop = () => { clearTimeout(noteTimer); noteTimer = 0; };
   const tick = () => {
-    const p = loadProgress({ fonts: fontsReady(), land: map.landReady, relief: map.reliefReady });
+    const p = loadProgress({ fonts: fontsReady(), land: landDone(map), relief: reliefDone(map) });
     bar.style.width = Math.round(p.done / p.total * 100) + '%';
     track.setAttribute('aria-valuenow', String(p.done)); track.setAttribute('aria-valuemax', String(p.total));
     const tech = p.next ? LOAD_TECH[p.next] : '';
     label.textContent = p.next ? `${LOAD_LABEL[p.next]} · ${p.done}/${p.total}` : '载入完成';
     track.setAttribute('aria-label', p.next ? `载入进度 ${p.done}/${p.total}：${LOAD_LABEL[p.next]}（${tech}）` : '载入完成');
     if (!p.next) { ready(); stop(); el.classList.add('done'); el.dataset.done = '1'; setTimeout(() => el.remove(), 700); return; }
-    if (Date.now() - t0 > LOAD_MAX_MS) { ready(); stop(); label.textContent = '地形未能载入，可先开始'; el.classList.add('done'); el.dataset.done = '1'; setTimeout(() => el.remove(), 1200); return; }
+    if (Date.now() - t0 > LOAD_MAX_MS) { ready(); stop(); label.textContent = `${LOAD_LABEL[p.next ?? '地形']}未能载入，可先开始`; el.classList.add('done'); el.dataset.done = '1'; setTimeout(() => el.remove(), 1200); return; }
     setTimeout(() => { if (el.isConnected || !el.dataset.started) { el.dataset.started = '1'; tick(); } }, 150);
   };
   tick();
@@ -88,7 +98,7 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
 /** 第一屏（内联启动画面）包办全部加载（2026-12-06 主创要求）：字体、海岸、地形都在这一屏等完，
  *  标题页出来即可直接玩，不再出现第二张加载卡。进度按真实五步走，短内容自动轮播、不给按钮。
  *  超过 LOAD_MAX_MS 也放行（地形先以纯色底显示），并把话说清楚。 */
-export function runBoot(map: { landReady: boolean; reliefReady: boolean }, extra: LoadNote[] = []): Promise<void> {
+export function runBoot(map: LoadMap, extra: LoadNote[] = []): Promise<void> {
   const boot = document.querySelector('#boot');
   if (!boot) return Promise.resolve();
   const bar = boot.querySelector('em') as HTMLElement | null;
@@ -126,13 +136,18 @@ export function runBoot(map: { landReady: boolean; reliefReady: boolean }, extra
     };
     const tick = () => {
       if (!boot.isConnected) { clearTimeout(timer); resolve(); return; }   // 已被失败卡或标题页接管
-      const p = loadProgress({ fonts: fontsReady(), land: map.landReady, relief: map.reliefReady });
+      const p = loadProgress({ fonts: fontsReady(), land: landDone(map), relief: reliefDone(map) });
       if (bar) bar.style.width = Math.round(p.done / p.total * 100) + '%';
       track?.setAttribute('aria-valuenow', String(p.done));
       if (label) label.textContent = p.next ? `${LOAD_LABEL[p.next]} · ${p.done}/${p.total}` : '载入完成';
       track?.setAttribute('aria-label', p.next ? `载入进度 ${p.done}/${p.total}：${LOAD_LABEL[p.next]}（${LOAD_TECH[p.next]}）` : '载入完成');
-      if (!p.next) { finish(); return; }
-      if (Date.now() - t0 > LOAD_MAX_MS) { finish('地形未能载入，可先开始'); return; }
+      // 取失败的也算了结，但要说清是哪一项没成（2026-12-06 代码审查 2.4：字体失败也写「地形未能载入」）
+      if (!p.next) {
+        const missed = [!map.reliefReady && map.reliefFailed ? '地形' : '', !map.landReady && map.landFailed ? '海岸' : ''].filter(Boolean);
+        finish(missed.length ? `${missed.join('与')}未能载入，可先开始` : undefined);
+        return;
+      }
+      if (Date.now() - t0 > LOAD_MAX_MS) { bootGaveUp = true; finish(`${LOAD_LABEL[p.next]}未能载入，可先开始`); return; }
       setTimeout(tick, 120);
     };
     tick();

@@ -10,6 +10,7 @@ import { scene } from '../lazy';
 import type { SceneKind, SceneOpts } from '../scene';
 import { shortDate } from '../../core/calendar';
 import { isReduced } from '../motion';
+import { inputKind } from '../input/bind';
 import { nodeName } from '../../core/state';
 import { monthSummary, type Delta } from '../../core/summary';
 import type { App } from '../app';
@@ -174,6 +175,15 @@ export const miscDialog = {
       sec('战斗'),
       step('war', '怎么打', '点选一营，再点敌营、城段或地面下令；也可用「全军进攻／死守」按兵种给各营下令'),
       step('auto', '战斗控制', '暂停看局面、1×／2×／4× 倍速；擂鼓、劝降有时机，也可「交部将代打」，战机来时仍停下问你'),
+      sec('操作'),
+      // 分设备写清（2026-12-06 代码审查：电脑玩家不看 README 就不知道右键出征、空格暂停）
+      ...(inputKind() === 'touch'
+        ? [step('pointing', '触屏', '点城池／军旗即选中；出征等选目标时第一次点只预览路线，再点同一处才下令，点别处或「取消」作罢'),
+           step('map', '地图手势', '单指拖动、双指缩放；长按看说明。右缘 +／− 与全屏钮备用'),
+           step('war', '战中', '点营卡或场上营伍选中，再点敌营／城段／地面下令；「全选」后可一齐下令')]
+        : [step('pointing', '鼠标', '左键选中；选目标时右键或 Esc 取消；悬停看说明'),
+           step('map', '键盘', '空格暂停／继续，1／2／4 倍速，N／Shift+N 走城，Enter 确认，Esc 关闭；Shift 排队下令'),
+           step('war', '战中', '点营卡或场上营伍选中，再点敌营／城段／地面下令；Tab 在营卡间移动')]),
       sec('界面与存档'),
       step('save', '存档', '开局与每月自动存档，另有三个手动位；菜单里可导出／导入文件留底'),
       step('sound', '设置', '画质、字号、简化演出、音量与战斗默认交由部将；手机上另有网页全屏与「添加到主屏幕」'),

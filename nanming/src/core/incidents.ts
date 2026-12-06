@@ -12,7 +12,7 @@ import { genLocal } from './people';
 import { capture } from './military';
 import type { EventTone } from './events';
 
-export interface IncidentChoice { label: string; desc: string; apply: (s: GameState) => string }
+export interface IncidentChoice { label: string; desc: string; apply: (s: GameState) => string; submit?: boolean }
 
 /** 付得出才给好处：够付则扣款返回 true，不够则分文不扣、返回 false，由调用方如实回报。
  *  2026-12-05 审查：旧写法直接 bump 负数，府库/仓粮为空时被截为零，好处照给——

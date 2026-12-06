@@ -19,7 +19,7 @@ import type { LensId } from '../render/lens';
 import { isCoastal, ic } from './common';
 import { legacyDone, tutFor } from './onboard';
 import { toggleFullscreen, onFsChange, isFullscreen } from './fullscreen';
-import { titleScreen } from './screens/title';
+import { titleScreen, closePick } from './screens/title';
 import { endScreen } from './screens/end';
 import { tips } from './tips';
 import { mapInput } from './input/mapInput';
@@ -150,7 +150,7 @@ export class App implements Ctx {
     this.reportTurn = state.turn - 1;
     this.lastPills = {};
     clearInterval(this.titleTimer);
-    $('#pick')?.remove();
+    closePick();   // 撤掉选势力页的 inert 与 Tab 监听，不只是删节点（2026-12-06 代码审查 2.2）
     this.map.view.highlight = null;
     gsap.to('#title', { opacity: 0, duration: 0.35, onComplete: () => { $('#title').classList.add('gone'); ($('#title') as HTMLElement).style.opacity = ''; } });
     this.map.view.state = state;

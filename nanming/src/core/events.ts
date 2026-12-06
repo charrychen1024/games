@@ -4,7 +4,9 @@
 import type { FactionId, GameState, NodeId } from './types';
 import { report, topOf } from './state';
 
-export interface EventChoice { label: string; desc: string; apply: (s: GameState) => string | void }
+export interface EventChoice { label: string; desc: string; apply: (s: GameState) => string | void;
+  /** 这一项是「改奉他家、称臣受封」：代玩以自立为目标时要避开。按文字猜会误判（2026-12-06 代码审查 M1） */
+  submit?: boolean }
 /** 史事的声音基调：同为史事，丧乱、驾崩、诏令、反正、兵事、朝局、征兆各有其声 */
 export type EventTone = 'lament' | 'death' | 'edict' | 'turn' | 'war' | 'court' | 'omen';
 export interface EventDef {
@@ -35,7 +37,7 @@ export interface EventDef {
   involves?: FactionId[] | ((s: GameState) => FactionId[]);
 }
 
-export interface PendingChoice { eventId: string; tone?: EventTone; title: string; text: string; options: { label: string; desc: string; disabled?: string }[] }
+export interface PendingChoice { eventId: string; tone?: EventTone; title: string; text: string; options: { label: string; desc: string; disabled?: string; submit?: boolean }[] }
 
 /** 按标题判断史事基调。顺序有讲究：先认屠城蒙难，再认死丧，再认诏令、易帜、朝局、兵事。 */
 export function toneOfTitle(title: string): EventTone {
@@ -113,7 +115,7 @@ export function choiceFor(s: GameState, def: EventDef, variant: Variant): { pend
   const choices = def.choices(s, variant);
   if (!choices.length) return null;
   const title = titleOf(def, variant);
-  return { pending: { eventId: def.id, tone: toneOf(def, title), title, text: (def.prelude ?? def.text)(s, variant), options: choices.map(c => ({ label: c.label, desc: c.desc })) }, choices };
+  return { pending: { eventId: def.id, tone: toneOf(def, title), title, text: (def.prelude ?? def.text)(s, variant), options: choices.map(c => ({ label: c.label, desc: c.desc, submit: c.submit })) }, choices };
 }
 
 /** 玩家抉择之后：选了史实一项（第一项）且此前只报了缘起，就把史实经过补进决断 */

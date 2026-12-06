@@ -120,6 +120,10 @@ export class MapRenderer {
   reliefReady = false;
   /** 海岸线已取到（标题页加载进度用，规格 C3-3） */
   landReady = false;
+  /** 取失败（404、断网）：视同这一步结束，不再让玩家干等（2026-12-06 代码审查 2.4）。
+   *  地形取不到就用纯色底玩，海岸取不到就不描海岸，游戏照常。 */
+  reliefFailed = false;
+  landFailed = false;
   /** 入谷后的河道（世界坐标） */
   riverPaths: { width: number; pts: Pt[] }[] = [];
   lakePaths: Path2D[] = [];
@@ -137,7 +141,7 @@ export class MapRenderer {
       this.landReady = true;
       this.base = this.buildBase(this.relief, this.reliefImg);
       this.invalidate();
-    }).catch(err => console.warn('land', err));
+    }).catch(err => { this.landFailed = true; console.warn('land', err); });
     this.buildCells();
     this.buildWater(null);
     this.base = this.buildBase(null);
@@ -149,7 +153,7 @@ export class MapRenderer {
       this.base = this.buildBase(r, this.reliefImg);
       this.reliefReady = true;
       this.invalidate();
-    }).catch(err => console.warn('relief', err));
+    }).catch(err => { this.reliefFailed = true; console.warn('relief', err); });
     // 按需渲染：用户一有操作就连画一小段，接住随之而来的就地改动；字体到位、换画质也要重画
     const poke = () => { this.dirty = true; this.urgentUntil = performance.now() + 400; };
     for (const ev of ['pointerdown', 'pointerup', 'keydown', 'wheel', 'click']) window.addEventListener(ev, poke, { capture: true, passive: true });

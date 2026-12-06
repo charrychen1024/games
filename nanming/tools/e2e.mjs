@@ -830,10 +830,10 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.waitForSelector('#err-list', { timeout: 5000 });
   check('C-V7 “关于”里看得到错误记录', (await text('#err-list')).includes('C-V7 人为异常'), await text('#err-list'));
   check('C6-4 “关于”只显版本与作者，不摆构建号与素材署名', /^\d+\.\d+\.\d+/.test(await text('#about-version')) && !(await page.locator('#about-commit').count()) && !(await page.locator('#about-credits').count()), await text('#about-version'));
-  // 作者联系方式（2026-12-06 主创提供）：邮箱可点、抖音号写清、二维码真的加载出来
-  check('关于里有作者邮箱、抖音号与二维码', await page.evaluate(() => {
-    const m = document.querySelector('#about-mail'), d = document.querySelector('#about-douyin'), img = document.querySelector('#about-author img');
-    return !!m && m.getAttribute('href')?.startsWith('mailto:charrychen1024@gmail.com') && /29181200991/.test(d?.textContent ?? '') && !!img && img.naturalWidth > 0;
+  // 作者联系方式（2026-12-06 主创提供）：邮箱可点、抖音号写清；二维码按主创要求去掉，只留文字
+  check('关于里有作者邮箱与抖音号，不放二维码', await page.evaluate(() => {
+    const m = document.querySelector('#about-mail'), d = document.querySelector('#about-douyin');
+    return !!m && m.getAttribute('href')?.startsWith('mailto:charrychen1024@gmail.com') && /29181200991/.test(d?.textContent ?? '') && !document.querySelector('#about-author img');
   }), await page.evaluate(() => document.querySelector('#about-author')?.textContent?.slice(0, 60) ?? '无'));
   await page.click('#err-clear');
   check('C6-3 错误记录可清空', (await text('#err-list')).includes('没有错误记录'));
@@ -1264,6 +1264,51 @@ try {
   check('标题页一出现「开始」就可点，资源已到齐、第一屏已撤', await lp.evaluate(() => !document.querySelector('#btn-new').disabled && !!window.NM?.map?.reliefReady && !document.querySelector('#load-bar') && !document.querySelector('#boot')));
   await lctx.close();
 } catch (e) { fail++; console.log('  ✗ 开始按钮置灰检查异常：' + e.message); }
+/* 选势力页经「整理存档 → 读取」直接进对局：背景隔离必须撤掉，否则整屏点不动（2026-12-06 代码审查 2.2） */
+try {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await c.newPage();
+  p.on('pageerror', e => errors.push('[整理存档页] ' + e.message));
+  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.waitForSelector('#btn-new', { timeout: 25000 });
+  // 自动档＋三个手动栏都占满，逼出「存档栏已满 → 整理存档」这条路
+  await p.evaluate(() => { const st = NM_presets.createGame('hongguang'); for (const k of ['auto', '1', '2', '3']) NM.kv.set('slot:' + k, JSON.stringify({ format: 'nanming-save', version: 1, savedAt: new Date().toISOString(), label: '占位 ' + k, state: st })); });
+  await p.reload(); await p.waitForSelector('#btn-new', { timeout: 25000 });
+  await p.click('#btn-new');
+  await p.waitForSelector('#pick-go', { timeout: 8000 });
+  await p.click('.pcard'); await p.click('#pick-go');
+  await p.waitForSelector('#newgame-manage', { timeout: 8000 });
+  await p.click('#newgame-manage');
+  await p.waitForSelector('[data-load="1"]', { state: 'visible' });
+  await p.click('[data-load="1"]');
+  await p.waitForTimeout(1200);
+  const st = await p.evaluate(() => ({
+    pick: !!document.querySelector('#pick'),
+    inert: [...document.querySelector('#app').children].filter(e => e.hasAttribute('inert')).map(e => e.id || e.className),
+    inGame: !!NM.s,
+  }));
+  // 顶栏按钮真点得动才算好了
+  await p.click('#btn-menu', { timeout: 4000 });
+  const menuOpen = await p.evaluate(() => !document.querySelector('#menu').classList.contains('hidden'));
+  check('整理存档后读取进对局：选势力页已撤、背景可点', st.inGame && !st.pick && st.inert.length === 0 && menuOpen, JSON.stringify(st));
+  await c.close();
+} catch (e) { fail++; console.log('  ✗ 整理存档后卡死检查异常：' + e.message); }
+
+/* 资源取不到（404／断网）：第一屏说清哪一项没成就放行，标题页不再重等一轮（2026-12-06 代码审查 2.4） */
+try {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await c.newPage();
+  p.on('pageerror', e => errors.push('[资源失败页] ' + e.message));
+  await p.route('**/relief*.webp', r => r.abort());
+  const t0 = Date.now();
+  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.waitForSelector('#btn-new', { timeout: 20000 });
+  const ms = Date.now() - t0;
+  const st = await p.evaluate(() => ({ disabled: document.querySelector('#btn-new').disabled, bar: !!document.querySelector('#load-bar'), failed: !!window.NM?.map?.reliefFailed }));
+  check('地形取不到：立刻放行且可直接玩，不再等第二轮 15 秒', !st.disabled && !st.bar && st.failed && ms < 8000, `${ms}ms ${JSON.stringify(st)}`);
+  await c.close();
+} catch (e) { fail++; console.log('  ✗ 资源失败放行检查异常：' + e.message); }
+
 /* 开局八步的后四步（2026-12-06 主创要求扩步）：军队 → 出征 → 外交 → 人物与在途 */
 try {
   const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });

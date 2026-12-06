@@ -2,8 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { memoryKV, saveTo, loadFrom, removeManual } from '../src/core/save';
-import { createGame } from '../src/data/scenario1644';
+import { memoryKV, saveTo, loadFrom, removeManual, removeManualSettled } from '../src/core/save';
+import { createGame, createState1644 } from '../src/data/scenario1644';
 import { runMonthAuto } from '../src/core/turn';
 import { oldRun, keepOldRun, keepOldRunSettled } from '../src/ui/flow/newGame';
 import { openDualKV, memoryAsyncKV } from '../src/ui/persist';
@@ -120,18 +120,27 @@ describe('R1204-2 开新局不顶掉唯一的自动档', () => {
     expect(oldRun(kv)!.free).toBe('2');
   });
 
-  it('R1204-2 读档窗有确认后单槽删除，槽满卡能进入同一读档窗腾槽', () => {
-    const s = read('src/ui/dialogs/saves.ts');
-    expect(s).toMatch(/data-delete/);
-    expect(s).toMatch(/removeManualSettled\(this\.kv, slot\)/);
-    expect(s).toMatch(/delete-slot-ok/);
-    expect(read('src/ui/screens/title.ts')).toMatch(/newgame-manage/);
+  // 2026-12-06 代码审查 2.5：原先只按正则读源码，把调用写进注释也能过。改成直接调函数验行为。
+  it('R1204-2 单槽删除：真的删掉，落定失败时如实返回 false', async () => {
+    const kv = memoryKV();
+    saveTo(kv, '1', createState1644(), '甲');
+    expect(await removeManualSettled(kv, '1')).toBe(true);
+    expect(kv.get('slot:1')).toBeNull();
+    saveTo(kv, '2', createState1644(), '乙');
+    const failing = { ...kv, settle: async () => false };
+    expect(await removeManualSettled(failing, '2')).toBe(false);
+    expect(await removeManualSettled(kv, 'auto')).toBe(false);   // 自动栏不许这样删
   });
 
-  it('R1204-2 选势力的开局入口先查旧局，并在保留路径等待手动槽落定', () => {
-    const t = read('src/ui/screens/title.ts');
-    expect(t).toMatch(/oldRun\(/);
-    expect(t).toMatch(/keepOldRunSettled\(this\.kv, keep\)/);
+  it('R1204-2 保留旧局：真的挪进空手动槽，并等落定', async () => {
+    const kv = memoryKV();
+    const st = createState1644();
+    saveTo(kv, 'auto', st, '旧局');
+    expect(await keepOldRunSettled(kv, '2')).toBe(true);
+    expect(loadFrom(kv, '2')?.label).toBe('旧局');
+    const failing = { ...kv, settle: async () => false };
+    saveTo(failing, 'auto', st, '又一局');
+    expect(await keepOldRunSettled(failing, '3')).toBe(false);
   });
 });
 

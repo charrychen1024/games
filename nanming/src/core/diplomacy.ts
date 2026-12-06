@@ -22,7 +22,7 @@ export interface Offer {
   city?: string;
   /** 讨价还价的成算（0—1） */
   odds?: number;
-  options: { label: string; desc: string; disabled?: string }[];
+  options: { label: string; desc: string; disabled?: string; submit?: boolean }[];
 }
 
 /** 一家的兵力：野战各军加各城驻军 */
@@ -97,7 +97,7 @@ export function proposalsFor(s: GameState, all = false): Offer[] {
         options: [
           { label: '斩使明志', desc: '断其念想：本方诸将主战 +3，治所民心 +3；两家照旧交兵。' },
           { label: '虚与委蛇，借机缓兵', desc: '假意周旋，约五成能换来四个月停战；被识破则对方更急于来攻。' },
-          { label: '受抚归附', desc: `改奉${factionName(s, F)}，城池部伍仍归本方，但听其号令。`, disabled: court ? '明室朝廷，不能受抚' : undefined },
+          { label: '受抚归附', desc: `改奉${factionName(s, F)}，城池部伍仍归本方，但听其号令。`, submit: true, disabled: court ? '明室朝廷，不能受抚' : undefined },
         ] });
       continue;
     }

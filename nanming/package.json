@@ -16,7 +16,7 @@
     "e2e:touch": "node tools/e2e-touch.mjs",
     "e2e:webkit": "PW_BROWSER=webkit node tools/e2e.mjs",
     "e2e:firefox": "PW_BROWSER=firefox node tools/e2e.mjs",
-    "verify": "npm run build && npm test && npm run e2e"
+    "verify": "npm run build && npm test && npm run e2e && npm run e2e:touch"
   },
   "devDependencies": {
     "@iconify-json/game-icons": "^1.2.4",

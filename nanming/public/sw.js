@@ -8,7 +8,19 @@ const PRECACHE = self.__NM_PRECACHE || [];
 const CACHE = 'nanming-' + VERSION;
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(PRECACHE)));
+  // 逐个取、坏了跳过：addAll 是「一个失败整批作废」，清单里少一个文件就整站没有离线能力
+  // （2026-12-06 代码审查 M10）。入口页与主脚本必须成功，其余尽力而为。
+  e.waitUntil(caches.open(CACHE).then(async c => {
+    const must = new Set(['./', ...PRECACHE.filter(f => /^assets\/index-.*\.js$/.test(f))]);
+    const results = await Promise.allSettled(PRECACHE.map(async f => {
+      const res = await fetch(f, { cache: 'reload' });   // 绕开 HTTP 缓存，免得存进旧入口页
+      if (!res.ok) throw new Error(f + ' ' + res.status);
+      await c.put(f, res.clone());
+    }));
+    const bad = results.map((r, i) => r.status === 'rejected' ? PRECACHE[i] : null).filter(Boolean);
+    if (bad.some(f => must.has(f))) throw new Error('关键资源预取失败：' + bad.join(', '));
+    if (bad.length) console.warn('[sw] 跳过预取', bad);
+  }));
 });
 
 self.addEventListener('activate', e => {

@@ -30,6 +30,8 @@ if [ "${NM_SKIP_VERIFY:-}" != 1 ] && [ "${NM_SKIP_BUILD:-}" != 1 ]; then
   echo "== 验证"
   npm test
   NM_E2E_PORT="${NM_E2E_PORT:-8261}" npm run e2e
+  # 平板与手机的验收也要在发布前自动跑（2026-12-06 代码审查 2.5：原先只有桌面 e2e 进关口）
+  NM_TOUCH_PORT="${NM_TOUCH_PORT:-8262}" npm run e2e:touch
 fi
 [ -f dist/index.html ] && [ -f dist/sw.js ] || { echo "dist/ 不完整，先运行 npm run build" >&2; exit 1; }
 if grep -q 'data-dev-entry' dist/index.html; then echo "dist/index.html 仍带开发跳转，拒绝上传" >&2; exit 1; fi

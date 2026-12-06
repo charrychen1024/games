@@ -21,7 +21,7 @@ import type { App } from '../app';
 import { PICK, ic } from '../common';
 import { onUpdateReady, applyUpdate } from '../pwa';
 import { movedTo } from '../version';
-import { loadBar, assetsReady, saveNote } from './loading';
+import { loadBar, assetsReady, saveNote, bootReleased } from './loading';
 import { prologueSeen, hasAnySave } from '../onboard';
 import { showFsButton, isFullscreen } from '../fullscreen';
 import { oldRun, keepOldRunSettled } from '../flow/newGame';
@@ -33,6 +33,13 @@ let offUpdate: (() => void) | null = null;
 let unPick: (() => void) | null = null;
 /** 前景层之外、仍须可交互的元素：弹窗（开新局的旧局卡）、提示、旋转遮罩 */
 export const KEEP_LIVE = ['#modal', '#toast', '#rotate', '#tooltip'];
+
+/** 关掉选势力页并撤掉它设的背景隔离与捕获监听。
+ *  从「整理存档 → 读取」直接进对局时也要走这里，否则整屏 inert、点不动（2026-12-06 代码审查 2.2）。 */
+export function closePick(): void {
+  unPick?.(); unPick = null;
+  document.querySelector('#pick')?.remove();
+}
 
 export const titleScreen = {
   showTitle(this: App) {
@@ -66,7 +73,8 @@ export const titleScreen = {
     const moved = movedTo();
     const embers = h('div', { class: 'embers' });
     for (let k = 0; k < 28; k++) embers.append(h('i', { style: { left: (Math.random() * 100) + '%', animationDelay: (Math.random() * 8) + 's', animationDuration: (6 + Math.random() * 6) + 's', transform: `scale(${0.5 + Math.random()})` } }));
-    const ready = assetsReady(this.map);   // 已加载过（如从对局返回标题）就直接可点，不闪灰
+    // 已加载过（如从对局返回标题）就直接可点，不闪灰；第一屏已超时放行过也不再重等一轮（2026-12-06 代码审查 2.4）
+    const ready = assetsReady(this.map) || bootReleased();
     const round = (id: string, icon: string, tip: string, onclick: () => void) => h('button', { class: 'tbtn', id, 'data-tip': tip, 'aria-label': tip, onclick: () => { click(); onclick(); } }, ic(icon));
     t.append(embers, h('div', { class: 'title-in' },
       h('div', { class: 'logo' }, h('div', { class: 't' }, h('span', { class: 'ch' }, '南'), h('span', { class: 'ch red' }, '明')), h('div', { class: 'seal' }, '甲申以后'), h('div', { class: 'years' }, '一六四四 — 一六六二')),
@@ -191,7 +199,7 @@ export const titleScreen = {
       cards.append(card);
     }
     const el = h('div', { id: 'pick' },
-      h('div', { class: 'pick-h' }, h('h1', null, '择 一 方'), h('small', null, '甲申年五月 · 北京失守的消息传到南京')),
+      h('div', { class: 'pick-h' }, h('h1', null, '择 一 方'), h('small', null, '甲申年五月 · 北京失守的消息传到南京 · 星级由电脑代玩测得，仅供参考')),
       cards,
       h('div', { class: 'pick-f' }, h('button', { class: 'pick-back', id: 'pick-back', onclick: () => { el.remove(); this.map.view.highlight = null; this.showTitle(); requestAnimationFrame(() => ($('#btn-new') as HTMLElement | null)?.focus({ preventScroll: true })); } }, ic('exit'), '返回'), go));
     const app = $('#app');

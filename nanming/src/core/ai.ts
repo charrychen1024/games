@@ -676,7 +676,7 @@ function conductPlan(s: GameState, a: Army): Pick<Army, 'pace' | 'forage' | 'cam
   const foeT = foeNear.reduce((n, b) => n + b.troops, 0);
   if (mou >= 70) out.tactic = 'lure';
   else if (a.mix.cav >= 0.3 && mou >= 55 && !threat) out.tactic = 'night';
-  else if (foeT && a.troops >= foeT * 1.5) out.tactic = 'rush';
+  else if (foeT && a.troops >= foeT * 1.5 && !out.camp) out.tactic = 'rush';   // 扎营与强攻互斥，与玩家同规（2026-12-06 代码审查 M7）
   // 降卒：清军收编（绿营多出降卒）；其余按常例
   if (topOf(s, a.faction) === 'qing') out.captives = 'absorb';
   return out;
