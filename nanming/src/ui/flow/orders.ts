@@ -125,6 +125,8 @@ export const orderFlow = {
     this.toast(describeOrder(s, o), ORDER_ICON[o.kind]);
     this.renderOrders(); this.renderTop(); this.refreshPanel(); this.renderArmyBar();
     if (this.hintStep <= 1) this.advanceHint(2);
+    // 开局第六步：给军队下一道令（出征）
+    else if (this.hintStep === 5 && o.kind === 'army') this.advanceHint(6);
     this.orderFx(o);
     return true;
   },

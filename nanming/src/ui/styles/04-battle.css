@@ -195,7 +195,7 @@ html.reduced .bh-pips i.now { animation: none; }
 .gov-card:not(.named) img { filter: saturate(0.4) brightness(0.85); }
 /* 顶栏：数字增减飘字、政令余数 */
 .pill { position: relative; }
-.pill-d { position: absolute; right: -4px; top: -6px; font-size: 12px; font-weight: 900; padding: 0 5px; border-radius: 6px; pointer-events: none; white-space: nowrap; text-shadow: 0 1px 2px #000; }
+.pill-d { position: absolute; right: -4px; bottom: -10px; font-size: 12px; font-weight: 900; padding: 0 5px; border-radius: 6px; pointer-events: none; white-space: nowrap; text-shadow: 0 1px 2px #000; }
 .pill-d.up { color: #c9f5bc; background: rgba(40, 90, 40, 0.85); } .pill-d.down { color: #ffd0c6; background: rgba(120, 30, 20, 0.85); }
 .orders-pill b { color: var(--gold-2); } .orders-pill.full b { color: #ff9a8a; }
 .nw-spoils { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 5px; font-size: 12.5px; color: #e8d6b4; }
@@ -297,7 +297,12 @@ html.reduced .bh-pips i.now { animation: none; }
 .uc-st.s-rout { background: #8f2015; color: #fff; }
 .uall { flex: none; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
 .speed { display: flex; gap: 0; border-radius: 7px; overflow: hidden; border: 1.5px solid rgba(240, 207, 134, 0.5); align-self: flex-end; }
-.spd { min-width: 44px; padding: 4px 0; font-size: 13px; font-weight: 900; background: rgba(0, 0, 0, 0.4); color: #e8d7b4; border-right: 1px solid rgba(240, 207, 134, 0.25); }
+.spd { min-width: 34px; padding: 3px 6px; font-size: 12px; font-weight: 900; background: rgba(0, 0, 0, 0.4); color: #e8d7b4; border-right: 1px solid rgba(240, 207, 134, 0.25); }
+/* 底部第二行（2026-12-06 主创反馈）：左边选择、右边播放，一行放齐，不再散成三堆 */
+.su-foot { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.su-foot .btouch { flex: 1; min-width: 0; margin-top: 0; }
+.su-foot .speed { flex: none; align-self: center; }
+.spd .spd-ic { display: grid; place-items: center; } .spd .spd-ic .ic { width: 15px; height: 15px; }
 .spd:last-child { border-right: 0; } .spd.on { background: linear-gradient(180deg, #f0cf86, #b88a3a); color: #2a1606; }
 .atiles { display: flex; gap: 6px; align-items: stretch; }
 .atile { width: 68px; min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 8px; border: 1.5px solid rgba(240, 207, 134, 0.45); background: linear-gradient(180deg, #3b2c20, #1c140e); font-size: 12.5px; transition: transform 0.12s; }

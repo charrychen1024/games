@@ -33,7 +33,9 @@ html[data-layout="phone"] .res { display: flex; gap: 3px; cursor: pointer; }
 html[data-layout="phone"] .res .pill { min-height: 36px; padding: 0 6px 0 3px; gap: 3px; box-sizing: border-box; }
 html[data-layout="phone"] .res .pill .ic { width: 18px; height: 18px; }
 html[data-layout="phone"] .res .pill b { font-size: 14px; }
-html[data-layout="phone"] .res .pill small, html[data-layout="phone"] .res .pill-d { display: none; }
+html[data-layout="phone"] .res .pill small { display: none; }
+/* 增减牌改往下飘之后不再被屏幕上沿切掉，手机也放出来（2026-12-06 主创反馈：手机上同样看不全） */
+html[data-layout="phone"] .res .pill-d { font-size: 11px; padding: 0 4px; }
 html[data-layout="phone"] #topbar:not(.res-open) .res .pill-city, html[data-layout="phone"] #topbar:not(.res-open) .res .orders-pill { display: none; }
 /* 点按资源区展开完整资源条 */
 html[data-layout="phone"] #topbar.res-open .res { position: fixed; top: calc(var(--top-band) + var(--safe-t)); left: calc(var(--gap) + var(--safe-l) + 44px); z-index: 30; flex-direction: column; gap: 4px; padding: 8px;

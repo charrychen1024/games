@@ -98,6 +98,9 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rg
 .tr-amt label { display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 13px; margin-bottom: 4px; }
 .tr-amt label .ic { width: 18px; height: 18px; color: var(--gold); }
 input:not([type]), input[type=text] { font: inherit; color: var(--text); }
+/* 玩法分组小标题（2026-12-06 补齐新操作后条目变多，分组才好扫） */
+.lsec { margin: 10px 0 2px; padding-bottom: 3px; border-bottom: 1px solid rgba(217, 173, 91, 0.22); font-family: var(--brush); font-size: 19px; color: var(--gold-2); }
+.lsec:first-child { margin-top: 0; }
 .df { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 0; }
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 18px; border-radius: 8px; border: 1px solid rgba(217, 173, 91, 0.45); background: linear-gradient(180deg, #3a2c21, #221912); font-weight: 900; font-size: 14px; }
 .btn .ic { width: 18px; height: 18px; }

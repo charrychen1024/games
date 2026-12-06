@@ -31,6 +31,9 @@ export interface TouchBarOpts {
   queueable: boolean;
   /** 手机：多一档慢速 */
   slow?: boolean;
+  /** 播放控制归谁：'all' 暂停与倍速都在本条（手机、无另一挡时）；
+   *  'pause' 只留暂停，倍速交给右侧 1× 2× 4× 小挡（平板／触屏桌面，2026-12-06 主创反馈：两处都有既重复又零乱）。 */
+  playback?: 'all' | 'pause';
 }
 
 export function battleTouchBar(o: TouchBarOpts): HTMLElement {
@@ -44,8 +47,21 @@ export function battleTouchBar(o: TouchBarOpts): HTMLElement {
     B(cmdAttr('b.deselect'), 'close', '取消', false, () => o.run('b.deselect'), 'bt-deselect'),
     ...(o.fight ? [
       B(cmdAttr('b.pause'), o.paused ? 'play' : 'hourglass', o.paused ? '继续' : '暂停', o.paused, () => o.run('b.pause'), 'bt-pause'),
-      B(cmdAttr('b.speed', nextSpeed), 'next', `${o.paused && !o.slow ? 1 : speedLabel(o.speed)}×`, o.speed > 1 && !o.paused, () => o.run('b.speed', nextSpeed), 'bt-speed'),
+      ...(o.playback === 'pause' ? [] : [
+        B(cmdAttr('b.speed', nextSpeed), 'next', `${o.paused && !o.slow ? 1 : speedLabel(o.speed)}×`, o.speed > 1 && !o.paused, () => o.run('b.speed', nextSpeed), 'bt-speed')]),
     ] : []));
+}
+
+/** 倍速一挡（2026-12-06 主创反馈：做小、与选择条同一行）。pause=false 时只出倍速，暂停由触屏操作条承担。 */
+export function battleSpeedBox(o: { paused: boolean; speed: number; slow?: boolean; pause?: boolean; onPause: () => void; onSpeed: (v: number) => void }): HTMLElement {
+  const S = (id: string, label: string, on: boolean, fn: () => void, tip: string, attrs: Record<string, string>) =>
+    h('button', { class: 'spd' + (on ? ' on' : ''), id, title: tip, ...attrs, onclick: fn }, h('span', null, label));
+  return h('div', { class: 'speed' },
+    // 暂停用图标而非 ▶ ⏸ 字符：Windows 会拿系统表情字体渲染，与画面不合（2026-12-06）
+    ...(o.pause === false ? [] : [h('button', { class: 'spd' + (o.paused ? ' on' : ''), id: 'siege-pause', title: '暂停 / 继续（空格）', ...cmdAttr('b.pause'), onclick: o.onPause },
+      h('span', { class: 'spd-ic' }, ic(o.paused ? 'play' : 'hourglass')))]),
+    ...(o.slow ? [S('siege-x05', '0.5×', !o.paused && o.speed === 0.5, () => o.onSpeed(0.5), '慢速', cmdAttr('b.speed', '0.5'))] : []),
+    ...[1, 2, 4].map(v => S('siege-x' + v, `${v}×`, !o.paused && o.speed === v, () => o.onSpeed(v), `${v} 倍速（${v}）`, cmdAttr('b.speed', String(v)))));
 }
 
 /** 一营负责的城段（纯函数，2026-12-04 独立审查）：攻方按所攻、所炮击、所压制之段（撞门为门段，登城、攀城按所在段），守方城头按所在位置；其余为 null */

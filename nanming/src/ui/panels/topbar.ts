@@ -49,8 +49,10 @@ export const topbar = {
         const d = raw - prev;
         const tag = h('span', { class: 'pill-d ' + (up ? 'up' : 'down') }, (up ? '+' : '−') + fmt(Math.abs(d)));
         el.append(tag);
-        gsap.fromTo(tag, { y: 6, opacity: 0 }, { y: -14, opacity: 1, duration: 0.4, ease: 'back.out(2)' });
-        gsap.to(tag, { opacity: 0, y: -24, delay: isReduced() ? 1 : 2.4, duration: 0.6, onComplete: () => tag.remove() });
+        // 增减牌往「下」飘（2026-12-06 主创反馈）：顶栏贴着屏幕上沿，原来往上飘到 y=-24，
+        // 平板与桌面都被屏幕切掉一半，看不全。下方是地图，空得下。
+        gsap.fromTo(tag, { y: -8, opacity: 0 }, { y: 6, opacity: 1, duration: 0.4, ease: 'back.out(2)' });
+        gsap.to(tag, { opacity: 0, y: 16, delay: isReduced() ? 1 : 2.4, duration: 0.6, onComplete: () => tag.remove() });
       }
       if (raw !== undefined) this.lastPills[key] = raw;
       return el;

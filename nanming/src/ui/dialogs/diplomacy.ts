@@ -13,6 +13,7 @@ import { STANCE_NAME, ic } from '../common';
 export const diplomacyDialog = {
   /** 外交：各家势力卡（君主头像、关系、所立之约），点一家进其对策 */
   openDiplomacy(this: App) {
+    if (this.hintStep === 6) this.advanceHint(7);   // 开局第七步：看外交
     const s = this.s!;
     const power = (id: string) => Object.values(s.cities).filter(c => c.controller === id).length;
     // 对手（各自为主者）在前、按城多寡；本方下属排在最后

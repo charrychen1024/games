@@ -51,6 +51,12 @@ html { touch-action: pan-x pan-y; }
 ::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, #e0b866, #8c6a35); }
 ::-webkit-scrollbar-corner, ::-webkit-scrollbar-button { display: none; background: transparent; }
 @supports (-moz-appearance: none) { * { scrollbar-width: thin; scrollbar-color: #8c6a35 rgba(0, 0, 0, 0.25); } }
+/* 滚动条统一（2026-12-06 主创反馈：月报弹窗露出系统原生的灰条）。
+ * Chrome 121 起一旦设了 scrollbar-width／color 就不认 ::-webkit-scrollbar，所以两套都写：
+ * 新版按标准描成细金条，旧版走上面的伪元素。触屏靠手势滑动，一律不显示条。 */
+* { scrollbar-width: thin; scrollbar-color: #b48a46 rgba(0, 0, 0, 0.25); }
+html[data-input="touch"] * { scrollbar-width: none; }
+html[data-input="touch"] *::-webkit-scrollbar { width: 0; height: 0; display: none; }
 ::selection { background: rgba(200, 53, 42, 0.6); color: #fff; }
 button:focus-visible { outline: 2px solid var(--gold-2); outline-offset: 2px; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #0f0c09; color: var(--text); font: var(--fs-body)/1.45 var(--serif); }
@@ -191,6 +197,11 @@ body:has(#topbar:not(.hud)) #map { top: 0; height: 100%; }
 #report .nav { margin-left: auto; display: flex; gap: 4px; }
 #report .nav button { width: 28px; height: 28px; border-radius: 6px; border: 1px solid rgba(217, 173, 91, 0.35); background: rgba(0, 0, 0, 0.3); color: var(--gold-2); font-size: 13px; }
 #report .nav button:disabled { opacity: 0.3; }
+#report .nav button .ic { width: 14px; height: 14px; }
+/* 自绘折角箭头：跟着金色描边走，不受系统表情字体影响 */
+.chev { display: block; width: 8px; height: 8px; border: 2px solid currentColor; border-width: 2px 2px 0 0; }
+.chev.right { transform: rotate(45deg); margin-left: -2px; }
+.chev.left { transform: rotate(-135deg); margin-right: -2px; }
 .summary { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .filt { display: flex; align-items: center; gap: 4px; padding: 2px 8px 2px 4px; border-radius: 14px; border: 1px solid rgba(217, 173, 91, 0.25); background: rgba(0, 0, 0, 0.3); font-size: 12px; color: var(--dim); }
 .filt .ic { width: 16px; height: 16px; }

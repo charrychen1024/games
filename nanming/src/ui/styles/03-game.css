@@ -163,7 +163,11 @@ html.font-large .q-why { font-size: 13.5px; }
 .q-x:hover { color: var(--text); } .q-x .ic { width: 16px; height: 16px; }
 /* 有序步骤条（2026-12-06 玩家反馈：红色高亮块太“模板感”）：细轨串起 1—4 号圆牌，
    当前步是实心金牌，已完成是绿勾，未到的淡描边；不用红底、不闪。 */
-.q-step { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; color: var(--faint); font-size: 13.5px; }
+.q-step { position: relative; display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; color: var(--faint); font-size: 13px; }
+/* 八步之后清单变长（2026-12-06）：已完成的收起些，未到的正常，当前一步最显眼 */
+.q-step.done { padding: 2px 6px; font-size: 12px; }
+.q-step.done .q-box { width: 17px; height: 17px; font-size: 10px; }
+.q-step.done .ic { width: 14px; height: 14px; }
 .q-step + .q-step::before { content: ''; position: absolute; left: 16px; top: -7px; width: 1.5px; height: 11px; background: rgba(217, 173, 91, 0.22); }
 .q-step.done + .q-step::before { background: rgba(116, 180, 107, 0.4); }
 .q-step .ic { width: 18px; height: 18px; }

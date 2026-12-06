@@ -15,6 +15,7 @@ import { ic, face, radar } from '../common';
 
 export const peopleDialog = {
   openChars(this: App, group: 'mine' | 'vassal' | 'others' | 'prisoners' = 'mine') {
+    if (this.hintStep === 7) this.advanceHint(8);   // 开局第八步：人物与在途，开其一即可
     const s = this.s!;
     const held = Object.values(s.chars).filter(c => c.status === 'captured' && c.captor === s.player);
     const tabs = h('div', { class: 'tabs', style: { margin: '0 0 10px' } }, ...([['mine', 'chars', '本方'], ['vassal', 'urgent', '诸镇'], ['others', 'factions', '他方'], ['prisoners', 'prisoner', `俘虏${held.length ? ' ' + held.length : ''}`]] as const)

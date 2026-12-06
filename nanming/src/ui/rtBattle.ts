@@ -24,7 +24,7 @@ import { quickTrials, liveBattle, liveTick, type LivePolicy } from '../core/reso
 import gsap from 'gsap';
 import { bindBattlePointer } from './input/battleInput';
 import { inputKind } from './input/bind';
-import { battleTouchBar, PHONE_UNIT_R } from './battleTouch';
+import { battleTouchBar, battleSpeedBox, PHONE_UNIT_R } from './battleTouch';
 import { isPhone } from './layout/tier';
 import { dispatchKey, cmdAttr, type Handlers } from './input/commands';
 
@@ -307,23 +307,21 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
         armed = null; fn();
       }, armed === id, tip, 'warn');
     const A = (id: string, label: string, icon: string, fn: () => void, on = false, tip = '', cls = '', sub = '') => h('button', { class: 'atile' + (on ? ' on' : '') + (cls ? ' ' + cls : ''), id, 'data-tip': tip, title: tip, onclick: () => { click(); fn(); } }, ic(icon), h('b', null, label), sub ? h('small', { class: 'tdi' }, sub) : null);
+    let speedBox: HTMLElement | null = null;
     if (phase === 'deploy') {
       // 只有守城大计在开战前（见上）
     } else if (phase === 'fight') {
-      const S = (id: string, label: string, on: boolean, fn: () => void, tip: string, attrs: Record<string, string>) => h('button', { class: 'spd' + (on ? ' on' : ''), id, title: tip, ...attrs, onclick: () => { click(); fn(); } }, label);
       const cd = sim.drum[side === 'att' ? 'cdAtt' : 'cdDef'];
       const allOrder = siege
         // 「全军」＝按兵种给每一营各自下令，不是把各营都选中（2026-12-05 玩家实测：看不懂这钮做什么）
         ? (side === 'att' ? A('all-assault', '全军进攻', 'storm', () => allCmd('attack'), false, '不改选中：按兵种给每一营下令——炮营轰最弱一段，火器压制，步营登城、撞门，骑营待缺口', '', '各营按兵种自攻')
           : A('all-hold', relief ? '援军固守' : '全军死守', 'hold', () => allCmd('hold'), false, '不改选中：各营守住城段，预备增援最危一段', '', '各营分守城段'))
         : A('all-assault', '全军进击', 'attack', () => allCmd('attack'), false, '不改选中：按兵种给每一营下令——步营压向当面之敌，骑兵寻敌火器与侧背，火器推进射击', '', '各营自寻当面之敌');
+      // 播放一挡（见 battleTouch.speedBox）：触屏宽屏时挪到底部操作条同一行的右端，只管倍速
+      speedBox = battleSpeedBox({ paused, speed, slow: phone, pause: !touchWide(),
+        onPause: () => { paused = !paused; renderUi(); }, onSpeed: v => { speed = v; paused = false; renderUi(); } });
       all.append(
-        h('div', { class: 'speed' },
-          S('siege-pause', paused ? '▶' : '⏸', paused, () => { paused = !paused; renderUi(); }, '暂停 / 继续（空格）', cmdAttr('b.pause')),
-          ...(phone ? [S('siege-x05', '0.5×', !paused && speed === 0.5, () => { speed = 0.5; paused = false; renderUi(); }, '慢速', cmdAttr('b.speed', '0.5'))] : []),
-          S('siege-x1', '1×', !paused && speed === 1, () => { speed = 1; paused = false; renderUi(); }, '一倍速（1）', cmdAttr('b.speed', '1')),
-          S('siege-x2', '2×', !paused && speed === 2, () => { speed = 2; paused = false; renderUi(); }, '两倍速（2）', cmdAttr('b.speed', '2')),
-          S('siege-x4', '4×', !paused && speed === 4, () => { speed = 4; paused = false; renderUi(); }, '四倍速（4）', cmdAttr('b.speed', '4'))),
+        ...(touchWide() || !speedBox ? [] : [speedBox]),
         h('div', { class: 'atiles' },
           allOrder,
           ...(!siege ? [A('all-hold', '全军固守', 'hold', () => allCmd('hold'), false, '不改选中：各营原地结阵，正面来敌少伤一成半，火器原地射击；久守不动会挨炮、被各个击破', '', '各营原地结阵')] : []),
@@ -345,7 +343,8 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
             A2('def-surrender2', '投降', 'persuade', () => { manual = true; defDecision(ssim!, 'surrender'); }, '开城投降：城与驻军一并归敌，不可撤回')]) : [
             A('battle-retreat', '鸣金', 'withdraw', () => { manual = true; if (ssim) command(ssim, { unit: 'all', side, order: { t: 'retreat' } }); else commandF(fsim!, { unit: 'all', side, order: { t: 'retreat' } }); say('鸣金收兵，各营撤回。'); renderUi(); }, false, siege ? '全军撤出，结果为“未克”，围城照旧' : '全军撤出战场，保全兵力', 'warn')])));
     }
-    ui.append(h('div', { class: 'su-body' }, cards, all), touchBar());
+    ui.append(h('div', { class: 'su-body' }, cards, all),
+      touchWide() && speedBox ? h('div', { class: 'su-foot' }, touchBar(), speedBox) : touchBar());
     renderTray();
   }
   /** 营卡一行放不下时横向滚动：选中的营必须露出来。
@@ -530,7 +529,9 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     'b.queue': { when: () => !!fsim, run: () => { queueSticky = !queueSticky; say(queueSticky ? '排队下令：新令排在当前之令后面' : '排队下令已关'); renderUi(); } },
   };
   const runCmd = (id: string, arg = '') => { const c = keyCmds[id]; if (c && (c.when?.() ?? true)) { click(); c.run(arg); } };
-  const touchBar = () => battleTouchBar({ run: runCmd, queue: queueSticky, paused, speed, fight: phase === 'fight', queueable: !!fsim, slow: phone });
+  /** 触屏但不是手机（平板、触屏笔记本）：播放控制归右侧那一挡，操作条只管选择，免得两处都有暂停与倍速 */
+  const touchWide = () => inputKind() === 'touch' && !phone;
+  const touchBar = () => battleTouchBar({ run: runCmd, queue: queueSticky, paused, speed, fight: phase === 'fight', queueable: !!fsim, slow: phone, playback: touchWide() ? 'pause' : 'all' });
   const onKey = (e: KeyboardEvent) => {
     // 营卡改成按钮后，焦点常留在卡上；空格仍应暂停，而不是再选一次同一营（2026-12-05 复核）
     if (e.key === ' ' && live()) e.preventDefault();

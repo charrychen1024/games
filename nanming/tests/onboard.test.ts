@@ -13,14 +13,14 @@ describe('启动短内容（方案第五、九节）', () => {
   it('首条与内联启动画面同一条，条目 id 不重复，正文两三行', () => {
     expect(LOAD_NOTES[0].id).toBe(FIRST_NOTE);
     expect(new Set(LOAD_NOTES.map(n => n.id)).size).toBe(LOAD_NOTES.length);
-    for (const n of LOAD_NOTES) { expect([...n.text].length).toBeGreaterThanOrEqual(24); expect([...n.text].length).toBeLessThanOrEqual(60); }
+    for (const n of LOAD_NOTES) { expect([...n.text].length).toBeGreaterThanOrEqual(24); expect([...n.text].length).toBeLessThanOrEqual(64); }
   });
   it('识地条目的地名都在地图上', () => {
     for (const n of LOAD_NOTES.filter(x => x.node)) expect(NODE[n.node!]).toBeTruthy();
   });
-  it('一轮最多 3 条、不重复、尽量换一类；看完即止', () => {
+  it('一轮最多 8 条、不重复、尽量换一类；看完即止', () => {
     const shown: string[] = [];
-    for (let i = 0; i < 6; i++) { const n = nextNote(shown); if (!n) break; expect(shown).not.toContain(n.id); shown.push(n.id); }
+    for (let i = 0; i < 12; i++) { const n = nextNote(shown); if (!n) break; expect(shown).not.toContain(n.id); shown.push(n.id); }
     expect(shown.length).toBe(NOTE_MAX);
     expect(shown[0]).toBe(FIRST_NOTE);
     const kinds = shown.map(id => LOAD_NOTES.find(n => n.id === id)!.kind);
@@ -35,7 +35,7 @@ describe('启动短内容（方案第五、九节）', () => {
     picks.push(nextNote(seen, extra)!);
     expect(picks.map(p => p.id)).not.toContain(FIRST_NOTE);
     expect(extra[0].text).toContain('弘光朝廷');
-    expect(NOTE_MS).toBe(6000);
+    expect(NOTE_MS).toBe(2600);   // 定时轮播，与加载进度无关（2026-12-06 主创要求）
   });
   it('五步都有作品说法与技术含义', () => {
     for (const [, name] of LOAD_STEPS) { expect(LOAD_LABEL[name]).toBeTruthy(); expect(LOAD_TECH[name]).toBeTruthy(); }

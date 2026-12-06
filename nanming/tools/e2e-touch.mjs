@@ -330,7 +330,7 @@ async function flow(w, hgt) {
   check(`${V} 开局过场出现`, await T.visible('#intro'));
   await T.tap('#intro'); await T.wait(1000);
   check(`${V} 进入地图`, (await T.text('#date-label')).includes('崇祯十七年五月'));
-  check(`${V} D3-3 开局四步里有手势说明（双指缩放、长按看说明）`, await T.visible('#hint-gesture') && /双指缩放/.test(await T.text('#hint-gesture')) && /长按/.test(await T.text('#hint-gesture')));
+  check(`${V} D3-3 开局八步里有手势说明（双指缩放、长按看说明）`, await T.visible('#hint-gesture') && /双指缩放/.test(await T.text('#hint-gesture')) && /长按/.test(await T.text('#hint-gesture')));
   await T.shot('map');
   await checkLayout(T, `${V} 地图`);
 
@@ -422,6 +422,17 @@ async function flow(w, hgt) {
   const inFight = await page.evaluate(() => !!window.NM_siege && !window.NM_siege.sim.over);
   check(`${V} 攻城战开打`, inFight);
   check(`${V} D4-3 触屏操作条出现`, await T.visible('#btouch') && await T.visible('#bt-all') && await T.visible('#bt-deselect') && await T.visible('#bt-pause'));
+  // 底栏排布（2026-12-06 主创反馈）：暂停只一处、倍速小挡与选择条同一行，不再散成三堆
+  check(`${V} D4-7 播放控制不重复，倍速与选择条同一行`, await page.evaluate(() => {
+    const vis = e => !!e && e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== 'hidden';
+    const pauses = [...document.querySelectorAll('#bt-pause, #siege-pause')].filter(vis);
+    const spds = [...document.querySelectorAll('#battle-ui .spd')].filter(vis);
+    const speed = document.querySelector('#battle-ui .speed'), bar = document.querySelector('#btouch');
+    if (!vis(speed) || !vis(bar)) return { ok: true, why: 'phone：倍速在操作条里' };
+    const a = speed.getBoundingClientRect(), b = bar.getBoundingClientRect();
+    const sameRow = Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 8;
+    return { ok: pauses.length === 1 && spds.length >= 3 && sameRow && a.left > b.left, pauses: pauses.length, spds: spds.length, sameRow };
+  }), JSON.stringify(await page.evaluate(() => ({ bt: !!document.querySelector('#bt-pause'), sp: !!document.querySelector('#siege-pause') }))));
   check(`${V} D3-1 劝降的成算直接写在按钮上`, /成算 \d+%/.test(await T.text('#siege-persuade')), await T.text('#siege-persuade'));
   // 先暂停再操作，免得营伍跑动
   await T.tap('#bt-pause'); await T.wait(300);
@@ -586,17 +597,17 @@ async function phoneFlow(w, hgt) {
   check(`${V} 缩放钮与视角三钮不重叠`, await page.evaluate(() => { const a = document.querySelector('#mapctl').getBoundingClientRect(), b = document.querySelector('#lens').getBoundingClientRect();
     return !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom); }));
   check(`${V} 手机有全屏小钮（此浏览器支持时）`, await page.evaluate(() => !!document.querySelector('#map-full') === (document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function')));
-  check(`${V} 开局四步是有序号码牌，当前步不用红底闪烁`, await page.evaluate(() => { const boxes = [...document.querySelectorAll('#hint .q-box')].map(e => e.textContent.trim());
+  check(`${V} 开局八步是有序号码牌，当前步不用红底闪烁`, await page.evaluate(() => { const boxes = [...document.querySelectorAll('#hint .q-box')].map(e => e.textContent.trim());
     const now = document.querySelector('.q-step.now'); if (!now) return false; const cs = getComputedStyle(now);
-    return boxes.join(',') === '1,2,3,4' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.animationName === 'none'; }));
+    return boxes.join(',') === '1,2,3,4,5,6,7,8' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.animationName === 'none'; }));
   check(`${V} 顶栏通栏固定在顶部、不透明，地图从栏下沿开始（不从栏下穿过）`, await page.evaluate(() => { const t = document.querySelector('#topbar').getBoundingClientRect(), m = document.querySelector('#map').getBoundingClientRect(); const cs = getComputedStyle(document.querySelector('#topbar'));
     return t.left === 0 && t.top === 0 && t.width === innerWidth && Math.abs(m.top - t.height) < 0.6 && cs.borderRadius === '0px' && !/rgba\(/.test(cs.backgroundImage); }));
   check(`${V} E2-4 E2-5 地图左侧有“报”“军”两钮，军带数量角标`, await T.visible('#btn-report') && await T.visible('#armybar-fold') && /\d/.test(await T.text('#armybar-fold .badge')));
   // E2-13 开局三步：一行小条，点按展开（手势说明在展开后）
-  check(`${V} E2-13 开局四步缩成一行小条`, await page.evaluate(() => document.querySelector('#hint').getBoundingClientRect().height <= 50));
+  check(`${V} E2-13 开局八步缩成一行小条`, await page.evaluate(() => document.querySelector('#hint').getBoundingClientRect().height <= 50));
   await T.tap('#hint .q-step.now'); await T.wait(250);
   check(`${V} E2-13 点按展开，D3-3 内有手势说明`, await T.visible('#hint-gesture') && /双指缩放/.test(await T.text('#hint-gesture')));
-  await checkLayout(T, `${V} 开局四步展开`, { regionsOnly: true });
+  await checkLayout(T, `${V} 开局八步展开`, { regionsOnly: true });
   await T.tap('#hint .q-step.now'); await T.wait(200);
   await T.shot('map');
   await checkLayout(T, `${V} 地图`);

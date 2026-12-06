@@ -29,9 +29,10 @@ export const reportPanel = {
     box.append(h('div', { class: 'top' },
       h('h2', null, ic('report'), t >= 0 ? `军情 · ${shortDate(t)}` : '军情',
         h('span', { class: 'nav' },
-          h('button', { disabled: t <= minTurn, title: '上月', onclick: () => this.openReport(t - 1) }, '◀'),
-          h('button', { disabled: t >= s.turn - 1, title: '下月', onclick: () => this.openReport(t + 1) }, '▶'),
-          h('button', { title: '收起', onclick: () => box.classList.add('hidden') }, '✕'))),
+          // 用自绘箭头，不用 ◀ ▶ ✕ 这些字符：Windows 上会落到系统表情字体，成了原生蓝黑三角（2026-12-06 主创反馈）
+          h('button', { disabled: t <= minTurn, title: '上月', 'aria-label': '上月', onclick: () => this.openReport(t - 1) }, h('i', { class: 'chev left' })),
+          h('button', { disabled: t >= s.turn - 1, title: '下月', 'aria-label': '下月', onclick: () => this.openReport(t + 1) }, h('i', { class: 'chev right' })),
+          h('button', { title: '收起', 'aria-label': '收起', onclick: () => box.classList.add('hidden') }, ic('close')))),
       h('div', { class: 'summary' }, ...cats.filter(([k]) => k === '全部' || count(k)).map(([k, icon]) =>
         h('button', { class: 'filt' + (this.reportTab === k ? ' on' : '') + (k === '待处理' ? ' act' : ''), id: k === '待处理' ? 'filt-act' : undefined, onclick: () => { this.reportTab = k; this.openReport(); } }, ic(icon), k, h('b', null, String(count(k))))))));
     const list = h('div', { class: 'entries', id: 'report-entries' });

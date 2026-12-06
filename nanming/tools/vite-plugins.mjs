@@ -19,7 +19,8 @@ export function precacheList(outDir, bundleFiles) {
   const pub = [];
   const walk = (d, rel = '') => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const r = rel + e.name; if (e.isDirectory()) walk(path.join(d, e.name), r + '/'); else pub.push(r); } };
   if (fs.existsSync(outDir)) walk(outDir);
-  const extra = pub.filter(f => f === 'manifest.webmanifest' || f === 'CREDITS.md' || /^icons\/.+\.png$/.test(f));
+  // 作者二维码也预取：离线打开「关于」时仍看得到（13KB，2026-12-06）
+  const extra = pub.filter(f => f === 'manifest.webmanifest' || f === 'CREDITS.md' || f === 'author-qr.png' || /^icons\/.+\.png$/.test(f));
   const files = [...new Set([...bundleFiles.filter(f => !f.endsWith('.map') && f !== 'index.html' && f !== 'sw.js'), ...extra])].sort();
   return ['./', ...files];
 }

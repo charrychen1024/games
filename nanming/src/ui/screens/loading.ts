@@ -59,9 +59,7 @@ export function loadBar(map: { landReady: boolean; reliefReady: boolean }, onRea
   const arm = () => {
     clearTimeout(noteTimer);
     if (isReduced() || !note || !nextNote(shown, extra)) return;
-    // 首条从页面开始载入算起（内联启动画面里已经在读它）
-    const waited = shown.length <= 1 ? performance.now() : 0;
-    noteTimer = window.setTimeout(() => { if (note?.isConnected) advance(); }, Math.max(600, NOTE_MS - waited));
+    noteTimer = window.setTimeout(() => { if (note?.isConnected) advance(); }, NOTE_MS);
   };
   if (!assetsReady(map)) {
     const first = LOAD_NOTES.find(n => n.id === FIRST_NOTE) ?? LOAD_NOTES[0];
@@ -108,7 +106,6 @@ export function runBoot(map: { landReady: boolean; reliefReady: boolean }, extra
   const arm = () => {
     clearTimeout(timer);
     if (isReduced() || !note || !nextNote(shown, extra)) return;
-    const waited = shown.length <= 1 ? performance.now() : 0;
     timer = window.setTimeout(() => {
       const n = nextNote(shown, extra);
       if (!n || !note?.isConnected) return;
@@ -116,7 +113,7 @@ export function runBoot(map: { landReady: boolean; reliefReady: boolean }, extra
       paint(n);
       if (!isReduced()) note.animate?.([{ opacity: 0.25 }, { opacity: 1 }], { duration: 260 });
       arm();
-    }, Math.max(600, NOTE_MS - waited));
+    }, NOTE_MS);   // 定时轮播，与加载进度无关（2026-12-06 主创要求）
   };
   arm();
   const t0 = Date.now();

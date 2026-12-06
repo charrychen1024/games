@@ -6,7 +6,7 @@ import { isReduced, setReducedMotion, reducedSystem } from '../motion';
 import { loadPrefs, setPref, type Prefs } from '../prefs';
 import { errorLog, errorText, copyText, ERR_KEY } from '../errors';
 import { browserKV } from '../storage';
-import { VERSION, COMMIT, BUILT_AT } from '../version';
+import { VERSION } from '../version';
 import type { App } from '../app';
 import { ic, VOL_NAME } from '../common';
 
@@ -36,7 +36,7 @@ export function openSettings(app: App) {
   [{ label: '关于', icon: 'info', id: 'btn-info', onclick: () => { openInfo(app); return false; } }, { label: '关闭', icon: 'close', primary: true, id: 'settings-ok', onclick: () => {} }]);
 }
 
-/** 关于：版本号、构建提交号、错误记录（可复制、清空） */
+/** 关于：版本号、作者、错误记录（可复制、清空） */
 export function openInfo(app: App) {
   const kv = browserKV();
   const list = h('div', { class: 'err-list', id: 'err-list' });
@@ -48,8 +48,20 @@ export function openInfo(app: App) {
   const kvRow = (k: string, v: string, id?: string) => h('div', { class: 'info-kv' }, h('span', null, k), h('b', { id }, v));
   app.sceneNext = null;
   app.modal('info', '关于', '南明 · 甲申以后', [
-    h('div', { class: 'info-box' }, kvRow('版本', VERSION, 'about-version'), kvRow('构建', `${COMMIT}${BUILT_AT ? ' · ' + BUILT_AT : ''}`, 'about-commit'), kvRow('作者', '一尾小石斑'),
-      h('div', { class: 'info-kv' }, h('span', null, '素材署名'), h('a', { class: 'linkish', id: 'about-credits', href: 'CREDITS.md', target: '_blank', rel: 'noopener' }, '图标、地形与字体来源'))),
+    // 只留玩家关心的（2026-12-06 主创要求）：构建提交号与素材署名对玩家无意义，去掉。
+    // 素材出处仍随站点发布在 CREDITS.md（许可要求），README 里有链接，只是不再占「关于」的版面。
+    h('div', { class: 'info-box' }, kvRow('版本', VERSION, 'about-version'), kvRow('作者', '一尾小石斑')),
+    // 作者联系方式（2026-12-06 主创提供）：邮箱、抖音与二维码，遇到问题好找人
+    h('div', { class: 'author-card', id: 'about-author' },
+      h('div', { class: 'ac-text' },
+        h('b', null, '有事找作者'),
+        h('small', null, '玩法疑问、发现的错处、想加的东西，都欢迎说一声；报错时可把下面的错误记录一并复制发来。'),
+        h('a', { class: 'ac-line', id: 'about-mail', href: 'mailto:charrychen1024@gmail.com?subject=' + encodeURIComponent('《南明 · 甲申以后》反馈') }, ic('envoy'), h('span', null, 'charrychen1024@gmail.com')),
+        // 抖音号只写出来、不做外链：个人主页链接因人而异，扫右边的码或按号搜索最稳
+        h('div', { class: 'ac-line', id: 'about-douyin' }, ic('star'), h('span', null, '抖音：小小石斑 · 抖音号 29181200991'))),
+      h('div', { class: 'ac-qr' },
+        h('img', { src: 'author-qr.png', alt: '作者抖音二维码：小小石斑', width: '360', height: '360', loading: 'lazy', decoding: 'async' }),
+        h('small', null, '抖音扫一扫'))),
     h('div', { class: 'set-k' }, ic('report'), h('b', null, '错误记录'), h('small', null, '最近 20 条 · 只存本机，反馈时可复制')),
     list],
   [{ label: '复制', icon: 'report', id: 'err-copy-all', onclick: () => { void copyText(errorText(errorLog(kv))).then(ok => app.toast(ok ? '已复制' : '复制失败', 'info')); return false; } },

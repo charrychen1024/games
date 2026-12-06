@@ -65,6 +65,8 @@ export class App implements Ctx {
   autoBattle = false;
   lastPills: Record<string, number> = {};
   hintStep = 0;
+  /** 首令—结果闭环是否走通（第四步时记下，八步走完时一并存） */
+  hintLoop = false;
   /** 第四步要回看的那座城：本月首令见效之处；空过首月则为 null（改看都城账目） */
   hintHit: string | null = null;
   targetCb: ((node: NodeId) => void) | null = null;

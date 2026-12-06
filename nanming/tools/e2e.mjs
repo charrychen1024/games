@@ -433,7 +433,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await wait(800);
   check('Enter 继续：过场收起', !(await visible('#intro')));
   check('进入地图，顶栏显示崇祯十七年五月', (await text('#date-label')).includes('崇祯十七年五月'), await text('#date-label'));
-  check('开局四步出现（方案 8.1 补了读结果）', (await text('#hint')).includes('开局四步') && (await page.locator('#hint .q-step').count()) === 4, await text('#hint'));
+  check('开局八步出现（方案 8.1 闭环 + 2026-12-06 补军队与顶栏入口）', (await text('#hint')).includes('开局八步') && (await page.locator('#hint .q-step').count()) === 8, await text('#hint'));
   await wait(1500);
   const au = await page.evaluate(() => NM_audio());
   check('声音已启动，地图配乐在排', au.running && au.scene === 'map' && au.scheduled > 0, JSON.stringify(au));
@@ -455,7 +455,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.click('[data-card="agri"]');
   await wait(800);
   check('改方针加入本月命令', (await text('#orders')).includes('劝农'));
-  check('下令后开局四步进到第三步', (await page.locator('#hint .q-step.done').count()) >= 2, await text('#hint'));
+  check('下令后开局八步进到第三步', (await page.locator('#hint .q-step.done').count()) >= 2, await text('#hint'));
   await page.click('#act-recruit');
   await page.click('#recruit-ok');
   await wait(200);
@@ -600,7 +600,7 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   const m1 = await nextMonth(false, probe);
   check('R1204-4a 首月总结“要事”写出你的命令带来了什么（图标、大字、城名）', /你的命令/.test(m1.summary?.hit ?? '') && !!m1.summary?.hitNode, JSON.stringify(m1.summary?.hit));
   check('R1204-4a 点命令结果：新的一月飞到那座城并打开', await page.evaluate(n => NM.map.view.selected === n && !document.querySelector('#panel').classList.contains('hidden'), m1.summary?.hitNode), `${m1.summary?.hitNode} / ${await page.evaluate(() => NM.map.view.selected)}`);
-  check('方案 8.1 首令—结果闭环：读到后果才记完成', await page.evaluate(() => { const t = JSON.parse(localStorage.getItem('nanming:onboard') || '{}').tut; return NM.hintStep === 9 && t?.step === 4 && t?.loop === true; }), await page.evaluate(() => localStorage.getItem('nanming:onboard')));
+  check('方案 8.1 首令—结果闭环：读到后果才记完成', await page.evaluate(() => { const t = JSON.parse(localStorage.getItem('nanming:onboard') || '{}').tut; return NM.hintStep === 4 && t?.step === 4 && t?.loop === true; }), await page.evaluate(() => localStorage.getItem('nanming:onboard')));
   console.log('    要事：' + JSON.stringify({ hit: m1.summary?.hit, next: m1.summary?.next }));
   await page.evaluate(() => NM.closePanel());
   check('第一个月结算后日期前进', m1.after !== m1.before, `${m1.before} → ${m1.after}`);
@@ -829,7 +829,12 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.click('#btn-info-m');
   await page.waitForSelector('#err-list', { timeout: 5000 });
   check('C-V7 “关于”里看得到错误记录', (await text('#err-list')).includes('C-V7 人为异常'), await text('#err-list'));
-  check('C6-4 “关于”显示版本号与构建提交号', /^\d+\.\d+\.\d+/.test(await text('#about-version')) && /^[0-9a-f]{7,}|^dev/.test(await text('#about-commit')), (await text('#about-version')) + ' / ' + (await text('#about-commit')));
+  check('C6-4 “关于”只显版本与作者，不摆构建号与素材署名', /^\d+\.\d+\.\d+/.test(await text('#about-version')) && !(await page.locator('#about-commit').count()) && !(await page.locator('#about-credits').count()), await text('#about-version'));
+  // 作者联系方式（2026-12-06 主创提供）：邮箱可点、抖音号写清、二维码真的加载出来
+  check('关于里有作者邮箱、抖音号与二维码', await page.evaluate(() => {
+    const m = document.querySelector('#about-mail'), d = document.querySelector('#about-douyin'), img = document.querySelector('#about-author img');
+    return !!m && m.getAttribute('href')?.startsWith('mailto:charrychen1024@gmail.com') && /29181200991/.test(d?.textContent ?? '') && !!img && img.naturalWidth > 0;
+  }), await page.evaluate(() => document.querySelector('#about-author')?.textContent?.slice(0, 60) ?? '无'));
   await page.click('#err-clear');
   check('C6-3 错误记录可清空', (await text('#err-list')).includes('没有错误记录'));
   await page.evaluate(() => NM.closeModal());
@@ -1259,6 +1264,33 @@ try {
   check('标题页一出现「开始」就可点，资源已到齐、第一屏已撤', await lp.evaluate(() => !document.querySelector('#btn-new').disabled && !!window.NM?.map?.reliefReady && !document.querySelector('#load-bar') && !document.querySelector('#boot')));
   await lctx.close();
 } catch (e) { fail++; console.log('  ✗ 开始按钮置灰检查异常：' + e.message); }
+/* 开局八步的后四步（2026-12-06 主创要求扩步）：军队 → 出征 → 外交 → 人物与在途 */
+try {
+  const c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const p = await c.newPage();
+  p.on('pageerror', e => errors.push('[八步页] ' + e.message));
+  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.waitForSelector('#btn-new', { timeout: 25000 });
+  await p.evaluate(() => NM.start(NM_presets.createGame('hongguang'), false));
+  await p.waitForTimeout(700);
+  await p.evaluate(() => { NM.hintStep = 4; NM.showHint(); });
+  const aid = await p.evaluate(() => Object.values(NM.s.armies).find(a => a.faction === NM.s.player)?.id ?? null);
+  await p.evaluate(id => NM.selectArmy(id), aid);
+  await p.waitForTimeout(250);
+  check('开局第五步：查看军队即过', await p.evaluate(() => NM.hintStep === 5), await p.evaluate(() => NM.hintStep));
+  await p.evaluate(id => NM.addOrder({ id: NM.newOrderId(), kind: 'army', army: id, order: { kind: 'hold' } }), aid);
+  await p.waitForTimeout(250);
+  check('开局第六步：给军队下令即过', await p.evaluate(() => NM.hintStep === 6), await p.evaluate(() => NM.hintStep));
+  await p.evaluate(() => NM.openDiplomacy()); await p.waitForTimeout(350);
+  check('开局第七步：打开外交即过', await p.evaluate(() => NM.hintStep === 7), await p.evaluate(() => NM.hintStep));
+  await p.evaluate(() => { NM.closeModal(); NM.openTransit(); }); await p.waitForTimeout(400);
+  check('开局第八步：人物或在途开其一即完成，记为上手', await p.evaluate(() => {
+    const t = JSON.parse(localStorage.getItem('nanming:onboard') || '{}').tut;
+    return NM.hintStep === 9 && t?.step === 8;
+  }), await p.evaluate(() => localStorage.getItem('nanming:onboard')));
+  await c.close();
+} catch (e) { fail++; console.log('  ✗ 开局八步后四步检查异常：' + e.message); }
+
 /* 矮桌面窗口与大字号（2026-12-06 独立复核 5.1／5.4）：弹窗整块在视口内，底栏主按钮点得着 */
 try {
   for (const large of [false, true]) {
@@ -1308,10 +1340,15 @@ async function loadNoteCheck(reduced) {
     return /展开舆图|翻检旧档|备妥笔墨|描定江海|晕染山川/.test(document.querySelector('#boot small').textContent) && /（(程序|存档|字体|海岸数据|地形图)）/.test(t.getAttribute('aria-label'));
   }));
   check(`${tag}：加载中标题页还不出现（资源都在第一屏等完）`, await p.evaluate(() => !document.querySelector('#title .title-in') && !!document.querySelector('#boot')));
-  await p.waitForTimeout(7200);
-  const later = await p.getAttribute('#boot-note', 'data-note');
+  // 定时轮播（2026-12-06 主创要求：2.6 秒一条，与实际加载进度无关）
+  const seen = [first];
+  for (let k = 0; k < 4; k++) { await p.waitForTimeout(2700); const id = await p.getAttribute('#boot-note', 'data-note'); if (id && seen[seen.length - 1] !== id) seen.push(id); }
+  const later = seen[seen.length - 1];
   if (reduced) check('方案 5.3 减少动态效果：不自动轮播', later === first, later);
-  else check('方案 5.3 自动淡切下一条，且不重复', later !== first && later !== null, `${first} → ${later}`);
+  else {
+    check('方案 5.3 按定时自动淡切，约每 2.6 秒一条', seen.length >= 4, seen.join(' → '));
+    check('方案 5.3 轮播不重复', new Set(seen).size === seen.length, seen.join(' → '));
+  }
   // 资源到齐后标题页才出来：没有第二张加载卡，「开始」立即可点
   await p.waitForSelector('#title .title-in', { timeout: 25000 });
   check(`${tag}：标题页不再有加载卡，出来即可直接玩`, await p.evaluate(() => !document.querySelector('#load-bar') && !document.querySelector('#boot') && !document.querySelector('#btn-new').disabled));
@@ -1364,7 +1401,7 @@ try {
   await p.click('#pick-hongguang'); await p.click('#pick-go'); await p.waitForSelector('#intro-go');
   await p.click('#intro-go'); await p.waitForTimeout(600);
   await p.evaluate(() => { NM.autoBattle = true; });
-  check('方案 8.1 新开局从第一步教起', (await p.locator('#hint').innerText()).includes('开局四步') && await p.evaluate(() => NM.hintStep === 0));
+  check('方案 8.1 新开局从第一步教起', (await p.locator('#hint').innerText()).includes('开局八步') && await p.evaluate(() => NM.hintStep === 0));
   await skipMonth(p);   // 空过首月：一道命令也不下
   await p.waitForTimeout(600);
   const hintText = await p.locator('#hint').innerText();
@@ -1372,7 +1409,7 @@ try {
   await p.evaluate(() => { NM.selectNode(NM.s.factions[NM.s.player].capital); });
   await p.waitForTimeout(300);
   await p.click('#tab-ledger'); await p.waitForTimeout(400);
-  check('方案 8.1 读了账目可继续，但不宣称完成首令闭环', await p.evaluate(() => { const t = JSON.parse(localStorage.getItem('nanming:onboard') || '{}').tut; return NM.hintStep === 9 && t?.step === 4 && t?.loop === false; }), await p.evaluate(() => localStorage.getItem('nanming:onboard')));
+  check('方案 8.1 读了账目可继续，但不宣称完成首令闭环', await p.evaluate(() => { const t = JSON.parse(localStorage.getItem('nanming:onboard') || '{}').tut; return NM.hintStep === 4 && t?.step === 4 && t?.loop === false; }), await p.evaluate(() => localStorage.getItem('nanming:onboard')));
   await p.click('#btn-menu'); await p.waitForTimeout(200);
   await p.click('#btn-help'); await p.waitForSelector('#about-reteach');
   await p.click('#about-reteach'); await p.waitForTimeout(500);

@@ -1,5 +1,6 @@
-/* 开局四步（目标追踪）与回到都城。
+/* 开局八步（目标追踪）与回到都城。
  * 2026-12-06 方案第八节：三步扩成闭环——点都城 → 下一道命令 → 结束本月 → 读结果与原因。
+ * 同日主创要求再扩四步，把军队与顶栏的关键入口也带到：查看军队 → 出征下令 → 外交 → 人物与在途。
  * 有有效首令时回到受影响的那座城；空过首月或全部撤令时改看都城钱粮来由（可继续玩，但不算完成“首令—结果”闭环）。
  * 进度绑定当前开局（剧本 + 势力 + 种子），换档不沿用；关掉只收起步骤提示，不影响工具提示与军情。 */
 import type { GameState } from '../../core/types';
@@ -14,39 +15,55 @@ import { ic } from '../common';
 import { isPhone } from '../layout/tier';
 import { saveTut } from '../onboard';
 
+/** 开局教学步数（2026-12-06 由四步扩到八步） */
+export const HINT_STEPS = 8;
+
 export const hintFlow = {
-  /* ================= 开局四步（目标追踪） ================= */
+  /* ================= 开局八步（目标追踪） ================= */
   showHint(this: App): void {
     const el = $('#hint');
-    if (!this.s || this.hintStep >= 4) { el.classList.add('hidden'); this.map.view.beacon = null; return; }
+    if (!this.s || this.hintStep >= HINT_STEPS) { el.classList.add('hidden'); this.map.view.beacon = null; return; }
     const cap = this.s.factions[this.s.player].capital;
     const hit = this.hintHit;
+    const ph = isPhone();
     const steps: [string, string][] = [['city', `点你的都城：${nodeName(cap)}`], ['policy', '下一道命令'], ['next', '结束本月'],
-      [hit ? 'locate' : 'why', hit ? `看结果：${nodeName(hit)}` : '看都城钱粮来由']];
+      [hit ? 'locate' : 'why', hit ? `看结果：${nodeName(hit)}` : '看都城钱粮来由'],
+      ['army', '查看军队'],
+      ['attack', '出征：给军队下令'],
+      ['factions', '查看外交'],
+      ['chars', '查看人物与在途']];
     const why = ['城郭底色是实控者，旗上字是所奉政权', '命令先显代价与预估，月末前可撤回', '各方同时行动，命令进入结算',
-      hit ? '下月从军情与钱粮来由核对后果' : '自然收支也有出处，账目在「钱粮来由」'][this.hintStep];
+      hit ? '下月从军情与钱粮来由核对后果' : '自然收支也有出处，账目在「钱粮来由」',
+      ph ? '点左下「军」展开军队栏，再点一支军；旗上数字是兵力' : '点左下军旗或「军」；旗上数字是兵力，点开看主将与粮秣',
+      '行军、进攻、攻城都在军旗下令；下属之军要先「号令」',
+      (ph ? '菜单里的「外交」' : '顶栏「外交」') + '：停战、结盟、赠礼、遣使，也看得见各家城池多寡',
+      (ph ? '菜单里的「人物」「在途」' : '顶栏「人物」「在途」') + '：谁能领兵治城；运送、出使与行军几时到'][this.hintStep];
     clear(el);
     el.className = 'hud';
-    el.append(h('div', { class: 'q-h' }, ic('goal'), h('b', null, '开局四步'), h('button', { class: 'q-x', 'aria-label': '不再提示', 'data-tip': '不再提示', onclick: () => { this.hintStep = 9; this.hintHit = null; saveTut(this.s!, 9, false); this.showHint(); this.renderTop(); } }, ic('close'))));
+    el.append(h('div', { class: 'q-h' }, ic('goal'), h('b', null, '开局八步'), h('button', { class: 'q-x', 'aria-label': '不再提示', 'data-tip': '不再提示', onclick: () => { this.hintStep = 9; this.hintHit = null; saveTut(this.s!, 9, false); this.showHint(); this.renderTop(); } }, ic('close'))));
     steps.forEach(([icon, text], i) => el.append(h('div', { class: 'q-step' + (i < this.hintStep ? ' done' : i === this.hintStep ? ' now' : '') }, h('i', { class: 'q-box' }, String(i + 1)), ic(icon), h('span', null, text))));
     el.append(h('div', { class: 'q-why' }, why));
     // 触屏手势一句（规格 D3-3）：只在触屏输入时显示
     el.append(h('div', { class: 'q-gest touch-only', id: 'hint-gesture' }, ic('pointing'), h('span', null, '双指缩放 · 长按看说明')));
     el.classList.remove('hidden');
+    // 军队栏按提示条实际高度让位（八步后更长，写死的 190px 会叠上去）
+    document.documentElement.style.setProperty('--hint-h', Math.ceil(el.getBoundingClientRect().height) + 'px');
     // 手机：缩成一行小条，点按展开这一步的说明（规格 E2-13）
     el.onclick = e => { if (isPhone() && !(e.target as HTMLElement).closest('.q-x')) el.classList.toggle('open'); };
     this.map.view.beacon = this.hintStep === 0 ? cap : this.hintStep === 3 ? (hit ?? cap) : null;
     gsap.from('#hint .q-step.now', { x: -10, opacity: 0.3, duration: 0.4 });
   },
 
-  /** 完成一步：打勾、下一步。第四步走完才算上手；有没有读到首令后果分开记（loop） */
+  /** 完成一步：打勾、下一步。八步走完才算上手；有没有读到首令后果在第四步时记下（loop） */
   advanceHint(this: App, to: number): void {
     if (this.hintStep >= to || this.hintStep >= 9 || !this.s) return;
     this.hintStep = to;
     successSfx();
-    if (to >= 4) {
-      const loop = !!this.hintHit;
-      saveTut(this.s, 4, loop);
+    // 首令—结果闭环走完（第四步）：记下 loop，但教学继续往军队与顶栏入口走
+    if (to === 4) { this.hintLoop = !!this.hintHit; saveTut(this.s, 4, this.hintLoop, this.hintHit); this.showHint(); this.renderTop(); return; }
+    if (to >= HINT_STEPS) {
+      const loop = this.hintLoop;
+      saveTut(this.s, HINT_STEPS, loop);
       const el = $('#hint');
       el.classList.remove('hidden');   // 月结时被收起过，完成反馈要先露出来（2026-12-05 UI 专项审查）
       el.style.opacity = '';
@@ -56,6 +73,7 @@ export const hintFlow = {
       setTimeout(() => gsap.to(el, { opacity: 0, duration: 0.5, onComplete: () => { el.classList.add('hidden'); el.style.opacity = ''; } }), 2600);
       this.hintStep = 9;
       this.hintHit = null;
+      this.hintLoop = false;
       return;
     }
     saveTut(this.s, to, false, this.hintHit);
@@ -73,7 +91,7 @@ export const hintFlow = {
   /** 从「玩法」重开本局地图教学：只重置教学状态，不动局势、不读别的存档 */
   restartHint(this: App): void {
     if (!this.s) return;
-    this.hintStep = 0; this.hintHit = null;
+    this.hintStep = 0; this.hintHit = null; this.hintLoop = false;
     saveTut(this.s, 0, false);
     this.showHint();
     this.renderTop();

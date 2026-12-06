@@ -9,6 +9,7 @@ import { portrait, newsArt } from '../lazy';
 import type { ArtCat } from '../newsArt';
 import { eraYear, monthName, lunarOf, shortDate, TOTAL_TURNS, ganzhi as ganzhiOf } from '../../core/calendar';
 import { isReduced } from '../motion';
+import { inputKind } from '../input/bind';
 import { planNews, groupNews, type NewsPlan, type NewsGroup } from '../newsFx';
 import { shortestPath } from '../../data/geography';
 import { nodeName, topOf } from '../../core/state';
@@ -43,7 +44,13 @@ export const newsFx = {
       const hl = h('div', { class: 'nw-hl' }), more = h('div', { class: 'nw-more' }), seals = h('div', { class: 'nw-seals' });
       // 悬停暂停只对真鼠标生效：触屏点按会补发 mouseenter 却永不 mouseleave，
       // 旧写法让手机战报自动播放永久停住、进度条恒 0%（2026-12-05 审查）
-      const hover = (on: boolean) => (e: PointerEvent) => { if (e.pointerType === 'mouse') paused = on; };
+      // 悬停暂停只在真鼠标玩法下生效：iPad 接了触控板／笔也会报 mouse，一停就再也不自动播，
+      // 玩家只能一条条点「下一条」（2026-12-06 主创反馈）。另外悬停最多停 12 秒，之后照播，免得卡死。
+      let hoverAt = 0;
+      const hover = (on: boolean) => (e: PointerEvent) => {
+        if (e.pointerType !== 'mouse' || inputKind() !== 'mouse') return;
+        paused = on; hoverAt = on ? Date.now() : 0;
+      };
       const card = h('div', { class: 'nw-card hud', onclick: () => { paused = false; next(); }, onpointerenter: hover(true), onpointerleave: hover(false) }, art, h('div', { class: 'nw-body' }, h('div', { class: 'nw-top' }, cat, count), hl, more, seals), h('div', { class: 'nw-prog' }, bar));
       const el = h('div', { id: 'news' },
         h('div', { class: 'nw-head' }, h('b', null, s.ended ? '本局终' : `${shortDate(t)} · 战报`), h('small', null, `共 ${all.length} 条，择要 ${top.length} 条`)),
@@ -130,7 +137,7 @@ export const newsFx = {
         let left = 3400;
         clearInterval(timer);
         bar.style.width = '0%';
-        timer = window.setInterval(() => { if (paused) return; left -= 50; bar.style.width = (100 - left / 34) + '%'; if (left <= 0) next(); }, 50);
+        timer = window.setInterval(() => { if (paused) { if (hoverAt && Date.now() - hoverAt > 12000) { paused = false; hoverAt = 0; } else return; } left -= 50; bar.style.width = (100 - left / 34) + '%'; if (left <= 0) next(); }, 50);
       };
       $('#app').append(el);
       gsap.from('#news .nw-head', { opacity: 0, y: -20, duration: 0.35 });

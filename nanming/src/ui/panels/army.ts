@@ -177,6 +177,7 @@ export const armyPanel = {
   },
 
   selectArmy(this: App, id: string) {
+    if (this.hintStep === 4) this.advanceHint(5);   // 开局第五步：查看军队（2026-12-06 扩到八步）
     this.map.view.selectedArmy = id;
     this.map.view.selected = this.s!.armies[id]?.location ?? null;
     this.renderArmy(id);

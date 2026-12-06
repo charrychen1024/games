@@ -118,7 +118,7 @@ export const turnFlow = {
       if (this.hintStep < 3) { this.hintHit = hit; this.advanceHint(3); }
       else { this.hintHit = hit ?? this.hintHit; saveTut(this.s, 3, false, this.hintHit); this.showHint(); }
     }
-    // 月结时收起的开局四步：没走完就再露出来（2026-12-05 UI 专项审查：空过首月后引导消失）
+    // 月结时收起的开局八步：没走完就再露出来（2026-12-05 UI 专项审查：空过首月后引导消失）
     else if (this.hintStep < 9 && !this.s.ended) this.showHint();
     if (wantAll && !this.s.ended && !go) this.toggleReport();
     if (go && !this.s.ended && this.s.cities[go]) { this.map.flyTo(go, Math.max(this.map.cam.z, 2.2)); this.selectNode(go); }

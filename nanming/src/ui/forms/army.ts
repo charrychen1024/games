@@ -43,6 +43,7 @@ export const armyForms = {
 
   /** 在途：运送钱粮、使者、行军、拖延的号令——从哪到哪、约何时到、走了几成、有无变故 */
   openTransit(this: App) {
+    if (this.hintStep === 7) this.advanceHint(8);   // 开局第八步：人物与在途，开其一即可
     const s = this.s!;
     const list = transitOf(s);
     const KIND: Record<TransitItem['kind'], [string, string]> = { convoy: ['transfer', '运送'], mission: ['envoy', '出使'], march: ['move', '行军'], delayed: ['hourglass', '号令'] };
