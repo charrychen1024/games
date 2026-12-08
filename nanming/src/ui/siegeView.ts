@@ -1,5 +1,5 @@
 /* 攻城战画面：纵深透视（Canvas 2D 自绘）。
- * 攻城时镜头在攻方阵后，望向城门；守城时镜头在城头身后，望向城外。城后的房屋不画。
+ * 攻城时镜头在攻方阵后，望向城门；守城时镜头在城内街巷，望向城头与城外。
  * 画面只读模拟状态（core/siege.ts），不改它。共用部分在 rtView.ts。 */
 import { SEGMENTS, GATE_SEG, WALL_Y, segX, segName, type SiegeSim, type SUnit } from '../core/siege';
 import { RtView, type ViewOpts, type Camera } from './rtView';
@@ -8,8 +8,23 @@ import { ink, tint, mkRnd, tree, hut, grass, eave, pagoda, tent, puff } from './
 export type { ViewOpts } from './rtView';
 
 const WALL_H = 78;   // 城墙高（世界单位）
-const WALK = 20;     // 墙顶马道宽（世界单位，向城内）
+const WALK = 34;     // 墙顶马道宽（世界单位，向城内）
 const BASTION = 14;  // 马面凸出城墙之外的进深
+const WALL_POST_Y = WALL_Y - WALK * 0.45;
+type VPoint = { x: number; y: number; z: number };
+type RoutePoint = VPoint & { at: number };
+type MoveTrack = { key: string; fromX: number; fromY: number; toX: number; toY: number; distance: number };
+const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
+const routeAt = (points: RoutePoint[], t: number): VPoint => {
+  const p = clamp01(t);
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    if (p > b.at && i < points.length - 1) continue;
+    const k = clamp01((p - a.at) / Math.max(0.0001, b.at - a.at));
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+  }
+  return points[points.length - 1];
+};
 
 export class SiegeView extends RtView {
   sim: SiegeSim;
@@ -18,32 +33,30 @@ export class SiegeView extends RtView {
   hintSegs = false;
   /** 本帧高亮的城段（所选我军负责之段；测试读） */
   respSegs: number[] = [];
-
+  /** 只用于画面的行军起点：模拟仍走直线，这里把同一进度映射到马道、城门等实际通路。 */
+  moveTracks = new Map<string, MoveTrack>();
   constructor(parent: HTMLElement, sim: SiegeSim, o: ViewOpts) {
     super(parent, o);
     this.sim = sim;
     this.flipDef = false;
   }
-  /** 2.5D 俯角：攻城时墙后之物（马道、女墙、城中屋宇）按离墙远近抬高，像从高处望去，墙顶与城中露出来 */
+  /** 2.5D 俯角：攻城时墙后之物按离墙远近抬高；守城不做高度偏置，城外地面与士兵始终落在真实地面上。 */
   static OB = 0.9;
-  static OB_DEF = 1.1;
   P(x: number, y: number, z = 0): [number, number, number] {
     if (this.o.me === 'att' && y < WALL_Y) z += (WALL_Y - y) * SiegeView.OB;
-    // 守城：镜头在城内高处，马道由内缘到外缘渐高（墙顶看得宽），墙外诸物一并抬起
-    else if (this.o.me === 'def' && y > WALL_Y - WALK) z += Math.min(WALK, y - (WALL_Y - WALK)) * SiegeView.OB_DEF;
     return super.P(x, y, z);
   }
   cam(): Camera { return this.o.me === 'att' ? { near: 1340, far: 0, k: 0.25, kx: 1.2, ky: 1 } : { near: 0, far: 400, k: 0.2, kx: 1.05, ky: 1.05 }; }
-
   /** 一营画在哪里：攻方入城、登城之后，画在缺口、城头上，不再被城墙挡住；巷战时城中守军也现出来 */
   where(u: SUnit): { x: number; y: number; z: number; note?: string } | null {
     const sim = this.sim;
     const attIn = sim.units.filter(a => a.side === 'att' && a.troops >= 1 && a.state === 'inside');
     if (u.side === 'def' && (u.state === 'wall' || (u.state === 'inside' && this.o.me === 'def'))) {
+      this.moveTracks.delete(u.id);
       // 多方同守一段，各营的落点须可分别点中。偏移只用于绘制与命中测试。
       const stack = sim.units.filter(a => a.side === 'def' && a.state === u.state && a.x === u.x && a.y === u.y && a.troops >= 1);
       const offset = stack.length > 1 ? (stack.indexOf(u) / (stack.length - 1) - 0.5) * 70 : 0;
-      return { x: u.x + offset, y: u.y, z: u.state === 'wall' ? WALL_H : 0 };
+      return { x: u.x + offset, y: u.state === 'wall' && this.o.me === 'def' ? WALL_POST_Y : u.y, z: u.state === 'wall' ? WALL_H : 0 };
     }
     if (u.side === 'att' && u.state === 'wall') return { x: segX(u.seg ?? GATE_SEG), y: WALL_Y, z: WALL_H, note: '登城' };
     if (this.o.me === 'att') {
@@ -54,9 +67,85 @@ export class SiegeView extends RtView {
         return { x: segX(attIn[0].seg ?? GATE_SEG) + 70, y: WALL_Y + 4, z: 0, note: '巷战' };
       }
     }
+    if (this.o.me === 'def' && u.side === 'def' && (u.state === 'move' || u.state === 'rout')) return this.movingDefender(u);
+    if (u.side === 'def') this.moveTracks.delete(u.id);
     return { x: u.x, y: u.y, z: 0 };
   }
-
+  /** 城门两侧马道的起点、终点；与背景里的石阶使用同一组世界坐标。 */
+  ramp(x: number): { footX: number; topX: number; y: number } {
+    const segW = 1000 / SEGMENTS, left = x <= segX(GATE_SEG);
+    const s = left ? GATE_SEG - 1 : GATE_SEG + 1;
+    const x0 = s * segW, x1 = x0 + segW;
+    const footX = left ? x0 + 30 : x1 - 30, topX = footX + (left ? 120 : -120);
+    return { footX, topX, y: WALL_Y - WALK - 8 };
+  }
+  /** 守军行军的空间路线。只改画面，不改射程、接敌、耗时与 deterministic 模拟。 */
+  movingDefender(u: SUnit): VPoint {
+    const o = u.order;
+    let toX = 500, toY = 50;
+    if (o.t === 'man' || o.t === 'repair') { toX = segX(o.seg); toY = WALL_Y; }
+    else if (o.t === 'sortie') { toX = segX(GATE_SEG); toY = 200; }
+    else if (u.state === 'rout') { toX = 500; toY = 20; }
+    const key = `${u.state}:${o.t}:${o.t === 'man' || o.t === 'repair' ? o.seg : ''}:${toX},${toY}`;
+    let track = this.moveTracks.get(u.id);
+    if (!track || track.key !== key) {
+      track = { key, fromX: u.x, fromY: u.y, toX, toY, distance: Math.max(0.001, Math.hypot(toX - u.x, toY - u.y)) };
+      this.moveTracks.set(u.id, track);
+    }
+    const progress = clamp01(1 - Math.hypot(toX - u.x, toY - u.y) / track.distance);
+    const fromWall = Math.abs(track.fromY - WALL_Y) <= 2, fromOutside = track.fromY > WALL_Y + 2;
+    const r = this.ramp(o.t === 'man' || o.t === 'repair' ? toX : track.fromX);
+    const gateIn = Math.max(60, WALL_Y - WALK - 8), gateOut = WALL_Y + 34;
+    const start = { at: 0, x: track.fromX, y: fromWall ? WALL_POST_Y : track.fromY, z: fromWall ? WALL_H : 0 };
+    if ((o.t === 'man' || o.t === 'repair') && fromWall) {
+      return routeAt([start, { at: 1, x: toX, y: WALL_POST_Y, z: WALL_H }], progress);
+    }
+    if (o.t === 'man' || o.t === 'repair') {
+      const points: RoutePoint[] = fromOutside ? [start,
+        { at: 0.22, x: segX(GATE_SEG), y: gateOut, z: 0 },
+        { at: 0.42, x: segX(GATE_SEG), y: gateIn, z: 0 },
+        { at: 0.55, x: r.footX, y: r.y, z: 0 },
+        { at: 0.82, x: r.topX, y: r.y, z: WALL_H },
+        { at: 1, x: toX, y: WALL_POST_Y, z: WALL_H }] : [start,
+        { at: 0.34, x: r.footX, y: r.y, z: 0 },
+        { at: 0.78, x: r.topX, y: r.y, z: WALL_H },
+        { at: 1, x: toX, y: WALL_POST_Y, z: WALL_H }];
+      return routeAt(points, progress);
+    }
+    if (o.t === 'sortie') {
+      const points: RoutePoint[] = fromWall ? [start,
+        { at: 0.18, x: r.topX, y: r.y, z: WALL_H },
+        { at: 0.36, x: r.footX, y: r.y, z: 0 },
+        { at: 0.5, x: segX(GATE_SEG), y: gateIn, z: 0 },
+        { at: 0.74, x: segX(GATE_SEG), y: gateOut, z: 0 },
+        { at: 1, x: toX, y: toY, z: 0 }] : fromOutside ? [start, { at: 1, x: toX, y: toY, z: 0 }] : [start,
+        { at: 0.35, x: segX(GATE_SEG), y: gateIn, z: 0 },
+        { at: 0.7, x: segX(GATE_SEG), y: gateOut, z: 0 },
+        { at: 1, x: toX, y: toY, z: 0 }];
+      return routeAt(points, progress);
+    }
+    if (fromWall) return routeAt([start,
+      { at: 0.22, x: r.topX, y: r.y, z: WALL_H },
+      { at: 0.55, x: r.footX, y: r.y, z: 0 },
+      { at: 1, x: toX, y: toY, z: 0 }], progress);
+    if (fromOutside) return routeAt([start,
+      { at: 0.35, x: segX(GATE_SEG), y: gateOut, z: 0 },
+      { at: 0.68, x: segX(GATE_SEG), y: gateIn, z: 0 },
+      { at: 1, x: toX, y: toY, z: 0 }], progress);
+    return routeAt([start, { at: 1, x: toX, y: toY, z: 0 }], progress);
+  }
+  /** 行军步态只随模拟拍推进；暂停不会原地踏步，倍速也不会与位移分家。 */
+  static gait(t: number, seed: number, moving: boolean): { frame: number; bob: number } {
+    if (!moving) return { frame: 0, bob: 0 };
+    const phase = t * 5.8 + seed * 0.013;
+    return { frame: Math.floor(phase) % 2, bob: Math.abs(Math.sin(phase * 2.3)) * 0.055 };
+  }
+  /** 平常面向敌人；回撤与溃退转向行进方向，避免士兵倒着走。 */
+  static facing(u: Pick<SUnit, 'side' | 'state' | 'order'>, me: 'att' | 'def'): 'back' | 'front' {
+    const returning = u.state === 'rout' || (u.state === 'move' && (u.order.t === 'reserve' || u.order.t === 'retreat'));
+    const back = (u.side === me) !== returning;
+    return back ? 'back' : 'front';
+  }
   /* ---------- 背景（缓存）：水墨长卷 ---------- */
   background(): HTMLCanvasElement {
     const key = `${this.W}x${this.H}${this.o.me}${this.sim.weather}`;
@@ -127,16 +216,76 @@ export class SiegeView extends RtView {
     }
     for (let k = 0; k < 8; k++) { const [sx, sy, sc] = this.P(-100 + r() * 1200, 20 + r() * 60, WALL_H * 0.5); tree(g, sx, sy, sc * 3.6, 'grove', r, 0.7); }
   }
-  /** 守城视角：城内近处是石板街与两侧屋檐 */
+  /** 守城视角：近景是可居、可守的城内街巷，而不是一块铺满网格的空地。 */
   cityStreets(g: CanvasRenderingContext2D, r: () => number) {
-    const y1 = WALL_Y - WALK - 18;
-    const q = [this.P(-1500, -400), this.P(2500, -400), this.P(2500, y1), this.P(-1500, y1)];
-    g.fillStyle = 'rgba(170,160,135,0.35)'; g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill();
-    g.strokeStyle = ink(0.6, 0.12); g.lineWidth = 0.8;
-    for (let y = -300; y < y1; y += 14) { const [a1, b1] = this.P(-1500, y), [a2, b2] = this.P(2500, y); g.beginPath(); g.moveTo(a1, b1); g.lineTo(a2, b2); g.stroke(); }
-    for (let x = -600; x <= 1600; x += 40) { const [a1, b1] = this.P(x, -300), [a2, b2] = this.P(x, y1); g.beginPath(); g.moveTo(a1, b1); g.lineTo(a2, b2); g.stroke(); }
-    // 两侧民居（只在画面边上，免得挡住城下预备队）
-    for (const xx of [-30, 1030]) for (let k = 0; k < 2; k++) { const [sx, sy, sc] = this.P(xx + (xx < 500 ? -k * 90 : k * 90), 30 - k * 30); hut(g, sx, sy, sc * 3.4, r, 0.95); }
+    const Yi = WALL_Y - WALK;
+    const q = [this.P(-1500, -240), this.P(2500, -240), this.P(2500, Yi + 2), this.P(-1500, Yi + 2)];
+    const wash = g.createLinearGradient(0, this.P(500, Yi)[1], 0, this.H);
+    wash.addColorStop(0, 'rgba(157,148,126,0.46)'); wash.addColorStop(1, 'rgba(190,174,139,0.68)');
+    g.fillStyle = wash; g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill();
+    // 中轴石道：逐块错缝，越近越清晰；两侧留暗，形成“从城里望向城门”的纵深。
+    for (let y = -300, row = 0; y < Yi; y += 18, row++) {
+      for (let x = 320 - (row % 2) * 20; x < 700; x += 40) {
+        const pts: [number, number, number][] = [[x + 1, y + 1, 0], [x + 38, y + 1, 0], [x + 38, y + 16, 0], [x + 1, y + 16, 0]];
+        this.polyW(g, pts, row % 3 ? 'rgba(205,195,166,0.12)' : 'rgba(115,108,91,0.08)', ink(0.62, 0.13 + Math.max(0, y) / 800), 0.55);
+      }
+    }
+    // 排水沟与门槛前的导流石，强调道路方向。
+    for (const x of [308, 692]) {
+      const a = this.P(x, -300), b = this.P(x, Yi);
+      g.strokeStyle = ink(0.72, 0.28); g.lineWidth = 1.2; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      const a2 = this.P(x + 5, -300), b2 = this.P(x + 5, Yi);
+      g.strokeStyle = 'rgba(232,220,185,0.28)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(a2[0], a2[1]); g.lineTo(b2[0], b2[1]); g.stroke();
+    }
+    // 两侧屋宇原先投在画布外；现在以近、远两层屋檐框住中轴，不遮城内预备队。
+    const houses: [number, number, number][] = [[150, 46, 0], [850, 46, 1], [235, 4, 2], [765, 4, 3]];
+    houses.sort((a, b) => b[1] - a[1]);
+    for (const [x, y, k] of houses) this.cityHouse(g, x, y, k, x < 500 ? 1 : -1);
+    // 门内两侧的军需堆：体积很小，只负责生活感与尺度。
+    for (const x of [270, 730]) {
+      const [sx, sy, sc] = this.P(x, 42);
+      g.fillStyle = 'rgba(43,34,24,0.18)'; g.beginPath(); g.ellipse(sx, sy + 2, 24 * sc * 3, 6 * sc * 3, 0, 0, Math.PI * 2); g.fill();
+      for (let k = 0; k < 3; k++) {
+        const px = sx + (k - 1) * 14 * sc * 3, py = sy - (k === 1 ? 9 : 3) * sc * 3, w = 14 * sc * 3, h = 10 * sc * 3;
+        g.fillStyle = k === 1 ? '#8c7048' : '#9b8056'; g.fillRect(px - w / 2, py - h, w, h);
+        g.strokeStyle = ink(0.85, 0.75); g.lineWidth = 0.8; g.strokeRect(px - w / 2, py - h, w, h);
+        g.beginPath(); g.moveTo(px - w / 2, py - h); g.lineTo(px + w / 2, py); g.moveTo(px + w / 2, py - h); g.lineTo(px - w / 2, py); g.stroke();
+      }
+    }
+    // 近景零星落叶与磨痕，不铺满噪点。
+    for (let k = 0; k < 42; k++) {
+      const x = 300 + r() * 400, y = -160 + r() * 210, [sx, sy, sc] = this.P(x, y);
+      g.strokeStyle = ink(0.65, 0.12 + r() * 0.12); g.lineWidth = 0.7;
+      g.beginPath(); g.moveTo(sx - 3 * sc * 3, sy); g.lineTo(sx + 3 * sc * 3, sy - sc * 2); g.stroke();
+    }
+  }
+  /** 城内民居：粉墙、木柱、瓦檐与一盏门灯；只露沿街立面，保持水墨纸色。 */
+  cityHouse(g: CanvasRenderingContext2D, x: number, y: number, seed: number, inward: number) {
+    const [sx, sy, sc] = this.P(x, y);
+    const w = Math.abs(this.P(x + 42, y)[0] - this.P(x - 42, y)[0]);
+    const h = Math.max(42, sc * this.H * 0.15), left = sx - w / 2;
+    g.fillStyle = 'rgba(35,27,19,0.2)'; g.beginPath(); g.ellipse(sx - inward * w * 0.08, sy + 3, w * 0.62, h * 0.12, 0, 0, Math.PI * 2); g.fill();
+    const plaster = g.createLinearGradient(0, sy - h, 0, sy);
+    plaster.addColorStop(0, 'rgba(220,207,174,0.98)'); plaster.addColorStop(1, 'rgba(169,153,123,0.98)');
+    g.fillStyle = plaster; g.fillRect(left, sy - h, w, h);
+    g.strokeStyle = ink(0.82, 0.8); g.lineWidth = 1; g.strokeRect(left, sy - h, w, h);
+    g.fillStyle = '#594531';
+    for (let k = 0; k <= 4; k++) g.fillRect(left + k * w / 4 - 1.2, sy - h, 2.4, h);
+    g.fillRect(left, sy - h * 0.62, w, 2);
+    // 门、窗与竹帘。
+    const doorX = sx + inward * w * 0.18;
+    g.fillStyle = '#493523'; g.fillRect(doorX - w * 0.09, sy - h * 0.52, w * 0.18, h * 0.52);
+    g.strokeStyle = '#a88952'; g.lineWidth = 0.8; g.strokeRect(doorX - w * 0.09, sy - h * 0.52, w * 0.18, h * 0.52);
+    g.fillStyle = ink(0.85, 0.72); g.fillRect(sx - inward * w * 0.27 - w * 0.1, sy - h * 0.7, w * 0.2, h * 0.26);
+    g.strokeStyle = 'rgba(223,199,145,0.55)'; g.lineWidth = 0.7;
+    for (let k = 1; k < 4; k++) { const xx = sx - inward * w * 0.27 - w * 0.1 + k * w * 0.05; g.beginPath(); g.moveTo(xx, sy - h * 0.7); g.lineTo(xx, sy - h * 0.44); g.stroke(); }
+    eave(g, sx, sy - h + 2, w * 1.22, h * 0.34, 0.94);
+    // 屋檐下的一层短披檐，近景左右各异。
+    if (seed >= 2) eave(g, sx - inward * w * 0.09, sy - h * 0.45, w * 0.7, h * 0.18, 0.8);
+    const lx = doorX - inward * w * 0.14, ly = sy - h * 0.52;
+    g.strokeStyle = ink(0.9); g.beginPath(); g.moveTo(lx, ly - h * 0.18); g.lineTo(lx, ly); g.stroke();
+    g.fillStyle = 'rgba(164,57,37,0.88)'; g.beginPath(); g.ellipse(lx, ly + 3, Math.max(2, w * 0.025), Math.max(3, h * 0.065), 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#d2a95c'; g.lineWidth = 0.7; g.stroke();
   }
 
   /* ---------- 城墙：攻城看外侧（马面、垛口、城门楼），守城看内侧（马道坡、墙顶） ---------- */
@@ -237,16 +386,13 @@ export class SiegeView extends RtView {
         this.polyW(g, [[mid - bw, faceY, WALL_H + 1], [mid - bw * 0.45, faceY, WALL_H * 0.15], [mid + bw * 0.45, faceY, WALL_H * 0.15], [mid + bw, faceY, WALL_H + 1]], ink(0.9, 0.92));
         for (let k = 0; k < 22; k++) { const [px, py, ps] = this.P(mid - bw + (k / 22) * bw * 2, faceY + (att ? 6 : -6), WALL_H * 0.08 * Math.sin(k)); g.fillStyle = k % 2 ? '#9a9180' : '#77705f'; g.beginPath(); g.ellipse(px, py, 5 * ps * 3, 3 * ps * 3, 0, 0, Math.PI * 2); g.fill(); g.strokeStyle = ink(0.8, 0.6); g.lineWidth = 0.6; g.stroke(); }
       }
-      if (att) this.merlons(g, x0, x1, Y, false, inBreach);
-      // 守城视角：城门两侧各一道登城马道坡
-      if (!att && (s === GATE_SEG - 1 || s === GATE_SEG + 1)) {
-        const dir = s < GATE_SEG ? 1 : -1, xa = s < GATE_SEG ? x0 + 30 : x1 - 30, xb = xa + dir * 120;
-        const ramp: [number, number, number][] = [[xa, Yi, 0], [xb, Yi, WALL_H], [xb, Yi - 16, WALL_H], [xa, Yi - 16, 0]];
-        this.polyW(g, [[xa, Yi - 16, 0], [xb, Yi - 16, WALL_H], [xb, Yi - 16, 0]], 'rgba(128,120,102,0.97)', ink(0.85, 0.75), 1.2);
-        this.polyW(g, ramp, 'rgba(160,150,126,0.97)', ink(0.85, 0.75), 1.2);
-        g.strokeStyle = ink(0.7, 0.3); g.lineWidth = 0.7;
-        for (let t = 0.1; t < 1; t += 0.1) { const xx = xa + (xb - xa) * t, zz = WALL_H * t; const [a1, b1] = this.P(xx, Yi, zz), [a2, b2] = this.P(xx, Yi - 16, zz); g.beginPath(); g.moveTo(a1, b1); g.lineTo(a2, b2); g.stroke(); }
+      if (!att && !breach) {
+        if (s !== GATE_SEG) this.wallStores(g, s, s % 2 ? x1 - 17 : x0 + 17, Yi + WALK * 0.52);
+        if (s !== GATE_SEG && s % 2 === 0) this.wallPennant(g, (x0 + x1) / 2 + (s === 0 ? 48 : -48), Yi - 0.3);
       }
+      if (att) this.merlons(g, x0, x1, Y, false, inBreach);
+      // 守城视角：城门两侧各一道有踏步、侧墙与扶手的登城马道。
+      if (!att && (s === GATE_SEG - 1 || s === GATE_SEG + 1)) this.drawRamp(g, s, x0, x1);
       // 城门：砖券门洞、包铁门；被撞开则门扇倒伏
       if (s === GATE_SEG) this.drawGate(g, mid, faceY, att);
       // 选段高亮
@@ -255,6 +401,8 @@ export class SiegeView extends RtView {
       if (this.hoverSeg === s) this.polyW(g, [[x0 + 2, faceY, 0], [x1 - 2, faceY, 0], [x1 - 2, faceY, WALL_H + 12], [x0 + 2, faceY, WALL_H + 12]], 'rgba(255,214,120,0.12)', 'rgba(200,120,40,0.95)', 3);
       if (resp.has(s)) this.polyW(g, [[x0 + 4, faceY, 0], [x1 - 4, faceY, 0], [x1 - 4, faceY, WALL_H + 14], [x0 + 4, faceY, WALL_H + 14]], 'rgba(255,214,120,0.22)', 'rgba(255,214,120,0.98)', 3);
     }
+    // 内侧墙面的承柱在段交界处收口，给出墙体厚度与纵向节奏。
+    if (!att) for (let k = 1; k < SEGMENTS; k++) this.drawButtress(g, k * segW, Yi);
     // 马面与敌楼（攻城视角，墙段交界处凸出）
     if (att) for (let k = 1; k < SEGMENTS; k++) this.drawBastion(g, k * segW);
     // 城门楼
@@ -262,7 +410,7 @@ export class SiegeView extends RtView {
     const [tx, ty, ts] = this.P(gx, att ? Y - WALK * 0.5 : Y - WALK * 0.5, WALL_H);
     const tw = segW * 0.62 * ts * this.W * 1.1 / 500;
     if (att) this.drawTower(g, tx, ty, tw, tw * 0.62);
-    else { g.globalAlpha = 0.9; this.drawTower(g, tx, ty, tw * 0.55, tw * 0.3); g.globalAlpha = 1; }
+    else { g.globalAlpha = 0.96; this.drawTower(g, tx, ty, tw * 0.68, tw * 0.38); g.globalAlpha = 1; }
     // 段名与城防条
     for (let s = 0; s < SEGMENTS; s++) {
       const seg = sim.segs[s], f = seg.hp / seg.max;
@@ -276,6 +424,91 @@ export class SiegeView extends RtView {
       if (s === GATE_SEG) { const gf = Math.max(0, sim.gate.hp / sim.gate.max); g.fillStyle = 'rgba(20,14,8,0.75)'; g.fillRect(bx0 - 1, by0 + 6, barW + 2, 5); g.fillStyle = '#b8954a'; g.fillRect(bx0, by0 + 7, barW * gf, 3); }
     }
   }
+  /** 内侧墙承柱：微微凸出墙面，带基座和压顶，避免整面墙只有几条分割线。 */
+  drawButtress(g: CanvasRenderingContext2D, x: number, y: number) {
+    const hw = 4.5, yy = y - 0.8;
+    const grad = g.createLinearGradient(0, this.P(x, yy, WALL_H)[1], 0, this.P(x, yy, 0)[1]);
+    grad.addColorStop(0, '#c0b49a'); grad.addColorStop(1, '#8a806c');
+    this.polyW(g, [[x - hw, yy, 0], [x + hw, yy, 0], [x + hw, yy, WALL_H], [x - hw, yy, WALL_H]], grad, ink(0.8, 0.45), 0.7);
+    this.polyW(g, [[x - hw - 2, yy - 1, 0], [x + hw + 2, yy - 1, 0], [x + hw + 2, yy - 1, 7], [x - hw - 2, yy - 1, 7]], '#817761', ink(0.8, 0.5), 0.7);
+    this.polyW(g, [[x - hw - 2, yy - 1, WALL_H - 3], [x + hw + 2, yy - 1, WALL_H - 3], [x + hw + 2, yy - 1, WALL_H + 2], [x - hw - 2, yy - 1, WALL_H + 2]], '#c8bb9e', ink(0.8, 0.5), 0.7);
+    g.strokeStyle = ink(0.65, 0.22); g.lineWidth = 0.55;
+    for (let z = 14; z < WALL_H - 5; z += 13) { const a = this.P(x - hw, yy - 0.1, z), b = this.P(x + hw, yy - 0.1, z); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+  }
+  /** 石阶马道：每一级都有踏面、踢面与侧墙，替换原先用两块大三角形表示的斜坡。 */
+  drawRamp(g: CanvasRenderingContext2D, s: number, x0: number, x1: number) {
+    const Yi = WALL_Y - WALK, ySide = Yi - 18, steps = 14;
+    const left = s < GATE_SEG, xa = left ? x0 + 30 : x1 - 30, xb = xa + (left ? 120 : -120), dx = xb - xa;
+    // 近侧墙的轮廓也是台阶，不再是一块没有结构的三角形。
+    const side: [number, number, number][] = [[xa, ySide, 0], [xb, ySide, 0], [xb, ySide, WALL_H]];
+    for (let k = steps - 1; k >= 0; k--) {
+      const xx = xa + dx * k / steps;
+      side.push([xx, ySide, WALL_H * (k + 1) / steps], [xx, ySide, WALL_H * k / steps]);
+    }
+    const sideWash = g.createLinearGradient(0, this.P(xb, ySide, WALL_H)[1], 0, this.P(xa, ySide, 0)[1]);
+    sideWash.addColorStop(0, '#aaa08a'); sideWash.addColorStop(1, '#746c5b');
+    this.polyW(g, side, sideWash, ink(0.85, 0.8), 1);
+    // 阶下石砌拱龛：既打破巨大空白侧面，也交代这些石阶有真实的承重结构。
+    for (const t of [0.2, 0.43, 0.66]) {
+      const cx = xa + dx * t, rw = 7, hh = Math.max(10, WALL_H * t * 0.62), spring = hh - rw * 0.75;
+      const arch: [number, number, number][] = [[cx - rw, ySide - 0.15, 1], [cx - rw, ySide - 0.15, spring]];
+      for (let n = 0; n <= 8; n++) {
+        const a = Math.PI - Math.PI * n / 8;
+        arch.push([cx + Math.cos(a) * rw, ySide - 0.15, spring + Math.sin(a) * rw * 0.75]);
+      }
+      arch.push([cx + rw, ySide - 0.15, 1]);
+      this.polyW(g, arch, 'rgba(49,43,34,0.62)', 'rgba(218,202,166,0.42)', 0.8);
+      const a = this.P(cx - rw * 0.7, ySide - 0.3, 3), b = this.P(cx + rw * 0.7, ySide - 0.3, 3);
+      g.strokeStyle = 'rgba(25,20,15,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    }
+    // 侧墙错缝砖线，顺台阶升高，近看不再是平涂。
+    g.strokeStyle = ink(0.68, 0.2); g.lineWidth = 0.55;
+    for (let k = 0; k < steps; k++) {
+      const xA = xa + dx * k / steps, xB = xa + dx * (k + 1) / steps;
+      for (const f of [0.35, 0.7]) {
+        const z = WALL_H * (k + f) / steps, a = this.P(xA, ySide, z), b = this.P(xB, ySide, z);
+        g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      }
+    }
+    // 踢面先画，踏面后画；交替的冷暖石色帮助读出每一级。
+    for (let k = 0; k < steps; k++) {
+      const xA = xa + dx * k / steps, xB = xa + dx * (k + 1) / steps;
+      const z0 = WALL_H * k / steps, z1 = WALL_H * (k + 1) / steps;
+      this.polyW(g, [[xA, Yi, z0], [xA, Yi - 18, z0], [xA, Yi - 18, z1], [xA, Yi, z1]], k % 2 ? '#918771' : '#9d927a', ink(0.8, 0.42), 0.55);
+      this.polyW(g, [[xA, Yi, z1], [xB, Yi, z1], [xB, Yi - 18, z1], [xA, Yi - 18, z1]], k % 2 ? '#c1b598' : '#b5a98d', ink(0.8, 0.55), 0.65);
+      const a = this.P(xA, Yi - 1, z1 + 0.2), b = this.P(xB, Yi - 1, z1 + 0.2);
+      g.strokeStyle = 'rgba(239,226,190,0.55)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    }
+    // 低扶手：一根顺坡扶手与稀疏立柱，轮廓比三角坡更自然，也给移动中的士兵明确支撑。
+    const railA = this.P(xa, ySide - 1, 10), railB = this.P(xb, ySide - 1, WALL_H + 10);
+    g.strokeStyle = '#625440'; g.lineWidth = 2; g.beginPath(); g.moveTo(railA[0], railA[1]); g.lineTo(railB[0], railB[1]); g.stroke();
+    for (let k = 0; k <= steps; k += 3) {
+      const x = xa + dx * k / steps, z = WALL_H * k / steps;
+      const a = this.P(x, ySide - 1, z), b = this.P(x, ySide - 1, z + 10);
+      g.strokeStyle = '#594a37'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    }
+  }
+  /** 马道上的箭束、木箱与陶罐，交代守城动作和尺度；避开垛口与营伍中央。 */
+  wallStores(g: CanvasRenderingContext2D, seed: number, x: number, y: number) {
+    const [sx, sy, sc] = this.P(x, y, WALL_H), k = sc * this.H / 260;
+    g.fillStyle = 'rgba(30,24,16,0.2)'; g.beginPath(); g.ellipse(sx, sy + 2, 12 * k, 3 * k, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#806643'; g.fillRect(sx - 7 * k, sy - 8 * k, 14 * k, 8 * k);
+    g.strokeStyle = ink(0.9, 0.85); g.lineWidth = 0.8; g.strokeRect(sx - 7 * k, sy - 8 * k, 14 * k, 8 * k);
+    g.beginPath(); g.moveTo(sx - 7 * k, sy - 8 * k); g.lineTo(sx + 7 * k, sy); g.moveTo(sx + 7 * k, sy - 8 * k); g.lineTo(sx - 7 * k, sy); g.stroke();
+    const jx = sx + (seed % 2 ? -13 : 13) * k;
+    g.fillStyle = '#6f6250'; g.beginPath(); g.ellipse(jx, sy - 4 * k, 4 * k, 6 * k, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.strokeStyle = ink(0.9, 0.9); g.lineWidth = 0.8;
+    for (let n = 0; n < 4; n++) { const xx = sx + (n - 1.5) * 1.5 * k; g.beginPath(); g.moveTo(xx, sy - 7 * k); g.lineTo(xx + 3 * k, sy - 25 * k); g.stroke(); }
+  }
+  /** 内侧墙面悬一面守军旗，让高墙有势力归属与纵向节奏。 */
+  wallPennant(g: CanvasRenderingContext2D, x: number, y: number) {
+    const top = WALL_H * 0.8, bottom = WALL_H * 0.28, w = 8;
+    this.polyW(g, [[x - w, y, top], [x + w, y, top], [x + w * 0.82, y, bottom + 5], [x, y, bottom], [x - w * 0.82, y, bottom + 5]], tint(this.o.look.def.color, -0.08), 'rgba(210,174,92,0.7)', 0.8);
+    const [tx, ty, sc] = this.P(x, y - 0.2, (top + bottom) / 2 + 2);
+    const fs = Math.max(10, sc * this.H * 0.022);
+    g.fillStyle = '#ead9ac'; g.font = `700 ${fs}px "Ma Shan Zheng","Noto Serif SC",serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(this.o.look.def.mark.slice(0, 1) || '守', tx, ty);
+  }
   drawGate(g: CanvasRenderingContext2D, gx: number, y: number, att: boolean) {
     const sim = this.sim;
     const gw = 26, gh = WALL_H * 0.55;
@@ -288,10 +521,28 @@ export class SiegeView extends RtView {
     this.polyW(g, arch(gw + 4, gh), 'rgba(120,112,96,0.97)', ink(0.9, 0.8), 1.2);
     const broken = sim.gate.hp <= 0, gf = sim.gate.hp / sim.gate.max;
     this.polyW(g, arch(gw, gh), broken ? ink(1, 0.95) : att ? '#6b4a2c' : '#4e3622', ink(0.95, 0.9), 1);
+    // 券石放射缝：城门不再只是一个纯色半圆。
+    g.strokeStyle = ink(0.72, 0.48); g.lineWidth = 0.8;
+    for (let k = 0; k <= 8; k++) {
+      const a = Math.PI * k / 8;
+      const p1 = this.P(gx + Math.cos(a) * gw, y, gh + Math.sin(a) * gw * 0.9);
+      const p2 = this.P(gx + Math.cos(a) * (gw + 4), y, gh + Math.sin(a) * (gw + 4) * 0.9);
+      g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.stroke();
+    }
     if (!broken) {
       const [a1, b1] = this.P(gx, y, 0), [, b2] = this.P(gx, y, gh + gw * 0.9);
       g.strokeStyle = ink(1, 0.8); g.lineWidth = 1.2; g.beginPath(); g.moveTo(a1, b1); g.lineTo(a1, b2); g.stroke();
-      if (att) { g.fillStyle = '#c9a457'; for (let r = 0; r < 5; r++) for (let c = -2; c <= 2; c++) if (c) { const [nx, ny, ns] = this.P(gx + c * gw * 0.38, y, gh * 0.12 + r * gh * 0.2); g.beginPath(); g.arc(nx, ny, Math.max(0.8, ns * 3), 0, Math.PI * 2); g.fill(); } }
+      g.fillStyle = '#c9a457'; for (let r = 0; r < 5; r++) for (let c = -2; c <= 2; c++) if (c) { const [nx, ny, ns] = this.P(gx + c * gw * 0.38, y, gh * 0.12 + r * gh * 0.2); g.beginPath(); g.arc(nx, ny, Math.max(0.8, ns * 3), 0, Math.PI * 2); g.fill(); }
+      // 内外两侧都画出铁铰链与横木；守城时能看清这是可以出击的厚木门。
+      for (const z of [gh * 0.28, gh * 0.62]) {
+        const a = this.P(gx - gw * 0.88, y - 0.2, z), b = this.P(gx + gw * 0.88, y - 0.2, z);
+        g.strokeStyle = att ? '#38291d' : '#2d251f'; g.lineWidth = Math.max(2, this.P(gx, y)[2] * 7); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+        g.strokeStyle = 'rgba(204,174,108,0.48)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(a[0], a[1] - 1); g.lineTo(b[0], b[1] - 1); g.stroke();
+      }
+      if (!att) {
+        const a = this.P(gx - gw, y - 5, 0), b = this.P(gx + gw, y - 5, 0), c = this.P(gx + gw, y, 2), d = this.P(gx - gw, y, 2);
+        g.fillStyle = '#b4a78b'; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.lineTo(c[0], c[1]); g.lineTo(d[0], d[1]); g.closePath(); g.fill(); g.strokeStyle = ink(0.8, 0.6); g.lineWidth = 0.8; g.stroke();
+      }
       if (gf < 0.6) { g.strokeStyle = 'rgba(250,230,190,0.55)'; g.lineWidth = 1; for (let k = 0; k < (1 - gf) * 8; k++) { const [p1x, p1y] = this.P(gx - gw * 0.6 + k * 4, y, gh * 0.8), [p2x, p2y] = this.P(gx - gw * 0.4 + k * 3, y, gh * 0.3); g.beginPath(); g.moveTo(p1x, p1y); g.lineTo(p2x, p2y); g.stroke(); } }
     } else {
       this.polyW(g, [[gx - gw, y, 0], [gx - gw * 2.2, y + (att ? 10 : -10), 0], [gx - gw * 2.1, y + (att ? 6 : -6), 3], [gx - gw, y, gh * 0.3]], '#4a2e18', ink(0.9, 0.8), 1);
@@ -376,11 +627,11 @@ export class SiegeView extends RtView {
     if (!w) return;
     const onWall = w.z > 0;
     const [cx, cy, s] = this.PU(w.x, w.y, w.z);
-    const facing: 'back' | 'front' = (u.side === this.o.me) ? 'back' : 'front';
+    const facing = SiegeView.facing(u, this.o.me);
     const n = Math.max(3, Math.min(onWall ? 11 : 40, Math.round(Math.sqrt(u.troops) / (onWall ? 6 : 2.8))));
-    const px = this.H * s * 0.11 * (onWall ? 1.7 : this.o.me === 'att' && w.y < 240 ? 1.3 : 1);   // 一个小兵的高度（像素）；城头守军画大些，免得远看只剩刻痕
+    const px = this.H * s * 0.11 * (onWall ? (this.o.me === 'def' ? 1.35 : 1.7) : this.o.me === 'att' && w.y < 240 ? 1.3 : 1);   // 城头守军略大，但不再压住整段城防细节
     const moving = u.state === 'move' || u.state === 'rout';
-    const frame = moving ? Math.floor(this.now / 180 + u.x) % 2 : 0;
+    const frame = SiegeView.gait(sim.t, u.x, moving && !this.reduced).frame;
     const cols = onWall ? n : Math.ceil(Math.sqrt(n * 2.2));
     const rows = Math.ceil(n / cols);
     const gapX = px * (u.kind === 'cav' ? 0.75 : u.kind === 'art' ? 1.5 : 0.5), gapY = px * 0.32;
@@ -395,10 +646,10 @@ export class SiegeView extends RtView {
         const jx = ((k * 37) % 7 - 3) * px * 0.04, jy = ((k * 53) % 5 - 2) * px * 0.03;
         const rr = facing === 'back' ? r : rows - 1 - r;
         const x = cx + (c - (cols - 1) / 2) * gapX + jx, y = cy - (rows - 1 - rr) * gapY * (onWall ? 0 : 1) + jy;
-        const bob = moving ? Math.abs(Math.sin(this.now / 120 + k)) * px * 0.05 : 0;
+        const bob = SiegeView.gait(sim.t, u.x + k * 17, moving && !this.reduced).bob * px;
         if (onWall) {
           // 城头守军：只露半身于垛口之后
-          const sp = this.sprite(u.side, u.kind === 'gun' ? 'gun' : 'inf', u.side === this.o.me ? 'back' : 'front', 0);
+          const sp = this.sprite(u.side, u.kind === 'gun' ? 'gun' : 'inf', facing, frame);
           if (this.o.me === 'def') { g.fillStyle = 'rgba(30,24,16,0.28)'; g.beginPath(); g.ellipse(x - px * 0.12, y + px * 0.02, px * 0.3, px * 0.08, 0, 0, Math.PI * 2); g.fill(); }
           if (this.o.me === 'att') { g.save(); g.beginPath(); g.rect(x - px, y - px * 2, px * 2, px * 1.45); g.clip(); }
           g.drawImage(sp, x - px * 0.375, y - px - bob, px * 0.75, px);
@@ -419,14 +670,14 @@ export class SiegeView extends RtView {
         g.strokeStyle = ink(0.85, 0.95); g.lineWidth = Math.max(1.5, ws * 6);
         g.beginPath(); g.moveTo(lx - h * 0.15, wy); g.lineTo(lx, wy - h * 1.05); g.moveTo(lx + h * 0.1, wy); g.lineTo(lx + h * 0.22, wy - h * 1.05); g.stroke();
         g.lineWidth = Math.max(1, ws * 3); for (let t = 0.1; t < 1; t += 0.12) { g.beginPath(); g.moveTo(lx - h * 0.15 + h * 0.15 * t, wy - h * 1.05 * t); g.lineTo(lx + h * 0.1 + h * 0.12 * t, wy - h * 1.05 * t); g.stroke(); }
-        const q = (this.now / 1600 + k * 0.3) % 1, sp = this.sprite('att', 'inf', this.o.me === 'att' ? 'back' : 'front', Math.floor(this.now / 150) % 2);
+        const q = (sim.t / 1.6 + k * 0.3) % 1, sp = this.sprite('att', 'inf', this.o.me === 'att' ? 'back' : 'front', SiegeView.gait(sim.t, u.x + k * 23, !this.reduced).frame);
         g.drawImage(sp, lx - px * 0.3, wy - h * q - px * 0.8, px * 0.6, px * 0.8);
       }
     }
     // 撞门：冲车
     if (u.state === 'ram') {
       const [gx, gy, gs] = this.P(segX(GATE_SEG), WALL_Y + 14), w = gs * this.H * 0.5;
-      const push = Math.sin(this.now / 220) * w * 0.06;
+      const push = Math.sin(sim.t * 4.5) * w * 0.06;
       // 冲车：四轮木架、人字顶蒙牛皮，悬木撞锤
       g.fillStyle = '#7a5a38'; g.fillRect(gx - w * 0.3, gy - w * 0.22, w * 0.6, w * 0.16); g.strokeStyle = ink(0.95); g.lineWidth = 1.2; g.strokeRect(gx - w * 0.3, gy - w * 0.22, w * 0.6, w * 0.16);
       for (const d of [-0.22, 0.22]) { g.fillStyle = ink(0.9); g.beginPath(); g.arc(gx + d * w, gy - w * 0.05, w * 0.06, 0, Math.PI * 2); g.fill(); }
@@ -480,10 +731,10 @@ export class SiegeView extends RtView {
       const [lx, ly] = this.P((x0 + x1) / 2, faceY, WALL_H * 0.45);
       const tag = `${this.o.me === 'att' ? '攻' : '守'}·${segName(s)}`;
       g.font = `900 ${Math.max(12, this.labelMin)}px "Noto Serif SC", serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const w = g.measureText(tag).width + 12;
-      g.fillStyle = 'rgba(255,214,120,0.96)'; g.fillRect(lx - w / 2, ly - 9, w, 18);
-      g.strokeStyle = '#1c1510'; g.lineWidth = 1; g.strokeRect(lx - w / 2 + 0.5, ly - 8.5, w - 1, 17);
-      g.fillStyle = '#1c1510'; g.fillText(tag, lx, ly);
+      const w = g.measureText(tag).width + 12, tx = Math.max(w / 2 + 6, Math.min(this.W - w / 2 - 6, lx));
+      g.fillStyle = 'rgba(255,214,120,0.96)'; g.fillRect(tx - w / 2, ly - 9, w, 18);
+      g.strokeStyle = '#1c1510'; g.lineWidth = 1; g.strokeRect(tx - w / 2 + 0.5, ly - 8.5, w - 1, 17);
+      g.fillStyle = '#1c1510'; g.fillText(tag, tx, ly);
     }
   }
 

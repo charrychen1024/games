@@ -200,12 +200,14 @@ export abstract class RtView {
     const label = u.state === 'rout' ? `${u.name} 溃` : `${u.name} ${fmtN(u.troops)}${note ? ' · ' + note : ''}`;
     g.font = `700 ${Math.max(this.labelMin, Math.min(Math.max(14, this.labelMin), px * 0.32))}px "Noto Serif SC", serif`;
     const tw = g.measureText(label).width + 12;
+    // 画布边缘也完整显示读数；城头最左、最右一营不再只剩半块名牌。
+    cx = Math.max(tw / 2 + 6, Math.min(this.W - tw / 2 - 6, cx));
     let ly = Math.max(14, top - 14);
     // 与已画的读数重叠就往上挪（最多挪四次），免得几营挤在一处时字压字
     for (let k = 0; k < 4; k++) {
       const hit = this.labelRects.find(([x, y, w]) => Math.abs(x - cx) < (w + tw) / 2 && Math.abs(y - ly) < 18);
       if (!hit) break;
-      ly = hit[1] - 19;
+      ly = Math.max(14, hit[1] - 19);
     }
     this.labelRects.push([cx, ly, tw, 18]);
     const mine = u.side === this.o.me;
