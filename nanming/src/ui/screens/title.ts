@@ -193,13 +193,13 @@ export const titleScreen = {
       // 主创底线：出现人物处必须有头像卡，不能只有名字（2026-12-05 审查）
       h('div', { class: 'pname' }, info.name),
       h('div', { class: 'plead' }, leader ? faceImg(leader, f.color, f.polity, 'pface') : null, `${leader?.name ?? ''} · ${nodeName(f.capital)}`),
-      h('div', { class: 'pstars', 'aria-label': `难度 ${info.stars}` }, ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < info.stars ? 'on' : '' }))),
+      h('div', { class: 'pstars', 'aria-label': `难度 ${info.stars}/5，星越多越难` }, ...Array.from({ length: 5 }, (_, i) => h('i', { class: i < info.stars ? 'on' : '' }))),
       h('div', { class: 'pline' }, info.line),
       h('div', { class: 'pstat' }, h('span', null, ic('city'), `${n} 城`), h('span', null, ic('troops'), wan(troops))));
       cards.append(card);
     }
     const el = h('div', { id: 'pick' },
-      h('div', { class: 'pick-h' }, h('h1', null, '择 一 方'), h('small', null, '甲申年五月 · 北京失守的消息传到南京 · 星级由电脑代玩测得，仅供参考')),
+      h('div', { class: 'pick-h' }, h('h1', null, '择 一 方'), h('small', null, '甲申年五月 · 星越多越难，初次可先选低难度 · 星级由电脑代玩测得，仅供参考')),
       cards,
       h('div', { class: 'pick-f' }, h('button', { class: 'pick-back', id: 'pick-back', onclick: () => { el.remove(); this.map.view.highlight = null; this.showTitle(); requestAnimationFrame(() => ($('#btn-new') as HTMLElement | null)?.focus({ preventScroll: true })); } }, ic('exit'), '返回'), go));
     const app = $('#app');

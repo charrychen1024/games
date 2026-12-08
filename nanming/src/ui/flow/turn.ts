@@ -102,7 +102,7 @@ export const turnFlow = {
     const wantAll = await this.showSplash();
     if (!live() || !this.s) return;
     this.summaryGo = null;
-    if (!this.s.ended) await this.showSummary(before, this.s);
+    if (!this.s.ended) await this.showSummary(before, this.s, issued);
     if (!live() || !this.s) return;
     // 新的一月从本方一带开始；在本月得失卡上点了“要事”，就飞到那座城并打开（2026-12-04 独立审查）
     const go = this.summaryGo as string | null;
@@ -114,7 +114,7 @@ export const turnFlow = {
     // 第四步：本月首令见效之处就是要回看的城；空过或全部撤令则改看都城账目（方案 8.1）。
     // 必须先立好第四步，再处理「要事」飞城——否则点要事选城时还停在第三步，闭环判定落空
     if (this.hintStep <= 3 && !this.s.ended) {
-      const hit = orderHit(this.s, this.reportTurn, this.s.player)?.node ?? null;
+      const hit = orderHit(this.s, this.reportTurn, this.s.player, issued)?.node ?? null;
       if (this.hintStep < 3) { this.hintHit = hit; this.advanceHint(3); }
       else { this.hintHit = hit ?? this.hintHit; saveTut(this.s, 3, false, this.hintHit); this.showHint(); }
     }

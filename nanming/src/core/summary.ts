@@ -1,6 +1,6 @@
 /* 本月得失：一月结算前后对照，本方得了什么、失了什么——钱粮兵民的总数增减与主要来由、城池得失、人物进出、战事胜负。
  * 供结算之后的“本月得失”动画卡用。钱粮来由按因果账归类；本方城池之间的起运、调拨不算得失。 */
-import type { GameState, CauseSrc, ReportEntry, LedgerField } from './types';
+import type { GameState, CauseSrc, ReportEntry, LedgerField, Order } from './types';
 import { nodeName, topOf } from './state';
 
 export interface Why { label: string; kind: string; v: number }
@@ -30,12 +30,18 @@ export interface NextUp { node: string; text: string; why: 'siege' | 'starve' | 
 const SCALE: Partial<Record<LedgerField, number>> = { silver: 5000, grain: 5000, garrison: 500, wall: 5, minxin: 2, order: 2, agri: 2, commerce: 2, edu: 2 };
 
 /** 本月（turn = t）玩家命令带来的最显著一项：先看有成败的回报，再看账上本方命令所致的增减（增的优先） */
-export function orderHit(after: GameState, t: number, f = after.player): OrderHit | null {
+export function orderHit(after: GameState, t: number, f = after.player, issued: Order[] = []): OrderHit | null {
   const rep = after.reports.find(r => r.turn === t && r.src?.kind === 'order' && r.ok !== undefined && r.node && (!r.faction || r.faction === f));
   if (rep) return { node: rep.node!, text: rep.text, ok: rep.ok, ref: rep.src?.ref };
+  // 只有本月新选的方针才算玩家的命令；旧方针的例行效果和主官自然治理不能混进来。
+  const newPolicy = new Map<string, Set<string>>();
+  for (const o of issued) if (o.kind === 'policy') {
+    const kinds = newPolicy.get(o.node) ?? new Set<string>(); kinds.add(o.policy); newPolicy.set(o.node, kinds);
+  }
   const g = new Map<string, { node: string; field: LedgerField; delta: number; text: string; big: number; ref?: string }>();
   for (const e of after.ledger) {
-    if (e.turn !== t || e.src.kind !== 'order' || !SCALE[e.field] || after.cities[e.node]?.controller !== f) continue;
+    const ownPolicy = e.src.kind === 'policy' && !!e.src.ref && newPolicy.get(e.node)?.has(e.src.ref);
+    if (e.turn !== t || (e.src.kind !== 'order' && !ownPolicy) || !SCALE[e.field] || after.cities[e.node]?.controller !== f) continue;
     if (e.src.faction && e.src.faction !== f) continue;   // 电脑的赠银、调饷不算你的命令（B6）
     const k = `${e.node}|${e.field}|${e.src.ref ?? ''}`;
     const x = g.get(k) ?? { node: e.node, field: e.field, delta: 0, text: e.text, big: 0, ref: e.src.ref };
@@ -70,7 +76,7 @@ export function nextUp(after: GameState, t: number, f = after.player): NextUp | 
 
 const KIND_LABEL: Record<CauseSrc['kind'], string> = { income: '赋税田粮', upkeep: '粮饷开支', order: '政令', policy: '方针', event: '事件', battle: '战事', siege: '围城', remit: '起运', disaster: '灾异', diplomacy: '交涉' };
 
-export function monthSummary(before: GameState, after: GameState, f = after.player): MonthSummary {
+export function monthSummary(before: GameState, after: GameState, f = after.player, issued: Order[] = []): MonthSummary {
   const own = (s: GameState) => Object.values(s.cities).filter(c => c.controller === f);
   const sum = (s: GameState, k: 'silver' | 'grain' | 'pop') => own(s).reduce((n, c) => n + c[k], 0);
   const troops = (s: GameState) => own(s).reduce((n, c) => n + c.garrison, 0) + Object.values(s.armies).filter(a => a.faction === f).reduce((n, a) => n + a.troops, 0);
@@ -122,7 +128,7 @@ export function monthSummary(before: GameState, after: GameState, f = after.play
     troops: d(troops(before), troops(after)),
     pop: { before: sum(before, 'pop'), after: sum(after, 'pop'), up: [], down: [] },   // 万口不取整，界面按口计
     citiesGained, citiesLost, peopleIn, peopleOut, prisoners, battlesWon, battlesLost, battlesDrawn, vassalWon, vassalLost, vassalDrawn, people,
-    hit: orderHit(after, t, f), next: nextUp(after, t, f),
+    hit: orderHit(after, t, f, issued), next: nextUp(after, t, f),
     cities: [...[...now].filter(id => !was.has(id)).map(id => ({ id, gained: true })), ...[...was].filter(id => !now.has(id)).map(id => ({ id, gained: false }))],
   };
 }

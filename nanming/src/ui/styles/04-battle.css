@@ -367,3 +367,12 @@ html[data-layout="phone"] .fp-head { font-size: 15px; }
 .dacts .dchoice { flex: 1 1 0; min-width: 0; }
 .dforms { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
 .dforms::-webkit-scrollbar { display: none; }
+
+/* 首次战斗的非模态短引导：不盖整屏、不挡当前营卡与命令条 */
+.battle-coach { position: absolute; z-index: 36; left: 50%; bottom: 112px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100% - 32px); padding: 10px 38px 10px 14px; border: 1px solid var(--gold); border-radius: 10px; background: rgba(27,18,11,0.96); box-shadow: 0 8px 30px rgba(0,0,0,0.45); color: var(--text); pointer-events: none; }
+.battle-coach b { color: var(--gold-2); font-size: 15px; }
+.battle-coach p { margin: 3px 0 0; max-width: 460px; color: #d7c29e; font-size: 12.5px; line-height: 1.45; }
+.battle-coach button { pointer-events: auto; }
+.battle-coach .coach-go { flex: none; min-height: 36px; padding: 5px 12px; border: 1px solid var(--gold); border-radius: 7px; background: #71401c; color: #fff0c8; font-weight: 800; cursor: pointer; }
+.battle-coach .coach-x { position: absolute; top: 2px; right: 3px; width: 44px; height: 44px; border: 0; background: transparent; color: var(--dim); font-size: 21px; cursor: pointer; }
+html.reduced .battle-coach { transition: none; }

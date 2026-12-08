@@ -106,6 +106,7 @@ html[data-layout="phone"] #hint.open { flex-direction: column; align-items: stre
   html[data-layout="phone"] #hint .q-box { width: 19px; height: 19px; font-size: 11px; }
   html[data-layout="phone"] #hint .q-step + .q-step::before { left: 15px; top: -5px; height: 8px; }
   html[data-layout="phone"] #hint .q-why { font-size: 11.5px; margin-left: 27px; }
+  html[data-layout="phone"] #hint .q-act { min-height: 44px; margin-left: 27px; font-size: 13px; }
   html[data-layout="phone"] #hint .q-h { margin-bottom: 2px; }
   html[data-layout="phone"] #hint .q-gest { margin-top: 4px; padding-top: 4px; }
 }
@@ -513,3 +514,12 @@ html[data-layout="phone"] .dchoice small { display: -webkit-box; -webkit-line-cl
 /* 战中底栏只保留图标与命令名；长说明交给长按提示，不能再挤成一列竖字（2026-12-08 全战种实图复核） */
 html[data-layout="phone"] .atile .tdi { display: none; }
 html[data-layout="phone"] .atile { white-space: nowrap; }
+
+html[data-layout="phone"] .battle-coach { top: 58px; bottom: auto; left: calc(var(--safe-l, 0px) + 10px); right: calc(var(--safe-r, 0px) + 10px); width: auto; max-width: 430px; margin: 0 auto; transform: none; padding: 7px 34px 7px 10px; gap: 8px; }
+html[data-layout="phone"] .battle-coach b { font-size: 13px; }
+html[data-layout="phone"] .battle-coach p { font-size: 12px; line-height: 1.35; }
+html[data-layout="phone"] .battle-coach .coach-go { min-height: 44px; }
+html[data-layout="phone"] .battle-coach .coach-x { width: 44px; height: 44px; }
+@media (orientation: portrait) {
+  html[data-layout="phone"] .battle-coach { top: 88px; }
+}

@@ -27,13 +27,13 @@ export const hintFlow = {
     const hit = this.hintHit;
     const ph = isPhone();
     const steps: [string, string][] = [['city', `点你的都城：${nodeName(cap)}`], ['policy', '下一道命令'], ['next', '结束本月'],
-      [hit ? 'locate' : 'why', hit ? `看结果：${nodeName(hit)}` : '看都城钱粮来由'],
+      [hit ? 'locate' : 'why', hit ? `打开「钱粮来由」：${nodeName(hit)}` : '打开都城「钱粮来由」'],
       ['army', '查看军队'],
       ['attack', '出征：给军队下令'],
       ['factions', '查看外交'],
       ['chars', '查看人物与在途']];
     const why = ['城郭底色是实控者，旗上字是所奉政权', '命令先显代价与预估，月末前可撤回', '各方同时行动，命令进入结算',
-      hit ? '下月从军情与钱粮来由核对后果' : '自然收支也有出处，账目在「钱粮来由」',
+      hit ? '红框是你的命令；逐项看钱粮兵民为何变化' : '自然收支也有出处，账目在「钱粮来由」',
       ph ? '点左下「军」展开军队栏，再点一支军；旗上数字是兵力' : '点左下军旗或「军」；旗上数字是兵力，点开看主将与粮秣',
       '行军、进攻、攻城都在军旗下令；下属之军要先「号令」',
       (ph ? '菜单里的「外交」' : '顶栏「外交」') + '：停战、结盟、赠礼、遣使，也看得见各家城池多寡',
@@ -43,6 +43,8 @@ export const hintFlow = {
     el.append(h('div', { class: 'q-h' }, ic('goal'), h('b', null, '开局八步'), h('button', { class: 'q-x', 'aria-label': '不再提示', 'data-tip': '不再提示', onclick: () => { this.hintStep = 9; this.hintHit = null; saveTut(this.s!, 9, false); this.showHint(); this.renderTop(); } }, ic('close'))));
     steps.forEach(([icon, text], i) => el.append(h('div', { class: 'q-step' + (i < this.hintStep ? ' done' : i === this.hintStep ? ' now' : '') }, h('i', { class: 'q-box' }, String(i + 1)), ic(icon), h('span', null, text))));
     el.append(h('div', { class: 'q-why' }, why));
+    const actLabel = ['定位都城', '去下命令', '去找结束本月', '打开钱粮来由', '查看一支军队', '试一次出征', '打开外交', '查看人物'][this.hintStep];
+    el.append(h('button', { class: 'q-act', id: 'hint-act', type: 'button', onclick: (e: Event) => { e.stopPropagation(); this.hintAction(); } }, ic('next'), actLabel));
     // 触屏手势一句（规格 D3-3）：只在触屏输入时显示
     el.append(h('div', { class: 'q-gest touch-only', id: 'hint-gesture' }, ic('pointing'), h('span', null, '双指缩放 · 长按看说明')));
     el.classList.remove('hidden');
@@ -51,7 +53,26 @@ export const hintFlow = {
     // 手机：缩成一行小条，点按展开这一步的说明（规格 E2-13）
     el.onclick = e => { if (isPhone() && !(e.target as HTMLElement).closest('.q-x')) el.classList.toggle('open'); };
     this.map.view.beacon = this.hintStep === 0 ? cap : this.hintStep === 3 ? (hit ?? cap) : null;
-    gsap.from('#hint .q-step.now', { x: -10, opacity: 0.3, duration: 0.4 });
+    if (!isReduced()) gsap.from('#hint .q-step.now', { x: -10, opacity: 0.3, duration: 0.4 });
+  },
+
+  /** 当前步的主动作：只打开正确入口或预览，不替玩家选方针、目标或外交决策。 */
+  hintAction(this: App): void {
+    if (!this.s) return;
+    const cap = this.s.factions[this.s.player].capital;
+    const firstArmy = Object.values(this.s.armies).filter(a => a.faction === this.s!.player).sort((a, b) => b.troops - a.troops)[0];
+    switch (this.hintStep) {
+      case 0: this.flyHome(true); break;
+      case 1: this.selectNode(cap); requestAnimationFrame(() => ($('#act-policy') as HTMLElement | null)?.click()); break;
+      case 2: ($('#btn-next') as HTMLElement | null)?.focus({ preventScroll: true }); break;
+      case 3: this.selectNode(this.hintHit ?? this.homeNode() ?? cap); break;
+      case 4: if (firstArmy) this.selectArmy(firstArmy.id); else this.openChars(); break;
+      case 5:
+        if (firstArmy) { this.selectArmy(firstArmy.id); requestAnimationFrame(() => ($('#act-attack') as HTMLElement | null)?.click()); }
+        break;
+      case 6: this.openDiplomacy(); break;
+      case 7: this.openChars(); break;
+    }
   },
 
   /** 完成一步：打勾、下一步。八步走完才算上手；有没有读到首令后果在第四步时记下（loop） */
@@ -69,8 +90,8 @@ export const hintFlow = {
       el.style.opacity = '';
       this.map.view.beacon = null;
       clear(el).append(h('div', { class: 'q-done' }, ic('winner'), h('b', null, '上手了'), h('small', null, loop ? '首令已见后果，天下由你' : '账目已读，天下由你')));
-      gsap.fromTo(el, { scale: 1.15 }, { scale: 1, duration: 0.4, ease: 'back.out(2)' });
-      setTimeout(() => gsap.to(el, { opacity: 0, duration: 0.5, onComplete: () => { el.classList.add('hidden'); el.style.opacity = ''; } }), 2600);
+      if (!isReduced()) gsap.fromTo(el, { scale: 1.15 }, { scale: 1, duration: 0.4, ease: 'back.out(2)' });
+      setTimeout(() => gsap.to(el, { opacity: 0, duration: isReduced() ? 0.1 : 0.5, onComplete: () => { el.classList.add('hidden'); el.style.opacity = ''; } }), 2600);
       this.hintStep = 9;
       this.hintHit = null;
       this.hintLoop = false;

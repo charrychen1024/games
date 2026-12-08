@@ -1,5 +1,5 @@
 /* 弹窗外壳、本月得失、玩法、图例 */
-import type { GameState } from '../../core/types';
+import type { GameState, Order } from '../../core/types';
 import { h, $, clear, wan } from '../dom';
 import { closeSelects } from '../widgets';
 import gsap from 'gsap';
@@ -85,8 +85,8 @@ export const miscDialog = {
   },
 
   /** 本月得失：一排资源卡（卡面大字是增减，下附来由小图示）、人物头像卡（落印：来投、殁、被执、俘获）、城池卡（得、失）、战事卡。看完才开始新的一月 */
-  showSummary(this: App, before: GameState, after: GameState): Promise<void> {
-    const sm = monthSummary(before, after);
+  showSummary(this: App, before: GameState, after: GameState, issued: Order[] = []): Promise<void> {
+    const sm = monthSummary(before, after, after.player, issued);
     const fast = isReduced();
     const WHY_IC: Record<string, string> = { income: 'commerce', upkeep: 'troops', order: 'appoint', policy: 'policy', event: 'event', battle: 'war', siege: 'siege', disaster: 'urgent', diplomacy: 'envoy', market: 'grain', spoil: 'urgent', remit: 'transfer' };
     const sign = (n: number, f: (x: number) => string) => n > 0 ? `+${f(n)}` : n < 0 ? `−${f(-n)}` : '持平';
@@ -136,7 +136,7 @@ export const miscDialog = {
               h('span', { class: 'mu-tag' }, ic('factions'), '一统天下'),
               h('b', { class: 'mu-n' }, `${u.held}`, h('small', null, ` / ${u.total} 城`)),
               h('div', { class: 'mu-bar' }, h('i', { style: { width: pct + '%' } })),
-              h('span', { class: 'mu-note' }, u.vassalOf ? `奉${after.factions[u.vassalOf]?.short ?? ''}号令，须先自立` : u.rivals.length ? `尚有对手 ${u.rivals.length} 家` : '天下已归一家'));
+              h('span', { class: 'mu-note' }, u.vassalOf ? `含直辖与归附 · 奉${after.factions[u.vassalOf]?.short ?? ''}号令，须先自立` : u.rivals.length ? `含直辖与归附 · 尚有对手 ${u.rivals.length} 家` : '含直辖与归附 · 天下已归一家'));
           })(),
           band('silver', '钱粮', cardShow(resCards, 'res')),
           people.length ? band('chars', '人物', cardShow(people, 'ppl')) : null,

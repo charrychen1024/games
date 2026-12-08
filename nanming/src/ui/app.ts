@@ -239,8 +239,8 @@ export class App implements Ctx {
     this.map.view.selectedArmy = null;
     this.renderCity(id);
     if (this.hintStep === 0 && id === this.s!.factions[this.s!.player].capital) this.advanceHint(1);
-    // 第四步：回到首令见效的那座城，才算读到结果（方案 8.1）
-    else if (this.hintStep === 3 && this.hintHit && id === this.hintHit) this.advanceHint(4);
+    // 第四步：打开结果之城的账目页，看到红框与来由后才算完成，不只是点开城市概况。
+    else if (this.hintStep === 3 && id === (this.hintHit ?? this.homeNode())) { this.cityTab = 'ledger'; this.renderCity(id); }
   }
   closePanel() { $('#panel').classList.add('hidden'); this.renderDock(null); this.map.view.selected = null; this.map.view.selectedArmy = null; this.hideRing(); this.renderArmyBar(); }
 

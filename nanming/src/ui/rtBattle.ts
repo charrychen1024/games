@@ -30,12 +30,12 @@ import { resultWord, showBanner as bannerShow } from './battleResult';
 import { pickRetreat, clearRetreat, retreatOpen } from './battleFlee';
 import { isPhone } from './layout/tier';
 import { dispatchKey, cmdAttr, type Handlers } from './input/commands';
+import { battleCoach } from './battleCoach';
 
 const ic = (name: string) => { const sp = h('span', { style: { display: 'contents' } }); sp.innerHTML = iconSvg(name); return sp; };
 const KIND_ICON: Record<string, string> = { inf: 'inf', cav: 'cav', gun: 'gun', art: 'bombard', fire: 'fire' };
 type AnyUnit = SUnit | FUnit;
 type AnyOrder = SOrder | FOrder;
-
 
 export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 'def', fast = false): Promise<{ result: BattleState; manual: boolean }> {
   const siege = b0.kind === 'siege', naval = b0.kind === 'naval';
@@ -76,7 +76,6 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     switch (f.t) { case 'hold': return '坚守'; case 'move': return '移阵'; case 'attack': return `进击${tn(f.target)}`; case 'fire': return f.target ? `射${tn(f.target)}` : '射击'; case 'retreat': return '撤退'; }
   };
   const kindLabel = (u: AnyUnit) => siege ? '' : KIND_NAME[naval ? 'naval' : 'field'][u.kind as keyof typeof KIND_NAME.field];
-
   /** 测试与“直接看结果”：由部将把余下的仗快进打完 */
   (window as unknown as { NM_siegeSkip?: () => void }).NM_siegeSkip = () => {
     if (phase === 'deploy') start();
@@ -105,6 +104,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   let raf = 0, last = performance.now(), acc = 0, lastEv = 0, sfxNext = 0;
   const colorOf = (f: string) => s.factions[f]?.color ?? '#777';
   const myUnits = () => units().filter(u => controls(u) && u.troops >= 1 && (u.state !== 'gone' || phase === 'end'));
+  const coach = battleCoach(root, () => { const u = myUnits()[0]; if (u) setSelection([u.id]); });
   const selUnit = () => units().find(u => u.id === view.selected && controls(u) && u.state !== 'gone');
 
   /* ---------- 头部：两军主将、军心条、战况 ---------- */
@@ -353,6 +353,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     if (keepScroll) cards.scrollLeft = keepScroll;
     revealCard(view.selected);
     renderTray();
+    coach.render(phase, autoMe);
   }
   /** 营卡一行放不下时横向滚动：选中的营必须露出来。
    *  2026-12-05 玩家实测：按「下一营」轮到最后几营，卡还藏在右边看不见（原来只 focus({preventScroll:true})）。 */
@@ -370,6 +371,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     const allowed = ids.filter(id => myUnits().some(u => u.id === id));
     view.selected = allowed[0] ?? null; view.group = allowed.slice(1);
     if (fview) fview.aiming = false;
+    if (allowed.length) coach.select();
     renderUi();
     revealCard(view.selected);
   }
@@ -385,6 +387,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     const others = myUnits().filter(x => view.group.includes(x.id) && x.id !== u.id);
     const send = (unit: AnyUnit, ord: AnyOrder) => { if (!isLegal(unit, ord)) return; if (fsim) commandF(fsim, { unit: unit.id, side, order: ord as FOrder, queue: queueNext }); else cmd(unit.id, ord); };
     send(u, o);
+    coach.ordered();
     for (const x of others) {
       let ord = o;
       if ((o as FOrder).t === 'move') { const m = o as { t: 'move'; x: number; y: number }; ord = { ...m, x: Math.max(30, Math.min(970, m.x + x.x - u.x)), y: Math.max(30, Math.min(970, m.y + x.y - u.y)) } as AnyOrder; }
@@ -779,6 +782,7 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
     window.removeEventListener('keydown', onKey);
     unbindPointer();
     window.removeEventListener('resize', onResize);
+    coach.stop();
     resolveFn(finish(ssim ? toBattleResult(b0, ssim) : toFieldResult(b0, fsim!), manual));
   }
   renderUi(); updateHud();
@@ -786,7 +790,6 @@ export async function playRealtime(s: GameState, b0: BattleState, side: 'att' | 
   // 不另布阵：各营按常法列阵，一开场就交战（攻守城先定方略、大计；部将代打则直接开打）
   if (autoMe && !(siege && side === 'def')) start();
   return finished;
-
   function finish(result: BattleState, man: boolean) {
     setScene('map');
     root.classList.add('hidden'); root.classList.remove('siege2', 'ended');

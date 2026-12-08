@@ -44,6 +44,10 @@ export function writeOnboard(patch: Partial<OnboardState>, st: Store = localStor
 
 export const markPrologue = (kind: 'seen' | 'skipped', st: Store = localStore) => writeOnboard({ prologue: kind }, st);
 
+/** 首次战斗短引导：完成或跳过才记；没有完成时下次仍可继续，不与地图八步互相覆盖。 */
+export const battleGuideSeen = (st: Store = localStore): boolean => st.get('nanming:battle-guide') === '1';
+export const markBattleGuide = (st: Store = localStore): void => { st.set('nanming:battle-guide', '1'); };
+
 /** 开局标识：剧本 + 玩家势力 + 种子 */
 export const runKey = (s: Pick<GameState, 'scenario' | 'player' | 'seed'>) => `${s.scenario}|${s.player}|${s.seed}`;
 
