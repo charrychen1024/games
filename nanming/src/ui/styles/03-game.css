@@ -181,6 +181,16 @@ html.font-large .q-why { font-size: 13.5px; }
 .q-act { display: flex; align-items: center; justify-content: center; gap: 6px; width: calc(100% - 30px); min-height: 34px; margin: 8px 0 0 30px; padding: 5px 8px; border: 1px solid rgba(240,207,134,0.65); border-radius: 8px; background: linear-gradient(180deg, #63451d, #352413); color: var(--gold-2); font-size: 13px; font-weight: 800; cursor: pointer; }
 .q-act:hover, .q-act:focus-visible { border-color: var(--gold-2); background: linear-gradient(180deg, #7b5626, #432b15); color: #fff3d9; }
 .q-act .ic { width: 16px; height: 16px; }
+/* 教学完成提示：独立遮罩，压在一切之上，玩家自己决定何时关闭 */
+.tc-overlay { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(8,5,3,0.62); backdrop-filter: blur(2px); }
+.tc-card { width: min(560px, calc(100vw - 32px)); padding: 26px 28px 22px; border: 1px solid var(--gold); border-radius: 14px; background: linear-gradient(180deg, #241a11, #17110b); box-shadow: 0 18px 60px rgba(0,0,0,0.6); text-align: center; }
+.tc-mark .ic { width: 46px; height: 46px; color: var(--gold-2); }
+.tc-card h2 { margin: 8px 0 6px; font-family: var(--brush); font-size: 30px; font-weight: 400; color: var(--gold-2); letter-spacing: 0.12em; }
+.tc-card p { margin: 0; color: var(--text); font-size: 14.5px; line-height: 1.7; }
+.tc-replay { display: flex; align-items: flex-start; justify-content: center; gap: 8px; margin-top: 14px; padding: 10px 12px; border: 1px solid rgba(217,173,91,0.3); border-radius: 8px; background: rgba(217,173,91,0.07); color: var(--dim); font-size: 13px; line-height: 1.65; text-align: left; }
+.tc-replay .ic { flex: none; width: 19px; height: 19px; margin-top: 2px; color: var(--gold-2); }
+.tc-btns { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+.tc-btns .btn { min-height: 44px; }
 .q-done { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px; color: var(--gold-2); }
 .q-done .ic { width: 40px; height: 40px; } .q-done b { font-size: 18px; letter-spacing: 0.2em; } .q-done small { color: var(--dim); }
 

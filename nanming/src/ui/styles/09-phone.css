@@ -523,3 +523,6 @@ html[data-layout="phone"] .battle-coach .coach-x { width: 44px; height: 44px; }
 @media (orientation: portrait) {
   html[data-layout="phone"] .battle-coach { top: 88px; }
 }
+html[data-layout="phone"] .tc-card { padding: 18px 16px 16px; }
+html[data-layout="phone"] .tc-card h2 { font-size: 24px; }
+html[data-layout="phone"] .tc-btns { flex-direction: column; }

@@ -75,6 +75,40 @@ export const hintFlow = {
     }
   },
 
+  /** 八步完成后的明确说明与去处；弹窗不自动消失，玩家自己决定何时开始经营。 */
+  tutorialDoneContent() {
+    return {
+      title: '教学已完成',
+      body: '开局八步已全部完成。现在可以正式主导你的势力：经营城池、调配人物、行军交战，决定每月的政令与外交。',
+      replay: '以后想复习：菜单 → 玩法 → 重开地图教学、查看战斗操作；回到标题页 → 玩法 → 重看入幕。',
+      primary: '开始经营势力',
+      secondary: '查看玩法',
+    };
+  },
+
+  /** 八步走完的完成提示：独立遮罩，不被人物／在途等后开的弹窗顶掉；不自动消失。 */
+  showTutorialDone(this: App): void {
+    document.querySelector('.tc-overlay')?.remove();
+    const c = this.tutorialDoneContent();
+    let done = false;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+    const close = () => { if (done) return; done = true; window.removeEventListener('keydown', onKey, true); el.remove(); };
+    const el = h('div', { class: 'tc-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': c.title },
+      h('div', { class: 'tc-card' },
+        h('div', { class: 'tc-mark' }, ic('winner')),
+        h('h2', null, c.title),
+        h('p', null, c.body),
+        h('div', { class: 'tc-replay' }, ic('help'), h('span', null, c.replay)),
+        h('div', { class: 'tc-btns' },
+          h('button', { class: 'btn primary', id: 'tutorial-done-go', type: 'button', onclick: () => close() }, ic('next'), c.primary),
+          h('button', { class: 'btn', id: 'tutorial-done-help', type: 'button', onclick: () => { close(); setTimeout(() => this.openAbout(), 0); } }, ic('help'), c.secondary))));
+    // 挂到 body：弹窗的 isolate 会把 #app 其余子节点设 inert，完成层若在其中会点不动
+    document.body.append(el);
+    window.addEventListener('keydown', onKey, true);
+    requestAnimationFrame(() => ($('#tutorial-done-go') as HTMLElement | null)?.focus({ preventScroll: true }));
+    if (!isReduced()) gsap.from('.tc-card', { opacity: 0, scale: 0.92, y: 12, duration: 0.3, ease: 'back.out(1.6)' });
+  },
+
   /** 完成一步：打勾、下一步。八步走完才算上手；有没有读到首令后果在第四步时记下（loop） */
   advanceHint(this: App, to: number): void {
     if (this.hintStep >= to || this.hintStep >= 9 || !this.s) return;
@@ -85,16 +119,12 @@ export const hintFlow = {
     if (to >= HINT_STEPS) {
       const loop = this.hintLoop;
       saveTut(this.s, HINT_STEPS, loop);
-      const el = $('#hint');
-      el.classList.remove('hidden');   // 月结时被收起过，完成反馈要先露出来（2026-12-05 UI 专项审查）
-      el.style.opacity = '';
-      this.map.view.beacon = null;
-      clear(el).append(h('div', { class: 'q-done' }, ic('winner'), h('b', null, '上手了'), h('small', null, loop ? '首令已见后果，天下由你' : '账目已读，天下由你')));
-      if (!isReduced()) gsap.fromTo(el, { scale: 1.15 }, { scale: 1, duration: 0.4, ease: 'back.out(2)' });
-      setTimeout(() => gsap.to(el, { opacity: 0, duration: isReduced() ? 0.1 : 0.5, onComplete: () => { el.classList.add('hidden'); el.style.opacity = ''; } }), 2600);
       this.hintStep = 9;
       this.hintHit = null;
       this.hintLoop = false;
+      this.showHint();   // 隐藏步骤条并让顶栏退出“结束本月”引导态
+      this.renderTop();
+      this.showTutorialDone();
       return;
     }
     saveTut(this.s, to, false, this.hintHit);
