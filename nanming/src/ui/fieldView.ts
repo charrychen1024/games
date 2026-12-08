@@ -21,6 +21,24 @@ export class FieldView extends RtView {
   // 镜头稍稍拉远：我军最近的一排也在号令牌之上
   cam(): Camera { return this.o.me === 'att' ? { near: 1520, far: 0, k: 0.29, kx: 1.1, ky: 1 } : { near: 0, far: 520, k: 0.29, kx: 1.1, ky: 1 }; }
   get naval() { return this.sim.mode === 'naval'; }
+  /** 与攻城一致：步态只随模拟拍推进，暂停和倍速不另走墙钟。 */
+  static gait(t: number, seed: number, moving: boolean): { frame: number; bob: number } {
+    if (!moving) return { frame: 0, bob: 0 };
+    const phase = t * 5.8 + seed * 0.013;
+    return { frame: Math.floor(phase) % 2, bob: Math.abs(Math.sin(phase * 2.3)) * 0.055 };
+  }
+  static facing(u: FUnit, me: 'att' | 'def'): 'back' | 'front' {
+    const returning = u.state === 'rout' || (u.state === 'move' && u.order.t === 'retreat');
+    return (u.side === me) !== returning ? 'back' : 'front';
+  }
+  /** back 朝画面深处（船首向上），front 朝镜头（船首向下）。 */
+  static bowSign(facing: 'back' | 'front') { return facing === 'back' ? -1 : 1; }
+  static actionName(u: FUnit, naval: boolean): string | undefined {
+    if (u.state === 'melee') return '接战';
+    if (u.state === 'shoot') return naval ? (u.kind === 'gun' ? '铳击' : '炮击') : '射击';
+    if (u.kind === 'fire') return '火船';
+    return undefined;
+  }
   /** 2.5D：高地的地面高度与背景所画的岗一致，上岗的人马随坡抬高 */
   lift(x: number, y: number): number {
     if (this.sim.mode !== 'field' || this.sim.terrain !== 'hills') return 0;
@@ -145,25 +163,50 @@ export class FieldView extends RtView {
     c = document.createElement('canvas'); c.width = 80; c.height = 90;
     const g = c.getContext('2d')!;
     g.translate(40, 82);
-    const big = kind === 'inf' || kind === 'art', fire = kind === 'fire';
-    const hw = big ? 30 : 20, hh = big ? 16 : 11;
-    // 船身：三分之四侧面，船头指向敌阵
-    g.fillStyle = fire ? '#4a3a2a' : '#6a4c30';
-    g.beginPath(); g.moveTo(-hw, -hh); g.lineTo(hw, -hh); g.lineTo(hw * 0.7, 0); g.lineTo(-hw * 0.7, 0); g.closePath(); g.fill();
+    const big = kind === 'inf' || kind === 'art', gunboat = kind === 'gun', fire = kind === 'fire';
+    const hw = big ? 30 : gunboat ? 24 : fire ? 17 : 22, hh = big ? 16 : gunboat ? 13 : fire ? 10 : 12;
+    const bow = FieldView.bowSign(facing), topRatio = bow < 0 ? 0.62 : 1, bottomRatio = bow < 0 ? 1 : 0.62;
+    // 船首随行进方向收窄；桅杆与帆保持竖直，不把整张船图上下颠倒。
+    const hull = g.createLinearGradient(0, -hh, 0, 2);
+    hull.addColorStop(0, fire ? '#4a3a2a' : '#7b5938'); hull.addColorStop(1, fire ? '#30261d' : '#4b301c');
+    g.fillStyle = hull;
+    g.beginPath(); g.moveTo(-hw * topRatio, -hh); g.lineTo(hw * topRatio, -hh); g.lineTo(hw * bottomRatio, 0); g.lineTo(-hw * bottomRatio, 0); g.closePath(); g.fill();
     g.strokeStyle = ink(0.95, 0.9); g.lineWidth = 1.4; g.stroke();
-    g.fillStyle = '#3a2614'; g.fillRect(-hw, -hh - 3, hw * 2, 3);
-    if (kind === 'art') for (let k = -2; k <= 2; k++) { g.fillStyle = '#1a1a1a'; g.beginPath(); g.arc(k * hw * 0.32, -hh * 0.5, 2.2, 0, Math.PI * 2); g.fill(); }
-    if (big) { g.fillStyle = shade('#8a5a32', -0.1); g.fillRect(-hw * 0.5, -hh - 14, hw, 11); g.fillStyle = '#2f2418'; g.fillRect(-hw * 0.55, -hh - 16, hw * 1.1, 3); }
-    // 桅与帆
-    const mh = big ? 58 : 44;
+    g.fillStyle = '#3a2614'; g.fillRect(-hw * topRatio, -hh - 3, hw * 2 * topRatio, 3);
+    g.strokeStyle = 'rgba(218,184,122,0.45)'; g.lineWidth = 0.8;
+    g.beginPath(); g.moveTo(-hw * 0.78, -hh * 0.45); g.lineTo(hw * 0.78, -hh * 0.45); g.stroke();
+    // 炮船横列炮门；火器船炮门较少，船头另有一门小铳。
+    if (kind === 'art') for (let k = -2; k <= 2; k++) { g.fillStyle = '#171713'; g.beginPath(); g.arc(k * hw * 0.32, -hh * 0.48, 2.2, 0, Math.PI * 2); g.fill(); }
+    if (gunboat) {
+      for (let k = -1; k <= 1; k++) { g.fillStyle = '#1b1914'; g.beginPath(); g.arc(k * hw * 0.42, -hh * 0.45, 1.6, 0, Math.PI * 2); g.fill(); }
+      g.strokeStyle = '#211b15'; g.lineWidth = 2.4; g.beginPath(); g.moveTo(hw * 0.3, -hh * 0.8); g.lineTo(hw * 0.65, -hh * 0.8 + bow * 7); g.stroke();
+    }
+    if (big) {
+      g.fillStyle = shade('#8a5a32', -0.1); g.fillRect(-hw * 0.5, -hh - 14, hw, 11);
+      g.fillStyle = '#2f2418'; g.fillRect(-hw * 0.55, -hh - 16, hw * 1.1, 3);
+      g.strokeStyle = 'rgba(220,190,130,0.45)'; g.lineWidth = 0.7; for (let k = -1; k <= 1; k++) g.strokeRect(k * hw * 0.25 - 2, -hh - 11, 4, 5);
+    }
+    const mh = big ? 58 : gunboat ? 47 : fire ? 36 : 44;
     g.strokeStyle = '#2a1d12'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -hh); g.lineTo(0, -hh - mh); g.stroke();
-    g.fillStyle = fire ? '#8a7a64' : 'rgba(232,220,190,0.95)';
-    g.beginPath(); g.moveTo(-hw * 0.55, -hh - mh + 6); g.lineTo(hw * 0.55, -hh - mh + 6); g.lineTo(hw * 0.62, -hh - 8); g.lineTo(-hw * 0.62, -hh - 8); g.closePath(); g.fill();
-    g.strokeStyle = ink(0.8, 0.55); g.lineWidth = 1; g.stroke(); for (let k = 1; k < 5; k++) { const y = -hh - mh + 6 + (mh - 14) * k / 5; g.beginPath(); g.moveTo(-hw * 0.6, y); g.lineTo(hw * 0.6, y); g.stroke(); }
+    g.fillStyle = fire ? '#776b59' : 'rgba(232,220,190,0.95)';
+    if (gunboat) {
+      // 火器快船用斜三角帆，和炮船的大横帆一眼分开。
+      g.beginPath(); g.moveTo(-hw * 0.62, -hh - mh + 4); g.lineTo(hw * 0.72, -hh - mh + 17); g.lineTo(-hw * 0.42, -hh - 7); g.closePath(); g.fill();
+      g.strokeStyle = ink(0.8, 0.55); g.lineWidth = 1; g.stroke();
+      g.beginPath(); g.moveTo(-hw * 0.45, -hh - mh + 13); g.lineTo(hw * 0.35, -hh - mh + 18); g.stroke();
+    } else {
+      g.beginPath(); g.moveTo(-hw * 0.55, -hh - mh + 6); g.lineTo(hw * 0.55, -hh - mh + 6); g.lineTo(hw * 0.62, -hh - 8); g.lineTo(-hw * 0.62, -hh - 8); g.closePath(); g.fill();
+      g.strokeStyle = ink(0.8, 0.55); g.lineWidth = 1; g.stroke(); for (let k = 1; k < 5; k++) { const y = -hh - mh + 6 + (mh - 14) * k / 5; g.beginPath(); g.moveTo(-hw * 0.6, y); g.lineTo(hw * 0.6, y); g.stroke(); }
+    }
     g.fillStyle = tint(look.color, 0.15); g.beginPath(); g.moveTo(0, -hh - mh); g.lineTo(14, -hh - mh + 5); g.lineTo(0, -hh - mh + 10); g.fill();
-    g.fillStyle = tint(look.color, 0.3); g.globalAlpha = 0.35; g.fillRect(-hw * 0.5, -hh - mh + 10, hw, mh * 0.5); g.globalAlpha = 1;
-    if (fire) { g.fillStyle = '#a0522d'; for (let k = -1; k <= 1; k++) { g.beginPath(); g.ellipse(k * 8, -hh - 4, 5, 4, 0, 0, Math.PI * 2); g.fill(); } }
-    if (facing === 'front') { g.fillStyle = 'rgba(255,255,255,0.08)'; g.fillRect(-hw, -hh, hw * 2, hh); }
+    g.fillStyle = tint(look.color, 0.3); g.globalAlpha = 0.28; g.fillRect(-hw * 0.45, -hh - mh + 10, hw * 0.9, mh * 0.45); g.globalAlpha = 1;
+    if (fire) {
+      // 火船无楼船、帆低，甲板上三处引火物清楚可见。
+      for (let k = -1; k <= 1; k++) { g.fillStyle = 'rgba(225,102,39,0.85)'; g.beginPath(); g.ellipse(k * 7, -hh - 3, 4.2, 5.5, 0, 0, Math.PI * 2); g.fill(); g.fillStyle = '#f0c06a'; g.beginPath(); g.ellipse(k * 7, -hh - 5, 1.5, 3, 0, 0, Math.PI * 2); g.fill(); }
+    }
+    // 船首一道焦墨分水线，远处也能看出船在往哪边去。
+    const by = bow < 0 ? -hh - 2 : 2;
+    g.strokeStyle = ink(0.95, 0.9); g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, by); g.lineTo(0, by + bow * 6); g.stroke();
     this.sprites.set(key, c);
     return c;
   }
@@ -176,7 +219,7 @@ export class FieldView extends RtView {
     if (u.hidden) g.globalAlpha = 0.45;
     const [cx, cy, s] = this.PU(u.x, u.y);
     const mine = u.side === this.o.me;
-    const facing: 'back' | 'front' = mine ? 'back' : 'front';
+    const facing = FieldView.facing(u, this.o.me);
     const px = this.H * s * 0.11;
     const moving = u.state === 'move' || u.state === 'rout';
     // 触屏：选中一营后，敌营常亮提示可点（规格 D4-6）
@@ -187,13 +230,14 @@ export class FieldView extends RtView {
       const n = Math.max(1, Math.min(7, Math.round(Math.sqrt(u.troops) / 18)));
       const sw = px * (u.kind === 'inf' || u.kind === 'art' ? 1.9 : 1.4);
       spread = n * sw * 0.55;
-      const bob = (k: number) => Math.sin(this.now / 500 + k * 1.7 + u.x) * px * 0.06;
+      const bob = (k: number) => Math.sin(this.sim.t * 2 + k * 1.7 + u.x * 0.01) * px * 0.06;
       const sp = this.ship(u.side, u.kind, facing);
+      const stern = -FieldView.bowSign(facing);
       for (let k = 0; k < n; k++) {
         const row = k % 2, col = k - (n - 1) / 2;
         const x = cx + col * sw * 0.55, y = cy - row * px * 0.25 + bob(k);
-        // 船尾的水痕
-        if (moving) { g.strokeStyle = 'rgba(230,240,240,0.35)'; g.lineWidth = Math.max(1, px * 0.05); g.beginPath(); g.moveTo(x - sw * 0.3, y + 2); g.lineTo(x - sw * 0.5, y + px * 0.2); g.moveTo(x + sw * 0.3, y + 2); g.lineTo(x + sw * 0.5, y + px * 0.2); g.stroke(); }
+        // 尾流留在船尾：掉头撤退时不再一边倒行一边把浪花画到船首。
+        if (moving) { g.strokeStyle = 'rgba(230,240,240,0.35)'; g.lineWidth = Math.max(1, px * 0.05); g.beginPath(); g.moveTo(x - sw * 0.3, y + 2); g.lineTo(x - sw * 0.5, y + stern * px * 0.2); g.moveTo(x + sw * 0.3, y + 2); g.lineTo(x + sw * 0.5, y + stern * px * 0.2); g.stroke(); }
         g.drawImage(sp, x - sw * 0.5, y - sw * 1.1, sw, sw * 1.125);
       }
       top = cy - px * 2.1;
@@ -205,16 +249,16 @@ export class FieldView extends RtView {
       spread = cols * gapX * 0.55;
       const rout = u.state === 'rout';
       this.footprint(g, cx, cy - rows * gapY * 0.35, spread + px * 0.5, rows * gapY * 0.6 + px * 0.25, moving, u.x | 0);
-      const frame = moving ? Math.floor(this.now / 180 + u.x) % 2 : 0;
+      const frame = FieldView.gait(this.sim.t, u.x, moving && !this.reduced).frame;
       for (let r = rows - 1; r >= 0; r--) for (let c = 0; c < cols; c++) {
         const k = r * cols + c; if (k >= n) continue;
         const sc = rout ? 2.2 : 1;
         const jx = ((k * 37) % 7 - 3) * px * 0.05 * sc, jy = ((k * 53) % 5 - 2) * px * 0.04 * sc;
         const rr = facing === 'back' ? r : rows - 1 - r;
         // 接战时阵形前压、略散
-        const lunge = u.state === 'melee' ? Math.sin(this.now / 160 + k) * px * 0.07 : 0;
+        const lunge = u.state === 'melee' && !this.reduced ? Math.sin(this.sim.t * 6.5 + k) * px * 0.07 : 0;
         const x = cx + (c - (cols - 1) / 2) * gapX * (rout ? 1.5 : 1) + jx + lunge, y = cy - (rows - 1 - rr) * gapY + jy;
-        const bob = moving ? Math.abs(Math.sin(this.now / 120 + k)) * px * 0.05 : 0;
+        const bob = FieldView.gait(this.sim.t, u.x + k * 17, moving && !this.reduced).bob * px;
         const sp = this.sprite(u.side, u.kind, facing, frame);
         const hh = u.kind === 'cav' ? px * 1.25 : px;
         g.drawImage(sp, x - hh * 0.375, y - hh - bob, hh * 0.75, hh);
@@ -229,8 +273,7 @@ export class FieldView extends RtView {
       g.strokeStyle = sel ? 'rgba(255,214,120,0.95)' : mine ? 'rgba(255,240,200,0.7)' : 'rgba(255,110,90,0.95)'; g.lineWidth = 2.5;
       g.beginPath(); g.ellipse(cx, cy + 2, spread + 8, px * 0.45 + 6, 0, 0, Math.PI * 2); g.stroke();
     }
-    const notes: Record<string, string> = { melee: '接战', shoot: this.naval ? '炮击' : '射击' };
-    this.label(g, u, cx, top, px, u.hidden ? '伏' : u.state === 'melee' || u.state === 'shoot' ? notes[u.state] : u.kind === 'fire' ? '火船' : undefined);
+    this.label(g, u, cx, top, px, u.hidden ? '伏' : FieldView.actionName(u, this.naval));
   }
 
   /** 所选我营的去向：进击目标标红圈，移阵画落点 */
@@ -262,7 +305,7 @@ export class FieldView extends RtView {
     g.translate(sh, sh * 0.6);
     this.shake = Math.max(0, this.shake - 0.6);
     g.drawImage(this.background(), 0, 0, this.W, this.H);
-    if (this.naval) this.waves(g, now);
+    if (this.naval) this.waves(g);
     // 日暮：天色渐暗
     if (sim.t > 600) { const a = Math.min(0.3, (sim.t - 600) / 300 * 0.3); g.fillStyle = `rgba(60,40,30,${a})`; g.fillRect(0, 0, this.W, this.H); }
     this.drawIntent(g);
@@ -275,9 +318,9 @@ export class FieldView extends RtView {
     this.frameAge(g);
     this.vignette(g, sim.resolve[this.o.me], !!sim.over, now);
   }
-  waves(g: CanvasRenderingContext2D, now: number) {
+  waves(g: CanvasRenderingContext2D) {
     g.strokeStyle = ink(0.6, 0.28); g.lineWidth = 1;
-    const drift = this.sim.wind * now / 90;
+    const drift = this.sim.wind * this.sim.t * 11;
     for (let k = 0; k < 60; k++) {
       const wx = (k * 173) % 1000, wy = ((k * 97 + drift) % 1300 + 1300) % 1300 - 150;
       const [sx, sy, s] = this.P(wx, wy);

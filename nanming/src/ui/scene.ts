@@ -8,16 +8,24 @@ import { pixelRatio } from '../render/quality';
 export type SceneKind = 'parley' | 'siege' | 'surrender' | 'battle' | 'war' | 'court' | 'throne' | 'death' | 'disaster' | 'march' | 'econ' | 'appoint' | 'recruit' | 'prison' | 'study' | 'naval';
 export type Hat = 'ming' | 'qing' | 'shun' | 'plain' | 'crown';
 export interface Party { color: string; mark?: string; hat?: Hat }
-/** mode：loop 一直动（默认）；still 只画最要紧的一帧；hover 平时静止、鼠标移上（或 play()）才动 */
+/** mode：loop 一直动（默认）；once 只演一次并停在结局；still 只画最要紧的一帧；hover 平时静止、鼠标移上（或 play()）才动 */
 /** hero：人物档案用，前景中央画一位骑马的主帅（a 方） */
 /** hold：围而未破——城门不开、城头不换旗（围城、守住的军报用；2026-11-28 审查） */
-export interface SceneOpts { a?: Party; b?: Party; seed?: number; ok?: boolean; mode?: 'loop' | 'still' | 'hover'; hero?: boolean; hold?: boolean }
+/** ok：a 方（攻方）是否得胜，败方才有火光；draw：相持、围而不攻，两边都不画败象（2026-12-07 审查 P1-5） */
+export interface SceneOpts { a?: Party; b?: Party; seed?: number; ok?: boolean; draw?: boolean; mode?: 'loop' | 'once' | 'still' | 'hover'; hero?: boolean; hold?: boolean }
 
 /** 每种场景一个循环的长度（秒）与“最要紧的一刻”（减少动态时只画这一帧） */
 const LOOP: Record<SceneKind, [number, number]> = {
   parley: [7, 5.4], siege: [7.5, 4.6], surrender: [6.5, 4.5], battle: [6, 3.2], war: [3.2, 0.5], court: [6, 3.5], throne: [6, 3],
   death: [6, 2], disaster: [6, 2], march: [6, 3], econ: [5, 2.5], appoint: [6, 3.6], recruit: [6, 3], prison: [5, 2], study: [6, 3], naval: [6.5, 3.4],
 };
+
+/** 场景时间与播放状态统一计算：once 不重置剧情；静止时连旗帜、火焰等环境相位也冻结。 */
+export function sceneProgress(mode: NonNullable<SceneOpts['mode']>, elapsed: number, loop: number, climax: number, live: boolean): { t: number; live: boolean } {
+  if (mode === 'once') return live && elapsed < loop ? { t: Math.max(0, elapsed), live: true } : { t: loop, live: false };
+  if (!live || mode === 'still') return { t: climax, live: false };
+  return { t: ((elapsed % loop) + loop) % loop, live: true };
+}
 
 export function scene(kind: SceneKind, o: SceneOpts = {}): { el: HTMLElement; stop(): void; play(): void; pause(): void } {
   const el = document.createElement('div');
@@ -33,8 +41,9 @@ export function scene(kind: SceneKind, o: SceneOpts = {}): { el: HTMLElement; st
   let ro: ResizeObserver | null = null, waits = 0, nap = 0;
   const reduced = isReduced();
   const [loop, climax] = LOOP[kind];
+  const mode = o.mode ?? 'loop';
   /** 此刻是否在动 */
-  let live = !reduced && (o.mode ?? 'loop') === 'loop';
+  let live = !reduced && (mode === 'loop' || mode === 'once');
 
   const size = () => {
     // 用布局尺寸（不受入场缩放动画影响）
@@ -54,15 +63,17 @@ export function scene(kind: SceneKind, o: SceneOpts = {}): { el: HTMLElement; st
     if (!el.getClientRects().length) { clearTimeout(nap); nap = window.setTimeout(() => { if (!stopped) raf = requestAnimationFrame(frame); }, 500); return; }
     if (!W && !size()) { raf = requestAnimationFrame(frame); return; }
     if (!t0) t0 = now;
-    const t = !live ? climax : ((now - t0) / 1000) % loop;
+    const progress = sceneProgress(mode, (now - t0) / 1000, loop, climax, live);
+    live = progress.live;
+    const ambient = live ? (now - t0) / 1000 : progress.t;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (!bg) bg = backdrop(kind, W, H, dpr, seed, a, b);
     g.drawImage(bg, 0, 0, W, H);
     // 很宽的窗口：人物布景只占中间一块舞台（宽不过高的 4.2 倍），纸底远山照样铺满
     const Wd = Math.min(W, H * 4.2), off = (W - Wd) / 2;
     g.save(); g.translate(off, 0);
-    draw(kind, g, Wd, H, t, (now - t0) / 1000, a, b, seed, o.ok !== false, !!o.hold);
-    if (o.hero) rider(g, Wd * 0.5, H * 0.97, H / 150 * 1.25, a, (now - t0) / 1000, kind === 'march');
+    draw(kind, g, Wd, H, progress.t, ambient, a, b, seed, o.ok !== false, !!o.hold, !!o.draw);
+    if (o.hero) rider(g, Wd * 0.5, H * 0.97, H / 150 * 1.25, a, ambient, kind === 'march');
     g.restore();
     agedEdges(g, W, H, 0.22);
     if (live) raf = requestAnimationFrame(frame);
@@ -315,7 +326,7 @@ function backdrop(kind: SceneKind, W0: number, H: number, dpr: number, seed: num
 }
 
 /* ================= 每帧 ================= */
-function draw(kind: SceneKind, g: CanvasRenderingContext2D, W: number, H: number, t: number, T: number, a: Required<Party>, b: Required<Party>, seed: number, ok: boolean, hold = false) {
+function draw(kind: SceneKind, g: CanvasRenderingContext2D, W: number, H: number, t: number, T: number, a: Required<Party>, b: Required<Party>, seed: number, ok: boolean, hold = false, draw_ = false) {
   const S = H / 150;   // 以 150 高为基准的比例
   const r: Rnd = mkRnd(seed + Math.floor(T * 4));
   switch (kind) {
@@ -407,7 +418,7 @@ function draw(kind: SceneKind, g: CanvasRenderingContext2D, W: number, H: number
       const meet = seg(t, 0, 2.8), clash = t > 2.8;
       for (const side of [-1, 1] as const) {
         const p = side < 0 ? a : b;
-        const lose = ok ? side > 0 : side < 0;
+        const lose = !draw_ && (ok ? side > 0 : side < 0);
         for (let k = 0; k < 3; k++) {
           const x = W / 2 + side * (W * 0.42 - meet * W * 0.3 + k * W * 0.11), y = H * (0.8 + (k % 2) * 0.1) + Math.sin(T * 2 + k + side) * 1.5 * S;
           junk(g, x, y, (1.1 - k * 0.12) * S, p, side < 0 ? 1 : -1, T + k);

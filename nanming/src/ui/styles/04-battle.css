@@ -359,3 +359,11 @@ html.reduced .bh-pips i.now { animation: none; }
 html[data-layout="phone"] .fp-list { grid-template-columns: 1fr; }
 html[data-layout="phone"] .fp-card { padding: 10px; gap: 6px; }
 html[data-layout="phone"] .fp-head { font-size: 15px; }
+/* 战果一出，战场上的旧气泡与日志退场（2026-12-07 审查 3.6） */
+#battle.ended .bbark, #battle.ended .blog2, #battle.ended .sbanner { display: none; }
+
+/* 战前：主操作一行、阵形一行（手机上主操作固定首屏，阵形横滑；2026-12-07 战斗审查 5.1） */
+.dacts { display: flex; gap: 6px; }
+.dacts .dchoice { flex: 1 1 0; min-width: 0; }
+.dforms { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
+.dforms::-webkit-scrollbar { display: none; }

@@ -418,7 +418,12 @@ async function flow(w, hgt) {
   const battle = page.evaluate(() => NM_testBattle('siege', 'att'));
   await page.waitForSelector('#battle .shud', { timeout: 10000 }).catch(() => {});
   await T.wait(500);
-  if (await T.visible('#att-assault')) { await checkLayout(T, `${V} 攻城方略`); await T.tap('#att-assault'); await T.wait(300); }
+  if (await T.visible('#att-assault')) {
+    const dep = await page.evaluate(() => ['att-assault', 'att-blockade', 'battle-auto'].map(id => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect();
+      return { id, in: r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; }).filter(Boolean));
+    check(`${V} 战前主操作都在首屏，不必横滑去找`, dep.every(x => x.in), JSON.stringify(dep));
+    await checkLayout(T, `${V} 攻城方略`); await T.tap('#att-assault'); await T.wait(300);
+  }
   const inFight = await page.evaluate(() => !!window.NM_siege && !window.NM_siege.sim.over);
   check(`${V} 攻城战开打`, inFight);
   check(`${V} D4-3 触屏操作条出现`, await T.visible('#btouch') && await T.visible('#bt-all') && await T.visible('#bt-deselect') && await T.visible('#bt-pause'));
@@ -502,6 +507,9 @@ async function flow(w, hgt) {
       const to = await page.evaluate(() => document.querySelector('.fp-opt')?.getAttribute('data-to') ?? null);
       if (to) await T.tap(`.flee-pick .fp-opt[data-to="${to}"]`);
       await page.waitForSelector('.sresult', { timeout: 6000 }).catch(() => {});
+      const geo = await page.evaluate(() => { const el = document.querySelector('.sresult'); if (!el) return null; const r = el.getBoundingClientRect();
+        return { top: Math.round(r.top), bottom: Math.round(r.bottom), vh: innerHeight, vw: innerWidth, left: Math.round(r.left), right: Math.round(r.right) }; });
+      check(`${V} 战果卡整块在屏内（暂停中弃城也自然收场）`, !!geo && geo.top >= -1 && geo.bottom <= geo.vh + 1 && geo.left >= -1 && geo.right <= geo.vw + 1, JSON.stringify(geo));
       if (await T.visible('.sresult')) await T.tap('.sresult').catch(() => {});
       const rr = await dp.catch(() => null);
       check(`${V} 弃城按所选之城退走`, rr?.result?.retreatTo === to, JSON.stringify({ to, got: rr?.result?.retreatTo }));
@@ -854,9 +862,11 @@ async function phoneFlow(w, hgt) {
   check(`${V} 竖屏顶栏两行：年月号令在上、资源在下`, pTop.h >= 70 && pTop.twoRows && pTop.resW >= pTop.inner - 12, JSON.stringify(pTop));
   await checkLayout(T, `${V} 竖屏地图`);
   await tapCity(T, 'nanjing'); await T.wait(500);
-  check(`${V} 竖屏城池抽屉占满宽度`, await page.evaluate(() => { const el = document.querySelector('#panel'), r = el.getBoundingClientRect(); const cs = getComputedStyle(document.documentElement);
+  const portraitPanel = await page.evaluate(() => { const el = document.querySelector('#panel'), r = el.getBoundingClientRect(); const cs = getComputedStyle(document.documentElement);
     const safe = ['--safe-l', '--safe-r'].map(k => parseFloat(cs.getPropertyValue(k)) || 0);
-    return r.width >= innerWidth - safe[0] - safe[1] - 20 && r.left >= safe[0] - 1 && r.right <= innerWidth - safe[1] + 1; }));
+    const ok = r.width >= innerWidth - safe[0] - safe[1] - 20 && r.left >= safe[0] - 1 && r.right <= innerWidth - safe[1] + 1;
+    return { ok, detail: JSON.stringify({ w: r.width, left: r.left, right: r.right, inner: innerWidth, hidden: el.className, display: getComputedStyle(el).display, selected: NM.selectedNode, layout: document.documentElement.dataset.layout }) }; });
+  check(`${V} 竖屏城池抽屉占满宽度`, portraitPanel.ok, portraitPanel.detail);
   await checkLayout(T, `${V} 竖屏城池抽屉`);
   await page.evaluate(() => NM.closePanel()); await T.wait(300);
   const pBattle = page.evaluate(() => NM_testBattle('siege', 'att'));

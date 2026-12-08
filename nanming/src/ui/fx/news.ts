@@ -10,7 +10,7 @@ import type { ArtCat } from '../newsArt';
 import { eraYear, monthName, lunarOf, shortDate, TOTAL_TURNS, ganzhi as ganzhiOf } from '../../core/calendar';
 import { isReduced } from '../motion';
 import { inputKind } from '../input/bind';
-import { planNews, groupNews, type NewsPlan, type NewsGroup } from '../newsFx';
+import { planNews, groupNews, newsReadMs, type NewsPlan, type NewsGroup } from '../newsFx';
 import { shortestPath } from '../../data/geography';
 import { nodeName, topOf } from '../../core/state';
 import { polityOf } from '../../core/regime';
@@ -134,10 +134,16 @@ export const newsFx = {
           this.newsFx(plan, node, ctrl?.color, r.from ? s.factions[r.from]?.color : undefined, (ctrl && polityOf(s, ctrl.polity).mark) || ctrl?.short || '易', r);
         }
         later(() => newsSfx(plan.sound), node ? 350 : 60);
-        let left = 3400;
+        const readMs = newsReadMs([sp.hl, sp.more, ...rest.map(x => x.text)].join(''));
+        let left = readMs;
         clearInterval(timer);
         bar.style.width = '0%';
-        timer = window.setInterval(() => { if (paused) { if (hoverAt && Date.now() - hoverAt > 12000) { paused = false; hoverAt = 0; } else return; } left -= 50; bar.style.width = (100 - left / 34) + '%'; if (left <= 0) next(); }, 50);
+        timer = window.setInterval(() => {
+          if (paused) { if (hoverAt && Date.now() - hoverAt > 12000) { paused = false; hoverAt = 0; } else return; }
+          // 后台与旋转遮罩不偷走阅读时间；减少动画也不会缩短正文展示。
+          if (document.hidden || commandsBlocked()) return;
+          left -= 50; bar.style.width = Math.max(0, 100 - left / (readMs / 1000)) + '%'; if (left <= 0) next();
+        }, 50);
       };
       $('#app').append(el);
       gsap.from('#news .nw-head', { opacity: 0, y: -20, duration: 0.35 });

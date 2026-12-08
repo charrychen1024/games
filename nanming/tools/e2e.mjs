@@ -1039,8 +1039,15 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
     await page.click('#def-abandon').catch(() => {});
     await page.waitForSelector('.flee-pick .fp-opt', { timeout: 5000 }).catch(() => {});
     const to = opts[opts.length - 1];
+    // 选城卡开着时按空格：只该激活卡内按钮，不得穿透去暂停／全选／直接弃城（2026-12-07 审查 P1-2）
+    const before = await page.evaluate(() => ({ paused: NM_siege.paused, sel: NM_siege.view.selected, over: !!NM_siege.sim.over }));
+    await page.keyboard.press('Space'); await wait(200);
+    const after = await page.evaluate(() => ({ paused: NM_siege.paused, sel: NM_siege.view.selected, over: !!NM_siege.sim.over, card: !!document.querySelector('.flee-pick') }));
+    check('弃城选城卡隔离键盘：空格不穿透战场', after.card && after.paused === before.paused && after.sel === before.sel && after.over === before.over, JSON.stringify({ before, after }));
     await page.click(`.flee-pick .fp-opt[data-to="${to}"]`).catch(() => {});
     await page.waitForSelector('.sresult', { timeout: 5000 }).catch(() => {});
+    // 暂停中弃城也要自然收场（2026-12-07 审查 P1-1）
+    check('暂停中弃城：战局已定即出战果，不把玩家留在空战场', await visible('.sresult') && await page.evaluate(() => !!NM_siege?.sim?.over));
     await page.click('.sresult').catch(() => {});
     const r = await done.catch(() => null);
     check('弃城按所选之城退走（不是最近那座）', r?.result?.retreatTo === to, JSON.stringify({ to, got: r?.result?.retreatTo }));

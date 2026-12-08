@@ -73,7 +73,7 @@ export abstract class RtView {
   get hz() { return this.H * 0.13; }
   /** 离镜头的距离（世界单位）：我方一侧近 */
   depth(y: number) { const c = this.cam(); return this.o.me === 'att' ? c.near - y : y + c.far; }
-  scale(y: number) { const c = this.cam(); return c.k * 1300 / this.depth(y); }
+  scale(y: number) { const c = this.cam(); return c.k * 1300 / Math.max(40, this.depth(y)); }
   P(x: number, y: number, z = 0): [number, number, number] {
     const c = this.cam(), s = this.scale(y);
     const sx = this.W / 2 + (x - 500) * this.W * c.kx * s / 1000 * 2.1 * (this.o.me === 'att' || !this.flipDef ? 1 : -1);

@@ -13,6 +13,12 @@ export type NewsSound =
   | 'ev:lament' | 'ev:death' | 'ev:edict' | 'ev:turn' | 'ev:war' | 'ev:court' | 'ev:omen';
 export interface NewsPlan { act?: ReportAct; persp: Persp; visual: NewsVisual; sound: NewsSound; stamp?: string }
 
+/** 自动战报的阅读时长：短讯保持原来的 3.4 秒，长史事与同城附注多留时间；与是否减少动画无关。 */
+export function newsReadMs(text: string): number {
+  const chars = [...text.replace(/\s/g, '')].length;
+  return Math.min(8600, Math.max(3400, 2200 + chars * 55));
+}
+
 function topOf(s: GameState, f: string | undefined): string | undefined {
   let cur = f;
   for (let i = 0; i < 6 && cur; i++) { const o = s.factions[cur]?.overlord; if (!o) return cur; cur = o; }

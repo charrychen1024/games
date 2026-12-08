@@ -41,7 +41,7 @@ export interface FUnit {
   /** 排队的后续命令（按住 Shift 下令）：当前之令完成即接着做 */
   queue?: FOrder[];
 }
-export interface FEvent { t: number; kind: 'start' | 'clash' | 'charge' | 'flank' | 'fire' | 'rout' | 'rally' | 'shaky' | 'waver' | 'drum' | 'retreat' | 'dusk' | 'end' | 'skill' | 'twist' | 'ambush'; side?: 'att' | 'def'; unit?: string; text: string }
+export interface FEvent { t: number; kind: 'start' | 'clash' | 'charge' | 'flank' | 'fire' | 'rout' | 'armyRout' | 'rally' | 'shaky' | 'waver' | 'drum' | 'retreat' | 'dusk' | 'end' | 'skill' | 'twist' | 'ambush'; side?: 'att' | 'def'; unit?: string; text: string }
 export interface FCommand { unit: string | 'all'; side: 'att' | 'def'; order: FOrder; queue?: boolean }
 export type FOutcome = 'rout' | 'collapse' | 'retreat' | 'held';
 export interface FieldSim {
@@ -600,7 +600,8 @@ function settleF(sim: FieldSim) {
       // 全军溃败：不当场收场，胜方追杀一阵，溃兵逃出战场或追击时限到才定局
       for (const u of sim.units) if (u.side === sd && alive(u)) { u.state = 'rout'; u.charge = 0; }
       sim.flags[pk] = sim.t;
-      ev(sim, 'rout', `${sim[sd].name}全军溃退，${sim[foe].name}乘势追杀！`, { side: foe });
+      // 全军溃退另立一类，side 记的是溃退那一方（原来记胜方，界面据此把颜色、号角与自动暂停全判反了；2026-12-07 审查 P1-4）
+      ev(sim, 'armyRout', `${sim[sd].name}全军溃退，${sim[foe].name}乘势追杀！`, { side: sd });
     }
     if (sim.flags[pk] !== undefined) {
       const left = sim.units.filter(u => u.side === sd && alive(u));

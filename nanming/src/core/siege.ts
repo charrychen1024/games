@@ -46,7 +46,7 @@ export interface SUnit {
   /** 出击计时 */
   timer?: number;
 }
-export interface SEvent { t: number; kind: 'start' | 'gate' | 'breach' | 'scale' | 'enter' | 'rout' | 'shaky' | 'waver' | 'supply' | 'drum' | 'retreat' | 'end' | 'sortie'; side?: 'att' | 'def'; seg?: number; unit?: string; text: string }
+export interface SEvent { t: number; kind: 'start' | 'gate' | 'breach' | 'scale' | 'enter' | 'rout' | 'shaky' | 'waver' | 'supply' | 'drum' | 'retreat' | 'end' | 'sortie' | 'rally'; side?: 'att' | 'def'; seg?: number; unit?: string; text: string }
 export interface SCommand { unit: string | 'all'; side: 'att' | 'def'; order: SOrder }
 export interface SiegeSim {
   t: number; seed: number;
@@ -263,7 +263,7 @@ function move(sim: SiegeSim, dt: number) {
       if (u.side === 'att') {
         // 溃兵退到射程之外收拢；军心尚在、士气回升则重整再战（鸣金者才离场）
         if (u.order.t === 'retreat') { if (goTo(u, u.x, 1080, dt)) u.state = 'gone'; }
-        else { goTo(u, u.x, 760, dt); u.morale = Math.min(100, u.morale + 0.6 * dt); if (u.morale > 40 && sim.resolve.att > 20 && u.y > 700) { u.state = 'idle'; u.order = { t: 'hold', x: u.x, y: u.y }; ev(sim, 'rout', `${sim.att.name}${u.name}收拢溃卒，重整再战。`, { side: 'att', unit: u.id }); } }
+        else { goTo(u, u.x, 760, dt); u.morale = Math.min(100, u.morale + 0.6 * dt); if (u.morale > 40 && sim.resolve.att > 20 && u.y > 700) { u.state = 'idle'; u.order = { t: 'hold', x: u.x, y: u.y }; ev(sim, 'rally', `${sim.att.name}${u.name}收拢溃卒，重整再战。`, { side: 'att', unit: u.id }); } }
       }
       else {
         goTo(u, 500, 20, dt);
@@ -766,7 +766,7 @@ export function momentS(sim: SiegeSim, side: 'att' | 'def', mayOrder?: (u: SUnit
           if (rollS(s, 'plug', pS)) { all('def', u => { u.morale = Math.min(100, u.morale + 12); }); all('att', u => { u.morale = Math.max(0, u.morale - 8); }); return { ok: true, text: '缺口堵住，敌攻势受挫' }; }
           all('def', u => { u.morale = Math.max(0, u.morale - 8); }); return { ok: false, text: '堵口不及，敌已入城' }; } },
         { label: '退守街巷', icon: 'hold', odds: 1, desc: '城头之兵退为预备，以逸待劳打巷战', apply: s => { for (const u of mine) if (u.state === 'wall') command(s, { unit: u.id, side: 'def', order: { t: 'reserve' } }); return { ok: true, text: '退守街巷' }; } },
-        ...(sim.flags.noDispose ? [] : [{ label: '弃城突围', icon: 'withdraw', odds: 1, dispose: true, desc: '保全约八成守军退往邻城', apply: (s: SiegeSim) => { defDecision(s, 'abandon'); return { ok: true, text: '弃城突围' }; } }]),
+        ...(sim.flags.noDispose ? [] : [{ label: '弃城突围', icon: 'withdraw', odds: 1, dispose: true, desc: '保全约八成守军，退往哪座城由你挑', apply: (s: SiegeSim, to?: string) => { defDecision(s, 'abandon', to); return { ok: true, text: '弃城突围' }; } }]),
       ] });
     }
     if (sim.resolve.def < 35 && once('waverD')) {

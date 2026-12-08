@@ -479,3 +479,37 @@ html[data-layout="phone"] .sresult b { font-size: 56px; }
   html[data-layout="phone"] .sh-l3 .sh-troops { font-size: 16px; }
   html[data-layout="phone"] .sh-info2 .sres { min-width: 40px; }
 }
+
+/* 战果页的小屏专用排布（2026-12-07 战斗专项审查 5.4）：整块必须在安全区内，不再等比缩小桌面卡 */
+html[data-layout="phone"] .sresult { top: 50%; padding: 8px 18px 10px; max-width: calc(100vw - 24px); }
+html[data-layout="phone"] .sresult p { font-size: 14px; margin: 2px 0; }
+html[data-layout="phone"] .sresult small { font-size: 11px; }
+@media (max-height: 430px) {
+  html[data-layout="phone"] .sresult { padding: 6px 14px 8px; }
+  html[data-layout="phone"] .sresult .sr-scene { height: 56px; margin-bottom: 4px; }
+  html[data-layout="phone"] .sresult b { font-size: 34px; }
+  html[data-layout="phone"] .sresult .sr-scene { box-sizing: border-box; }
+  html[data-layout="phone"] .sresult p { font-size: 13px; }
+  html[data-layout="phone"] .sr-timer { margin-top: 6px; }
+  html[data-layout="phone"] .sr-auto { margin-top: 4px; font-size: 11px; }
+}
+@media (max-height: 360px) {
+  /* 568×320 一类极小横屏：结果小画再收，自动返回的说明让位给战果本身（点一下即走仍写在卡上） */
+  html[data-layout="phone"] .sresult .sr-scene { height: 44px; }
+  html[data-layout="phone"] .sresult .sr-auto { display: none; }
+  html[data-layout="phone"] .sresult b { font-size: 30px; }
+}
+
+/* 战前：主操作固定在首屏，阵形另放横滑行；决策卡两列排布，不再滑到屏外（2026-12-07 战斗审查 5.1、5.2） */
+html[data-layout="phone"] .dchoices.acts { display: grid; grid-template-columns: repeat(2, 1fr); overflow: visible; }
+html[data-layout="phone"] .dchoices.acts .dc-head { grid-column: 1 / -1; flex: none; }
+html[data-layout="phone"] .dchoices.acts .dchoice { width: auto; }
+html[data-layout="phone"] .dchoices:has(.dforms) { flex-direction: column; overflow: visible; gap: 6px; }
+html[data-layout="phone"] .dchoices:has(.dforms) .dc-head { flex: none; }
+html[data-layout="phone"] .dforms .dchoice { width: 92px; }
+html[data-layout="phone"] .dforms .dchoice small { display: none; }
+html[data-layout="phone"] .dchoice small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 战中底栏只保留图标与命令名；长说明交给长按提示，不能再挤成一列竖字（2026-12-08 全战种实图复核） */
+html[data-layout="phone"] .atile .tdi { display: none; }
+html[data-layout="phone"] .atile { white-space: nowrap; }
