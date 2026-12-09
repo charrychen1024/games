@@ -586,8 +586,10 @@ async function phoneFlow(w, hgt) {
       return box.left >= l - 0.5 && box.right <= innerWidth - r + 0.5 && box.top >= t - 0.5 && box.bottom <= innerHeight - b + 0.5;
     };
     const writing = document.querySelector('.pl-writing');
+    const panel = document.querySelector('.pl-panel').getBoundingClientRect();
     const controls = [...document.querySelectorAll('#prologue button:not([hidden])')];
     return {
+      popup: panel.left >= l + 9 && panel.right <= innerWidth - r - 9 && panel.top >= t + 9 && panel.bottom <= innerHeight - b - 9,
       copy: ['#pl-title', '.pl-body', '.pl-cue:not(:empty)'].filter(s => document.querySelector(s)).every(inside),
       noScroll: writing.scrollWidth <= writing.clientWidth + 1 && writing.scrollHeight <= writing.clientHeight + 1,
       controls: controls.every(e => e.offsetWidth >= 44 && e.offsetHeight >= 44 && inside('#' + e.id)),

@@ -29,16 +29,18 @@ export function showPrologue(app: App, { replay = false } = {}): Promise<void> {
     const body = h('p', { class: 'pl-body', id: 'pl-content' });
     const cue = h('p', { class: 'pl-cue' });
     const copy = h('div', { class: 'pl-copy', 'aria-live': 'polite' }, context, title, body, cue);
+    const writing = h('div', { class: 'pl-writing' }, copy);
     const visual = h('div', { class: 'pl-visual' });
     const skip = h('button', { class: 'pl-skip', id: 'pl-skip', type: 'button', onclick: () => finish('skipped') },
       replay ? '返回玩法' : '跳过入幕', ic('exit'));
     const back = h('button', { class: 'pl-back', id: 'pl-back', type: 'button', onclick: () => goBack() }, ic('next'), '上一幕');
     const nextLabel = h('b');
     const next = h('button', { class: 'pl-next', id: 'pl-next', type: 'button', onclick: () => advance() }, nextLabel, ic('next'));
-    const el = h('div', { id: 'prologue', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pl-title', 'aria-describedby': 'pl-content' },
+    const panel = h('div', { class: 'pl-panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pl-title', 'aria-describedby': 'pl-content' },
       h('header', { class: 'pl-header' }, h('div', { class: 'pl-progress' }, page, h('div', { class: 'pl-marks', 'aria-hidden': 'true' }, ...marks)), skip),
-      h('div', { class: 'pl-writing' }, copy), visual,
+      writing, visual,
       h('footer', { class: 'pl-footer' }, back, next));
+    const el = h('div', { id: 'prologue' }, panel);
 
     const paint = () => {
       const act = PROLOGUE[i];
@@ -52,6 +54,7 @@ export function showPrologue(app: App, { replay = false } = {}): Promise<void> {
       title.textContent = act.title;
       body.textContent = act.text;
       cue.textContent = act.cue ?? '';
+      writing.scrollTop = 0;
       nextLabel.textContent = i < PROLOGUE.length - 1 ? '继续' : replay ? '返回玩法' : '选择势力';
       if (i === 0 && document.activeElement === back) next.focus({ preventScroll: true });
       back.hidden = i === 0;

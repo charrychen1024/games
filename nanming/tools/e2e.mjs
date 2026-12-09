@@ -385,6 +385,11 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   await page.click('#btn-new');
   await page.waitForSelector('#prologue');
   check('首次开始先入幕 1 / 6，有跳过', (await text('#prologue .pl-page')).includes('1 / 6') && (await visible('#pl-skip')));
+  check('入幕是居中的弹窗，桌面宽度不超过 880px', await page.evaluate(() => {
+    const panel = document.querySelector('#prologue [role="dialog"]').getBoundingClientRect();
+    return panel.width <= 880 && panel.height <= 454 && Math.abs(panel.left + panel.width / 2 - innerWidth / 2) < 1
+      && Math.abs(panel.top + panel.height / 2 - innerHeight / 2) < 1;
+  }));
   check('首幕以水墨场景交代甲申之变', (await text('#pl-title')).includes('甲申之变') && await visible('#prologue .pl-ink img'));
   await wait(2600);
   check('方案 6.1 不自动翻页', (await text('#prologue .pl-page')).includes('1 / 6'));
