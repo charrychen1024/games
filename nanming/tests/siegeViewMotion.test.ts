@@ -87,6 +87,19 @@ describe('守城投影与行军', () => {
     expect(clamp(middle.y, 60, 210)).toBe(middle.y);
   });
 
+  it('守城近景不再绘制底边两侧的突兀民居', () => {
+    const v = viewFor(unit({ t: 'reserve' }, 500, 50));
+    const houses: [number, number][] = [];
+    v.cityHouse = ((_g: CanvasRenderingContext2D, x: number, y: number) => { houses.push([x, y]); }) as SiegeView['cityHouse'];
+    const gradient = { addColorStop: () => {} };
+    const g = new Proxy({ createLinearGradient: () => gradient }, {
+      get: (target, key) => key in target ? target[key as keyof typeof target] : () => {},
+      set: () => true,
+    }) as unknown as CanvasRenderingContext2D;
+    v.cityStreets(g, () => 0.5);
+    expect(houses).toEqual([[150, 46], [850, 46]]);
+  });
+
   it('步态跟随模拟时间，暂停和倍速不会另走一套墙钟动画', () => {
     const gait = (SiegeView as unknown as { gait: (t: number, seed: number, moving: boolean) => { frame: number; bob: number } }).gait;
     expect(gait(12, 30, true)).toEqual(gait(12, 30, true));

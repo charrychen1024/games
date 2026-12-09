@@ -237,8 +237,8 @@ export class SiegeView extends RtView {
       const a2 = this.P(x + 5, -300), b2 = this.P(x + 5, Yi);
       g.strokeStyle = 'rgba(232,220,185,0.28)'; g.lineWidth = 0.8; g.beginPath(); g.moveTo(a2[0], a2[1]); g.lineTo(b2[0], b2[1]); g.stroke();
     }
-    // 两侧屋宇原先投在画布外；现在以近、远两层屋檐框住中轴，不遮城内预备队。
-    const houses: [number, number, number][] = [[150, 46, 0], [850, 46, 1], [235, 4, 2], [765, 4, 3]];
+    // 两侧远处屋宇框住中轴；不再绘制贴近画面底边的近景房屋。
+    const houses: [number, number, number][] = [[150, 46, 0], [850, 46, 1]];
     houses.sort((a, b) => b[1] - a[1]);
     for (const [x, y, k] of houses) this.cityHouse(g, x, y, k, x < 500 ? 1 : -1);
     // 门内两侧的军需堆：体积很小，只负责生活感与尺度。
