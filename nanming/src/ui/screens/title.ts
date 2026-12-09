@@ -126,7 +126,7 @@ export const titleScreen = {
       .from('#title .cont, #title .tbtn, #title .credit', { opacity: 0, y: 10, duration: 0.25, stagger: 0.04 }, '-=0.2');
   },
 
-  /** 开始：首次玩家先看三段入幕（方案第六节），老玩家、有存档的人直接择一方。序章按需加载，不进首屏包 */
+  /** 开始：首次玩家先看入幕，老玩家、有存档的人直接择一方。序章按需加载，不进首屏包 */
   startNew(this: App) {
     if ($('#prologue') || $('#pick')) return;   // 连点两下不叠两层
     if (prologueSeen(hasAnySave(this.kv))) { this.showPick(); return; }

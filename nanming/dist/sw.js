@@ -3,8 +3,8 @@
  * 带哈希的资源（assets/）：先查缓存，安装时整批预取，断网也能玩。
  * 入口页：先走网络，取不到再用缓存——在线时总能拿到新版入口，新版资源随之按需取。
  * 新版 sw.js 装好后停在“等待”，不抢正在玩的页面；页面发来 SKIP_WAITING（玩家点“刷新”）才接管。 */
-const VERSION = "33a9b746be";
-const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-BJVNAvau.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-BcFYpbTh.js","assets/index-D_sWlP6V.css","assets/lazyDialogs-DV8oFsbl.js","assets/ma-shan-zheng-BBAXFMQm.woff2","assets/military-CH3A0NGm.js","assets/newsArt-dMuZ5Il6.js","assets/noto-serif-sc-500-DQeYFEBB.woff2","assets/people-BqEJa2Kj.js","assets/persist-D9j8DqNP.js","assets/portrait-D05Su0ZQ.js","assets/prologue-CobLEDul.js","assets/relief-BSAbC6sP.webp","assets/resolve-DbSHW5lN.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-DhzFd2wS.js","assets/settings-BkqxhRRK.js","assets/turn-CzHZru7i.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
+const VERSION = "5f28b86d10";
+const PRECACHE = ["./","CREDITS.md","assets/audio-EGFWl7rc.js","assets/battle--Be5hw4y.js","assets/battle-BMB4MI1G.js","assets/factions-Dfc8EItV.js","assets/geo-land-B0MwpYIN.json","assets/index-BCXywz24.css","assets/index-Bpo5nW4K.js","assets/lazyDialogs-CsEhjjPQ.js","assets/ma-shan-zheng-BBAXFMQm.woff2","assets/military-CH3A0NGm.js","assets/newsArt-CMT9Nwq-.js","assets/noto-serif-sc-500-DQeYFEBB.woff2","assets/people-BqEJa2Kj.js","assets/persist-DlmVQmxL.js","assets/portrait-D05Su0ZQ.js","assets/prologue-DaSNmS9r.js","assets/prologue-city-DWebvH3j.webp","assets/prologue-siege-F1hX9986.webp","assets/prologue-throne-B9uyEYXb.webp","assets/relief-BSAbC6sP.webp","assets/resolve-DbSHW5lN.js","assets/rng-PfvwDhZR.js","assets/rolldown-runtime-XKyaHtl9.js","assets/scene-CVkzwCW6.js","assets/settings-D5ZVP9uM.js","assets/turn-DZ_puE9g.js","icons/icon-180.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","manifest.webmanifest"];
 const CACHE = 'nanming-' + VERSION;
 
 self.addEventListener('install', e => {

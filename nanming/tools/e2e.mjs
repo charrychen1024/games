@@ -376,24 +376,31 @@ if (!process.env.NM_E2E_SAVE_ONLY) try {
   check('C2-6 新站标题页有“导入存档”', await visible('#btn-import'));
   check('网页全屏：标题页有全屏钮（支持的浏览器才露）', await page.evaluate(() => !!document.querySelector('#btn-full-t') === (document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === 'function')));
   check('C2-6 未设迁站网址时不显示迁站公告', !(await visible('#moved')));
-  // 首次入幕三段（启动加载方案第六节）：手动继续、可跳过、看完记为已看过
-  console.log('首次入幕（方案第六节）');
+  // 首次入幕：按剧情和操作分幕，手动翻页，最后进入选势力。
+  console.log('首次入幕');
   check('方案 5.1 等待时有一则短内容，首条与内联启动画面同一条', await page.evaluate(async () => {
     const t = await (await fetch('./')).text();
     return /id="boot-note" data-note="n-jiashen"/.test(t) && /甲申之变/.test(t);
   }));
   await page.click('#btn-new');
-  await wait(700);
-  check('首次开始先入幕：一／三，有跳过', (await visible('#prologue')) && (await text('#prologue .pl-page')).includes('一／三') && (await visible('#pl-skip')));
-  check('入幕讲的是甲申之变', (await text('#pl-title')).includes('甲申之变'));
+  await page.waitForSelector('#prologue');
+  check('首次开始先入幕 1 / 6，有跳过', (await text('#prologue .pl-page')).includes('1 / 6') && (await visible('#pl-skip')));
+  check('首幕以水墨场景交代甲申之变', (await text('#pl-title')).includes('甲申之变') && await visible('#prologue .pl-ink img'));
   await wait(2600);
-  check('方案 6.1 不自动翻页', (await text('#prologue .pl-page')).includes('一／三'));
+  check('方案 6.1 不自动翻页', (await text('#prologue .pl-page')).includes('1 / 6'));
   check('入幕时背后标题页不可交互', await page.evaluate(() => document.querySelector('#title').hasAttribute('inert')));
+  await page.keyboard.press('ArrowRight');
+  check('第二幕：在舆图上认识五方', (await text('#pl-title')).includes('天下分立') && (await page.locator('.pl-factions li').count()) === 5 && await page.evaluate(() => NM.map.view.overview && getComputedStyle(document.querySelector('#mapctl')).visibility === 'hidden'));
+  await page.click('#pl-back');
+  check('上一幕返回甲申之变，并把焦点交还继续按钮', (await text('#pl-title')).includes('甲申之变') && await page.evaluate(() => document.activeElement.id === 'pl-next'));
+  for (let k = 0; k < 2; k++) await page.click('#pl-next');
+  check('第三幕：发展城池，先看开局可用的内政方针', (await text('#pl-title')).includes('发展城池') && (await text('.pl-cue')).includes('方针'));
+  await page.click('#pl-next');
+  check('第四幕：按顺序讲清回合操作和鼠标缩放', (await text('.pl-loop')).includes('读军情') && (await text('#pl-content')).includes('结束本月') && (await text('.pl-input')).includes('滚轮'));
+  await page.click('#pl-next');
+  check('第五幕：攻城略地，说明出征入口', (await text('#pl-title')).includes('攻城略地') && (await text('.pl-cue')).includes('军旗 → 出征'));
   await page.click('#pl-next'); await wait(350);
-  check('第二段：天下分立，二／三', (await text('#prologue .pl-page')).includes('二／三') && (await text('#pl-title')).includes('天下分立'));
-  await page.click('#pl-next'); await wait(350);
-  check('第三段：一月循环图示与操作说明，末钮写「择一方」', (await text('#prologue .pl-loop')).includes('读军情') && (await text('#prologue .pl-back')).includes('核对结果与原因')
-    && (await text('#prologue .pl-input')).includes('滚轮') && (await text('#pl-next')).includes('择一方'), await text('#prologue'));
+  check('第六幕：统一天下，说明条件和进度入口，末钮写「选择势力」', (await text('#pl-title')).includes('统一天下') && (await text('#pl-content')).includes('覆亡或归附') && (await text('.pl-cue')).includes('外交') && (await text('#pl-next')).includes('选择势力'));
   await page.screenshot({ path: `${OUT}/00-prologue.png` });
   await page.click('#pl-next'); await wait(500);
   check('看完进入择一方，序章收起', (await visible('#pick')) && !(await visible('#prologue')));
@@ -1547,7 +1554,8 @@ try {
   await p.click('#pick-back'); await p.waitForTimeout(400);
   await p.click('#btn-about'); await p.waitForSelector('#about-prologue');
   await p.click('#about-prologue'); await p.waitForSelector('#prologue');
-  check('方案 4.2 玩法里可重看入幕，末钮写「返回玩法」', await p.evaluate(() => { const b = document.querySelector('#pl-next'); document.querySelector('#pl-next').click(); document.querySelector('#pl-next').click(); return /返回玩法/.test(b.textContent); }));
+  for (let k = 0; k < 5; k++) await p.click('#pl-next');
+  check('方案 4.2 玩法里可重看入幕，末钮写「返回玩法」', (await p.locator('#pl-next').innerText()).includes('返回玩法'));
   await p.click('#pl-next'); await p.waitForTimeout(500);
   check('重看结束回到玩法，不改“已看过”、不开新局', (await p.locator('#about-prologue').isVisible()) && await p.evaluate(() => JSON.parse(localStorage.getItem('nanming:onboard') || '{}').prologue === 'skipped' && !window.NM.s));
   await c.close();

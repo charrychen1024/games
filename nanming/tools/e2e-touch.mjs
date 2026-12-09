@@ -115,7 +115,7 @@ async function checkLayout(T, label, opts = {}) {
     out.unsafe = [];
     const inSafe = b => b.left >= sl - 0.5 && b.right <= innerWidth - sr + 0.5 && b.top >= st - 0.5 && b.bottom <= innerHeight - sb + 0.5;
     // 各块容器本身也在安全区内（容器里滚动裁掉的部分不算）
-    if (out.layout === 'phone') for (const sel of ['#topbar', '#panel', '#cmddock', '#armybar', '#menu', '#legend', '#modal .dialog', '#report', '#orders.open', '#hint', '#targetbar', '#pickbar', '#prologue .pl-card']) {
+    if (out.layout === 'phone') for (const sel of ['#topbar', '#panel', '#cmddock', '#armybar', '#menu', '#legend', '#modal .dialog', '#report', '#orders.open', '#hint', '#targetbar', '#pickbar', '#prologue .pl-copy']) {
       const el = document.querySelector(sel); if (!vis(el) || getComputedStyle(el).visibility === 'hidden') continue;
       // 顶栏通栏（D2-9）：底色可以铺到刘海下，只要求栏里的内容避开安全区
       const boxes = sel === '#topbar' ? [...el.children].filter(vis).map(c => c.getBoundingClientRect()) : [el.getBoundingClientRect()];
@@ -577,22 +577,36 @@ async function phoneFlow(w, hgt) {
   check(`${V} E2-9 标题页“开始”完整显示在屏内`, await page.evaluate(() => { const b = document.querySelector('#btn-new').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; }));
   await checkLayout(T, `${V} 标题页`, { regionsOnly: true });
   // 开始 → 选势力（横向轮播，返回与开局固定在底部）→ 开局过场
-  // 首次入幕三段（启动加载方案第六、十节）：整屏放下、不用下滑，点按区够大
-  await T.tap('#btn-new'); await T.wait(800);
-  check(`${V} 首次开始先入幕`, await T.visible('#prologue') && (await T.text('#prologue .pl-page')).includes('一／三'));
-  const pl = await page.evaluate(() => { const card = document.querySelector('.pl-card'), c = card.getBoundingClientRect();
-    const box = s => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
-    return { fits: c.top >= -0.5 && c.bottom <= innerHeight + 0.5 && c.left >= -0.5 && c.right <= innerWidth + 0.5, noScroll: card.scrollHeight <= card.clientHeight + 1, next: box('#pl-next'), skip: box('#pl-skip') }; });
-  check(`${V} 方案 10.1 入幕卡整屏放下，不需要下滑`, pl.fits && pl.noScroll, JSON.stringify(pl));
-  check(`${V} 方案 10.2 继续与跳过点按区 ≥ 44`, pl.next[0] >= 43.5 && pl.next[1] >= 43.5 && pl.skip[0] >= 43.5 && pl.skip[1] >= 43.5, JSON.stringify(pl));
-  await checkLayout(T, `${V} 入幕一`, { regionsOnly: true });
-  await T.tap('#pl-next'); await T.wait(350);
-  await T.tap('#pl-next'); await T.wait(350);
-  check(`${V} 方案 6.4 第三段：一月循环、触屏操作说明不提键鼠，末钮「择一方」`, (await T.text('#prologue .pl-loop')).includes('读军情') && (await T.text('#prologue .pl-back')).includes('核对结果与原因')
-    && /双指缩放/.test(await T.text('#prologue .pl-input')) && !/键|滚轮|悬停/.test(await T.text('#prologue .pl-input')) && (await T.text('#pl-next')).includes('择一方'), await T.text('#prologue'));
-  const pl3 = await page.evaluate(() => { const card = document.querySelector('.pl-card'), c = card.getBoundingClientRect(); return c.bottom <= innerHeight + 0.5 && card.scrollHeight <= card.clientHeight + 1; });
-  check(`${V} 方案 10.1 带图示的第三段也整屏放下`, pl3);
-  await checkLayout(T, `${V} 入幕三`, { regionsOnly: true });
+  // 六幕的图文、点按目标和安全区都在最小横屏内核对。
+  await T.tap('#btn-new'); await page.waitForSelector('#prologue');
+  const acts = ['甲申之变', '天下分立', '发展城池', '运筹一月', '攻城略地', '统一天下'];
+  const layout = () => page.evaluate(([l, r, t, b]) => {
+    const inside = s => {
+      const e = document.querySelector(s), box = e.getBoundingClientRect();
+      return box.left >= l - 0.5 && box.right <= innerWidth - r + 0.5 && box.top >= t - 0.5 && box.bottom <= innerHeight - b + 0.5;
+    };
+    const writing = document.querySelector('.pl-writing');
+    const controls = [...document.querySelectorAll('#prologue button:not([hidden])')];
+    return {
+      copy: ['#pl-title', '.pl-body', '.pl-cue:not(:empty)'].filter(s => document.querySelector(s)).every(inside),
+      noScroll: writing.scrollWidth <= writing.clientWidth + 1 && writing.scrollHeight <= writing.clientHeight + 1,
+      controls: controls.every(e => e.offsetWidth >= 44 && e.offsetHeight >= 44 && inside('#' + e.id)),
+    };
+  }, T.safe);
+  for (let k = 0; k < acts.length; k++) {
+    const act = acts[k];
+    const pl = await layout();
+    check(`${V} 入幕 ${k + 1}：${act}，正文和控制区整屏可达`, (await T.text('#pl-title')) === act && Object.values(pl).every(Boolean), JSON.stringify(pl));
+    if (k === 3) {
+      const input = await T.text('.pl-input');
+      check(`${V} 回合幕有触屏操作提示`, input.includes('双指缩放') && !/键|滚轮|悬停/.test(input), input);
+    }
+    if (k < acts.length - 1) await T.tap('#pl-next');
+  }
+  await T.tap('#pl-back');
+  check(`${V} 上一幕可回看攻城`, (await T.text('#pl-title')) === '攻城略地');
+  await T.tap('#pl-next');
+  check(`${V} 统一幕的按钮通向选势力`, (await T.text('#pl-next')).includes('选择势力'));
   await T.shot('prologue');
   await T.tap('#pl-next'); await T.wait(1200);   // 等选势力页入场动画落定再量底部按钮
   check(`${V} 点“开始”出现选势力`, (await page.locator('#pick .pcard').count()) === 5);

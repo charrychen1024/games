@@ -34,7 +34,7 @@ interface SigView {
   selected: string | null; selectedArmy: string | null; hover: string | null;
   targeting: { army: string; path: string[] | null } | null;
   planned: { army: string; path: string[] }[];
-  anim?: unknown; highlight?: string | null; beacon?: string | null; lens?: string;
+  anim?: unknown; highlight?: string | null; beacon?: string | null; lens?: string; overview?: boolean;
 }
 interface SigExtra { w: number; h: number; dpr: number; base: number; expand: string | null }
 
@@ -48,7 +48,7 @@ export function mapSig(cam: Camera, v: SigView, x: SigExtra): string {
   const t = v.targeting;
   return [
     cam.x.toFixed(2), cam.y.toFixed(2), cam.z.toFixed(4), x.w, x.h, x.dpr, x.base, x.expand,
-    idOf(v.state), v.state?.turn, v.selected, v.selectedArmy, v.hover, v.highlight, v.beacon, v.lens,
+    idOf(v.state), v.state?.turn, v.selected, v.selectedArmy, v.hover, v.highlight, v.beacon, v.lens, v.overview,
     t ? t.army + ':' + (t.path?.join('>') ?? '') : '',
     idOf(v.planned), v.planned.map(p => p.army + ':' + p.path.join('>')).join(','),
     idOf(v.anim as object),

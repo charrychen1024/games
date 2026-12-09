@@ -1,95 +1,139 @@
-/* 首次入幕三段（方案第六节）：甲申之变 → 天下分立 → 你的目标与一月循环。
- * 手动继续，不自动翻页；全程可跳过；看完与跳过都记为已看过。背景只用现有地图做低成本定位与静态高亮，
- * 减少动态效果时直接切换、不飞镜。从「玩法」重看时不动对局、不改“已看过”。按需加载，不进首屏包。 */
-import { h, $ } from '../dom';
+/* 入幕只在标题页取用舆图。翻幕由玩家控制，重看沿用原先的引导记录。 */
 import gsap from 'gsap';
-import { click } from '../audio';
 import { PROLOGUE, LOOP_STEPS, inputLine } from '../../data/prologue';
+import { h, $ } from '../dom';
+import { click } from '../audio';
 import { PICK, ic } from '../common';
 import { isolate } from '../layout/isolate';
 import { isReduced } from '../motion';
 import { markPrologue } from '../onboard';
+import throne from '../../assets/prologue-throne.webp?url';
+import city from '../../assets/prologue-city.webp?url';
+import siege from '../../assets/prologue-siege.webp?url';
 import type { App } from '../app';
 
-const CN = ['一', '二', '三'];
+const ILLUSTRATIONS = { throne, city, siege };
 
-export function showPrologue(app: App, opts: { replay?: boolean } = {}): Promise<void> {
+export function showPrologue(app: App, { replay = false } = {}): Promise<void> {
   return new Promise(resolve => {
-    const replay = !!opts.replay;
-    const touch = document.documentElement.dataset.input === 'touch';
     const reduced = isReduced();
-    const onMap = !app.s;   // 只在标题页（没有对局）才动背景镜头
-    let i = 0, done = false, hlTimer = 0;
-    const page = h('span', { class: 'pl-page' });
-    const skip = h('button', { class: 'pl-skip', id: 'pl-skip', type: 'button', onclick: () => finish('skipped') }, ic('exit'), '跳过背景');
-    const title = h('h2', { id: 'pl-title' });
-    const body = h('p', { class: 'pl-body' });
-    const extra = h('div', { class: 'pl-extra' });
-    const nextLabel = h('b');
-    const next = h('button', { class: 'pl-next', id: 'pl-next', type: 'button', onclick: () => advance() }, nextLabel, ic('next')) as HTMLButtonElement;
-    const card = h('div', { class: 'pl-card', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pl-title' },
-      h('div', { class: 'pl-h' }, page, replay ? null : skip), title, body, extra, h('div', { class: 'pl-f' }, next));
-    const el = h('div', { id: 'prologue' }, card);
+    const map = app.map;
+    const restoreCamera = { ...map.cam };
+    const liveMap = !app.s;
+    let i = 0, done = false;
 
-    const backdrop = (k: number) => {
-      if (!onMap) return;
-      clearInterval(hlTimer); hlTimer = 0;
-      const m = app.map;
-      m.view.highlight = null;
-      m.view.beacon = k === 0 ? 'beijing' : null;
-      if (k === 0) m.focus('nanjing', 1.0);
-      else if (k === 1) {
-        m.focus('wuchang', 1.0);
-        // 五家开局区域轮着亮一下；简化演出时静止
-        if (!reduced) { let j = 0; m.view.highlight = PICK[0].id; hlTimer = window.setInterval(() => { j = (j + 1) % PICK.length; m.view.highlight = PICK[j].id; }, 2400); }
-      } else m.focus('nanjing', 1.15);
-    };
+    const page = h('span', { class: 'pl-page' });
+    const marks = PROLOGUE.map(() => h('i'));
+    const context = h('div', { class: 'pl-context' });
+    const title = h('h2', { id: 'pl-title' });
+    const body = h('p', { class: 'pl-body', id: 'pl-content' });
+    const cue = h('p', { class: 'pl-cue' });
+    const copy = h('div', { class: 'pl-copy', 'aria-live': 'polite' }, context, title, body, cue);
+    const visual = h('div', { class: 'pl-visual' });
+    const skip = h('button', { class: 'pl-skip', id: 'pl-skip', type: 'button', onclick: () => finish('skipped') },
+      replay ? '返回玩法' : '跳过入幕', ic('exit'));
+    const back = h('button', { class: 'pl-back', id: 'pl-back', type: 'button', onclick: () => goBack() }, ic('next'), '上一幕');
+    const nextLabel = h('b');
+    const next = h('button', { class: 'pl-next', id: 'pl-next', type: 'button', onclick: () => advance() }, nextLabel, ic('next'));
+    const el = h('div', { id: 'prologue', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'pl-title', 'aria-describedby': 'pl-content' },
+      h('header', { class: 'pl-header' }, h('div', { class: 'pl-progress' }, page, h('div', { class: 'pl-marks', 'aria-hidden': 'true' }, ...marks)), skip),
+      h('div', { class: 'pl-writing' }, copy), visual,
+      h('footer', { class: 'pl-footer' }, back, next));
 
     const paint = () => {
-      const c = PROLOGUE[i];
-      page.textContent = `${CN[i]}／三`;
-      title.replaceChildren(c.title, c.sub ? h('small', null, c.sub) : '');
-      body.textContent = c.text;
-      extra.replaceChildren();
-      if (i === 2) {
-        const loop = h('div', { class: 'pl-loop', 'aria-label': '每月：读军情、下命令、结束本月，再核对结果与原因' });
-        LOOP_STEPS.forEach((s, k) => { if (k) loop.append(h('i', { class: 'pl-arrow' }, '→')); loop.append(h('span', { class: 'pl-step' }, ic(s.icon), s.label)); });
-        extra.append(loop, h('div', { class: 'pl-back' }, ic('why'), '核对结果与原因'), h('div', { class: 'pl-input' }, ic(touch ? 'pointing' : 'map'), inputLine(touch)));
+      const act = PROLOGUE[i];
+      const atlas = act.art === 'factions' || act.art === 'realm';
+      const wasAtlas = el.hasAttribute('data-atlas');
+      el.dataset.act = act.id;
+      el.toggleAttribute('data-atlas', atlas && liveMap);
+      page.textContent = `入幕 ${i + 1} / ${PROLOGUE.length}`;
+      marks.forEach((m, k) => { m.dataset.state = k === i ? 'current' : k < i ? 'read' : 'upcoming'; });
+      context.textContent = act.context;
+      title.textContent = act.title;
+      body.textContent = act.text;
+      cue.textContent = act.cue ?? '';
+      nextLabel.textContent = i < PROLOGUE.length - 1 ? '继续' : replay ? '返回玩法' : '选择势力';
+      if (i === 0 && document.activeElement === back) next.focus({ preventScroll: true });
+      back.hidden = i === 0;
+
+      visual.replaceChildren();
+      if (typeof act.art === 'object') {
+        visual.append(h('figure', { class: 'pl-ink' },
+          h('img', { src: ILLUSTRATIONS[act.art.image], alt: '', decoding: 'async' }), h('figcaption', null, act.art.caption)));
+      } else if (act.art === 'month') {
+        const steps = LOOP_STEPS.map(s => h('li', null,
+          h('span', { class: 'pl-step-icon', 'aria-hidden': 'true' }, ic(s.icon)), h('div', null, h('b', null, s.label), h('small', null, s.detail))));
+        visual.append(h('ol', { class: 'pl-loop', 'aria-label': '一月的操作顺序' }, ...steps),
+          h('div', { class: 'pl-input' }, ic('map'), inputLine(document.documentElement.dataset.input === 'touch')));
+      } else if (act.art === 'factions') {
+        visual.append(h('ul', { class: 'pl-factions', 'aria-label': '五家可选势力' }, ...PICK.map(f => h('li', null,
+          h('i', { style: { backgroundColor: map.view.state?.factions[f.id]?.color } }), f.name))));
+      } else {
+        visual.append(h('ol', { class: 'pl-path', 'aria-label': '统一天下的路线' },
+          h('li', null, ic('city'), '发展城池'), h('li', null, ic('war'), '攻城略地'), h('li', null, ic('goal'), '统一天下')));
       }
-      nextLabel.textContent = i < PROLOGUE.length - 1 ? '继续' : replay ? '返回玩法' : '择一方';
-      backdrop(i);
-      requestAnimationFrame(() => next.focus({ preventScroll: true }));
-      if (!reduced) gsap.fromTo(card, { opacity: 0.3, y: 8 }, { opacity: 1, y: 0, duration: 0.28, ease: 'power2.out', clearProps: 'transform' });
+      if (liveMap) {
+        map.view.overview = atlas;
+        if (wasAtlas !== atlas) map.resize();
+        if (atlas) map.focus('wuchang');
+      }
+      if (!reduced) {
+        gsap.killTweensOf([copy, visual]);
+        gsap.fromTo([copy, visual], { opacity: 0.35 }, { opacity: 1, duration: 0.32, ease: 'power2.out', clearProps: 'opacity' });
+      }
     };
-    const advance = () => { click(); if (i < PROLOGUE.length - 1) { i++; paint(); } else finish('seen'); };
+    const advance = () => {
+      if (done) return;
+      click();
+      if (i === PROLOGUE.length - 1) finish('seen');
+      else { i++; paint(); }
+    };
+    const goBack = () => {
+      if (i === 0 || done) return;
+      click();
+      i--;
+      paint();
+    };
     const finish = (kind: 'seen' | 'skipped') => {
       if (done) return;
       done = true;
       if (kind === 'skipped') click();
       if (!replay) markPrologue(kind);
-      clearInterval(hlTimer);
-      window.removeEventListener('keydown', onKey, true);
-      undo();
-      if (onMap) { app.map.view.highlight = null; app.map.view.beacon = null; }
-      const gone = () => { el.remove(); resolve(); };
-      if (reduced) gone(); else gsap.to(el, { opacity: 0, duration: 0.25, onComplete: gone });
+      const gone = () => {
+        window.removeEventListener('keydown', onKey, true);
+        el.remove();
+        undo();
+        if (liveMap) {
+          map.view.overview = false;
+          map.resize();
+          Object.assign(map.cam, restoreCamera);
+          map.clamp();
+        }
+        resolve();
+      };
+      if (reduced) gone(); else gsap.to(el, { opacity: 0, duration: 0.2, onComplete: gone });
     };
     const onKey = (e: KeyboardEvent) => {
+      if (el.inert) return;
       if (e.key === 'Tab') {
-        const f = [...el.querySelectorAll<HTMLElement>('button:not([disabled])')];
-        if (!f.length) return;
+        const buttons = [skip, ...(back.hidden ? [] : [back]), next];
+        const at = buttons.findIndex(b => b === document.activeElement);
+        const nextIndex = at < 0 ? 0 : (at + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
         e.preventDefault();
-        const at = f.indexOf(document.activeElement as HTMLElement);
-        f[(at < 0 ? 0 : at + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus();
-        return;
+        buttons[nextIndex].focus();
+      } else if (e.key === 'Escape' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') finish('skipped');
+        else if (e.key === 'ArrowLeft') goBack();
+        else if (i < PROLOGUE.length - 1) advance();
       }
-      if (e.key === 'Escape') { e.preventDefault(); finish(replay ? 'seen' : 'skipped'); return; }
-      if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement | null)?.closest?.('button')) { e.preventDefault(); advance(); }
     };
     $('#app').append(el);
-    const undo = isolate([...$('#app').children], [el, ...['#modal', '#toast', '#rotate', '#tooltip'].map(q => $(q)).filter(Boolean)] as Element[]);
+    const undo = isolate([...$('#app').children], [el, ...['#modal', '#toast', '#rotate', '#tooltip'].map(q => $(q)).filter(Boolean)]);
     window.addEventListener('keydown', onKey, true);
-    if (onMap) clearInterval(app.titleTimer);
+    if (liveMap) clearInterval(app.titleTimer);
     paint();
+    next.focus({ preventScroll: true });
   });
 }

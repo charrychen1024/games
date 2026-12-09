@@ -69,6 +69,8 @@ export interface MapView {
   highlight?: string | null;
   /** 引导：在某城上画脉动光圈 */
   beacon?: string | null;
+  /** 入幕舆图只标可选势力的都城，用更远的镜头显示疆界。 */
+  overview?: boolean;
   /** 图层：势力（默认）、军情、钱粮 */
   lens?: LensId;
 }
@@ -725,11 +727,14 @@ export class MapRenderer {
     const placed: Rect[] = [];
     const hit = (r: Rect) => placed.some(q => q[0] < r[0] + r[2] && r[0] < q[0] + q[2] && q[1] < r[1] + r[3] && r[1] < q[1] + q[3]);
     const out = new Map<string, NodeSlot>();
-    const ids = NODES.filter(n => n.kind !== 'outland' && s.cities[n.id]).map(n => n.id);
+    const ids = this.view.overview
+      ? [...new Set(Object.values(s.factions).filter(f => f.playable).map(f => f.capital))]
+      : NODES.filter(n => n.kind !== 'outland' && s.cities[n.id]).map(n => n.id);
     const prio = new Map(ids.map(id => [id, this.nodePriority(s, id, focus)]));
     ids.sort((a, b) => prio.get(a)! - prio.get(b)!);
     // 都城、要城先摆；再让军旗占位（固定在城的右上方）；其余城池在空处摆放
-    this.buildStacks(s);
+    if (this.view.overview) this.stacks = [];
+    else this.buildStacks(s);
     const g = this.ctx;
     let stacksPlaced = false;
     for (const id of ids) {
@@ -1079,7 +1084,7 @@ export class MapRenderer {
     g.save();
     g.textBaseline = 'middle';
     // 远看：势力大字
-    if (z < 1.35) {
+    if (z < 1.35 && !this.view.overview) {
       const groups: Record<string, Pt[]> = {};
       for (const c of Object.values(s.cities)) { if (c.controller === 'local') continue; (groups[c.controller] ??= []).push(nodePt(c.id)); }
       for (const [f, pts] of Object.entries(groups)) {
@@ -1448,9 +1453,13 @@ export class MapRenderer {
   /** 最近一次手动挪镜头的时刻（拖动、捏合时降一点画质换帧率） */
   movedAt = -1e9;
   pan(dx: number, dy: number) { this.target = null; this.movedAt = this.lastTime; this.invalidateSoon(); this.cam.x -= dx / this.cam.z; this.cam.y -= dy / this.cam.z; this.clamp(); }
-  minZoom() { const k = flatZ({ x: 0, y: 0, z: 1 }); return Math.max(this.w / WORLD_W, (flatV(this.h, this.h) - flatV(this.h, 0)) / k / WORLD_H, 0.5); }
+  minZoom() {
+    const k = flatZ({ x: 0, y: 0, z: 1 });
+    return Math.max(this.w / WORLD_W, (flatV(this.h, this.h) - flatV(this.h, 0)) / k / WORLD_H, this.view.overview ? 0 : 0.5);
+  }
   clamp() {
-    this.cam.z = Math.max(this.minZoom(), this.cam.z);
+    const zoom = this.view.overview ? Math.min(0.56, this.w / 850, this.h / 700) : this.cam.z;
+    this.cam.z = Math.max(this.minZoom(), zoom);
     const Z = flatZ(this.cam);
     const hw = this.w / 2 / Z * flatW(this.h, flatV(this.h, 0)), up = -flatV(this.h, 0) / Z, down = flatV(this.h, this.h) / Z;
     this.cam.x = Math.max(Math.min(hw, WORLD_W / 2), Math.min(WORLD_W - Math.min(hw, WORLD_W / 2), this.cam.x));

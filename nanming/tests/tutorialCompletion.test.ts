@@ -5,7 +5,8 @@ describe('教学完成提示', () => {
   it('明确完成、复习入口与正式经营按钮', () => {
     const content = (hintFlow as unknown as { tutorialDoneContent: () => { title: string; body: string; replay: string; primary: string; secondary: string } }).tutorialDoneContent();
     expect(content.title).toBe('教学已完成');
-    expect(content.body).toContain('正式主导你的势力');
+    expect(content.body).toContain('统一天下');
+    expect(content.body).toContain('到「外交」可查看进度');
     expect(content.replay).toContain('菜单 → 玩法');
     expect(content.replay).toContain('重开地图教学');
     expect(content.replay).toContain('重看入幕');

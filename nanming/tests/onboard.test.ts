@@ -46,14 +46,17 @@ describe('启动短内容（方案第五、九节）', () => {
   });
 });
 
-describe('三段入幕文案（方案第六节）', () => {
-  it('三段，每段约 70–110 字，覆盖时间、五方、月度循环与目标', () => {
-    expect(PROLOGUE.length).toBe(3);
-    for (const c of PROLOGUE) { const n = [...c.text].length; expect(n).toBeGreaterThanOrEqual(65); expect(n).toBeLessThanOrEqual(115); }
-    expect(PROLOGUE[0].text).toMatch('崇祯十七年');
-    expect(PROLOGUE[1].text).toMatch('郑氏');
-    expect(PROLOGUE[2].text).toMatch('结束本月');
+describe('六幕入幕文案', () => {
+  it('从开局局势过渡到每月操作，最后交代统一目标', () => {
+    expect(PROLOGUE.map(act => act.title)).toEqual(['甲申之变', '天下分立', '发展城池', '运筹一月', '攻城略地', '统一天下']);
+    expect(PROLOGUE[0].text).toContain('甲申年五月');
+    expect(PROLOGUE[2].text).toContain('方针');
     expect(LOOP_STEPS.map(s => s.label)).toEqual(['读军情', '下命令', '结束本月']);
+    expect(PROLOGUE[4].text).toContain('出征');
+    const goal = PROLOGUE[5];
+    expect(goal.context).toContain('1662 年末');
+    expect(goal.text).toContain('覆亡或归附');
+    expect(goal.cue).toContain('外交');
   });
 });
 
