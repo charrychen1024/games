@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="author" content="一尾小石斑">
+<meta name="description" content="南明：1644—1662 历史地图策略游戏。经营城池、调配人物、用兵与交涉。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23c8352a'/%3E%3Ctext x='32' y='46' font-size='40' text-anchor='middle' fill='%23fff3d9' font-family='serif'%3E%E6%98%8E%3C/text%3E%3C/svg%3E">
+<title>南明 · 甲申以后</title>
+<meta name="theme-color" content="#0f0c09">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="南明">
+<style>html,body{background:#0f0c09;height:100%;margin:0}#boot{box-sizing:border-box;height:100dvh;padding:16px calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));color:#f3e6c8;grid-template-rows:auto 1fr auto auto;grid-template-areas:"note""logo""bar""small";place-items:center;row-gap:12px;font-family:Noto Serif SC,Songti SC,STSong,serif;display:grid;position:fixed;inset:0}#boot>b{grid-area:logo;align-self:center}#boot>i{grid-area:bar;align-self:end}#boot>small{grid-area:small;align-self:start}#boot .boot-note{grid-area:note;align-self:start;max-height:32vh;overflow:hidden}#boot>b{letter-spacing:.1em;color:#f6e7c4;text-shadow:0 4px 20px #000000e6;opacity:0;font-family:Ma Shan Zheng,STKaiti,KaiTi,serif;font-size:96px;font-weight:400;animation:.3s 1.2s forwards nm-note-in}#boot.fonts>b{animation-delay:0s}#boot b span{color:#e0503f}#boot i{background:#d9ad5b2e;border-radius:3px;width:min(240px,68vw);height:5px;position:relative;overflow:hidden}#boot em{background:linear-gradient(90deg,#b8873c,#f0cf86);width:4%;transition:width .5s;position:absolute;inset:0 auto 0 0}#boot i:after{content:"";background:linear-gradient(90deg,#0000,#fff0c880,#0000);animation:1.15s ease-in-out infinite nm-boot;position:absolute;inset:0}#boot small{color:#b9a684;letter-spacing:.08em;font-size:12.5px}#boot .boot-note{text-align:center;opacity:0;max-width:min(86vw,460px);margin:0;animation:.35s .3s forwards nm-note-in}@keyframes nm-note-in{to{opacity:1}}#boot .boot-note b{letter-spacing:.12em;color:#f0d79a;font-size:16px;font-weight:700;display:block}#boot .boot-note p{color:#b9a684;margin:6px 0 0;font-size:14px;line-height:1.7}@keyframes nm-boot{0%{transform:translate(-100%)}to{transform:translate(100%)}}#boot .boot-gate{min-height:44px;font:inherit;color:#f3e6c8;cursor:pointer;background:#d9ad5b1a;border:1.5px solid #d9ad5b8c;border-radius:10px;flex-direction:column;grid-area:small;align-self:start;align-items:center;gap:4px;margin-top:6px;padding:10px 26px;animation:1.8s ease-in-out infinite nm-gate;display:flex}#boot .boot-gate svg{color:#f0cf86}#boot .boot-gate b{letter-spacing:.3em;color:#f0d79a;font-size:18px;font-weight:700}#boot .boot-gate small{color:#b9a684;letter-spacing:.08em;font-size:12.5px}#boot.gated{cursor:pointer}#boot.gated i:after{opacity:0;animation:none}@keyframes nm-gate{0%,to{opacity:.62}50%{opacity:1}}@media (prefers-reduced-motion:reduce){#boot .boot-gate{animation:none}#boot i:after{opacity:.25;animation:none}#boot em{transition:none}}@media (width<=600px) and (orientation:portrait){#boot>b{font-size:62px}#boot{row-gap:10px}#boot .boot-note p{font-size:13px;line-height:1.65}}@media (height<=420px){#boot{row-gap:8px}#boot>b{font-size:56px}#boot .boot-note p{font-size:12.5px;line-height:1.55}}@media (height<=420px) and (orientation:landscape){#boot{grid-template:"logo note""bar note""small note"/auto minmax(0,400px);justify-content:center;align-items:center;gap:6px 28px}#boot .boot-note{align-self:center;max-height:none}#boot>b{grid-area:logo}#boot .boot-note{text-align:left;grid-area:note}#boot>i{grid-area:bar}#boot>small{grid-area:small}#boot:has(.boot-fail){flex-direction:column;display:flex}}#boot .boot-fail{text-align:center;flex-direction:column;align-items:center;gap:12px;max-width:min(88vw,460px);display:flex}#boot .boot-why{letter-spacing:.06em;color:#f0d79a;font-size:24px}#boot .boot-fail p{color:#b9a684;margin:0;font-size:14px;line-height:1.6}#boot .boot-fail button{font:inherit;color:#f3e6c8;cursor:pointer;background:#d9ad5b24;border:1.5px solid #d9ad5b;border-radius:8px;min-height:44px;padding:10px 22px;font-size:16px}</style>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/icon-180.png">
+<script id="nm-compat">
+  // 不支持的浏览器（规格 C4-6）：缺少必要接口时显示说明卡，不白屏。只用 ES5 写法
+  (function () {
+    var w = window, miss = [];
+    if (!('noModule' in document.createElement('script'))) miss.push('ES 模块');
+    if (typeof w.Promise !== 'function' || typeof w.fetch !== 'function') miss.push('Promise / fetch');
+    if (typeof w.structuredClone !== 'function') miss.push('structuredClone');
+    if (!Array.prototype.at || !Object.fromEntries) miss.push('ES2022');
+    if (typeof w.CanvasRenderingContext2D !== 'function') miss.push('Canvas');
+    if (!miss.length) return;
+    w.NM_UNSUPPORTED = miss;
+    var show = function () {
+      document.body.insertAdjacentHTML('beforeend',
+        '<div id="nm-unsupported" style="position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0f0c09;color:#f3e6c8;font:16px/1.6 serif;padding:24px">' +
+        '<div style="max-width:420px;border:2px solid #c8352a;border-radius:12px;padding:20px 24px;background:#1d1610">' +
+        '<div style="font-size:26px;font-weight:900;color:#f0cf86">浏览器版本过旧</div>' +
+        '<div style="margin:8px 0 12px;color:#bfae8a">缺少：' + miss.join('、') + '</div>' +
+        '<div style="font-weight:700">推荐</div>' +
+        '<div>· Chrome / Edge 最新版<br>· Safari 16.4 及以上（iPhone、iPad 请升级系统）<br>· Firefox 最新版<br>· 微信：请升级到最新版，或点右上角“在浏览器打开”</div>' +
+        '</div></div>');
+    };
+    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+  })();
+</script>
+  <script type="module" crossorigin src="./assets/index-DGXJRxjZ.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
+  <link rel="modulepreload" crossorigin href="./assets/rng-DEmVs1Vh.js">
+  <link rel="modulepreload" crossorigin href="./assets/people-C2wUaf76.js">
+  <link rel="modulepreload" crossorigin href="./assets/factions-dR4LXmIJ.js">
+  <link rel="modulepreload" crossorigin href="./assets/audio-B2i7RzcV.js">
+  <link rel="modulepreload" crossorigin href="./assets/battle--Be5hw4y.js">
+  <link rel="modulepreload" crossorigin href="./assets/military-Bhun236k.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-DUnTwLuj.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="map" aria-label="全国地图"></canvas>
+  <header id="topbar"></header>
+  <aside id="panel" class="hidden" aria-live="polite"></aside>
+  <section id="report" class="hidden"></section>
+  <div id="cmddock" class="hidden"></div>
+  <div id="lens" class="hidden"></div>
+  <div id="orders"></div>
+  <div id="armybar" class="hidden"></div>
+  <div id="ring" class="hidden"></div>
+  <div id="hint" class="hidden"></div>
+  <div id="tooltip" class="hidden"></div>
+  <div id="legend" class="hud hidden" role="dialog" aria-label="图例"></div>
+  <div id="menu" class="hud hidden" role="menu" aria-label="菜单"></div>
+  <div id="toast"></div>
+  <div id="modal" class="hidden"></div>
+  <div id="battle" class="hidden"><div id="battle-stage"></div><div id="battle-ui"></div></div>
+  <div id="title"><div id="boot"><b>南<span>明</span></b><i role="progressbar" aria-label="载入中" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0"><em></em></i><small>展开舆图 · 0/5</small><div class="boot-note" id="boot-note" data-note="n-jiashen"><b>甲申之变</b><p>崇祯十七年三月，北京城破。消息传到南京时，留都百官必须决定由谁继统，又该如何组织江北防务。</p></div></div></div>
+</div>
+<script id="nm-sw">
+(function () {
+  var sw = navigator.serviceWorker, st = window.NM_SW = { waiting: null, apply: function () {
+    var w = st.waiting; if (!w) return location.reload();
+    var done = false, go = function () { if (!done) { done = true; location.reload(); } };
+    sw.addEventListener('controllerchange', go); w.postMessage({ type: 'SKIP_WAITING' }); setTimeout(go, 3000);
+  } };
+  // 本机文件或桌面外壳不装离线缓存
+  if (!sw || location.protocol === 'file:' || location.protocol === 'app:') return;
+  var mark = function (w) { if (w && sw.controller && st.waiting !== w) { st.waiting = w; window.dispatchEvent(new Event('nm:sw-update')); } };
+  var track = function (w) { if (!w) return; var c = function () { if (w.state === 'installed') mark(w); }; c(); w.addEventListener('statechange', c); };
+  window.addEventListener('load', function () {
+    sw.register('./sw.js', { scope: './' }).then(function (reg) {
+      mark(reg.waiting); track(reg.installing);
+      reg.addEventListener('updatefound', function () { track(reg.installing); });
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () {}); });
+    }).catch(function () {});
+  });
+})();
+</script>
+</body>
+</html>
