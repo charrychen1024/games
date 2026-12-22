@@ -1,0 +1,1 @@
+import{c as e}from"./calendar-DfbMIWJi.js";var t=`https://nanming-quanjing-jiashen.bakedartichoke8.chatgpt.site`,n=e(1647,5),r=`三年`,i=`丁亥年四月`;export{t as i,i as n,n as r,r as t};
